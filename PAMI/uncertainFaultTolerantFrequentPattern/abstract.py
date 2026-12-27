@@ -1,29 +1,29 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # from abc import ABC as _ABC, abstractmethod as _abstractmethod
@@ -41,9 +41,10 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 import functools as _functools
 import itertools as _itertools
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
-class _faultTolerantFrequentPatterns(_ABC):
+class _faultTolerantFrequentPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every fault-tolerant frequent pattern mining algorithm must employ in PAMI
 
@@ -58,7 +59,7 @@ class _faultTolerantFrequentPatterns(_ABC):
             Otherwise, it will be treated as float.
             Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime : float
             To record the start time of the algorithm
@@ -66,7 +67,7 @@ class _faultTolerantFrequentPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns : dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of fault-tolerant frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -119,51 +120,3 @@ class _faultTolerantFrequentPatterns(_ABC):
         self._endTime = float()
 
         """Variable to store USS memory consumed by the program"""
-
-
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of fault-tolerant frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of fault-tolerant frequent patterns will be saved in to an output file from this function
-
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of fault-tolerant frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass

@@ -7,19 +7,20 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import os
 import sys
 import statistics
 import pandas as pd
@@ -27,6 +28,7 @@ import validators
 import numpy as np
 from urllib.request import urlopen
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
@@ -96,7 +98,7 @@ class GeoreferencedTransactionalDatabase:
     """
 
     def __init__(self, iFile: Union[str, pd.DataFrame], sep: str = '\t') -> None:
-        self.inputFile = iFile
+        self.inputFile = os.fspath(iFile) if isinstance(iFile, os.PathLike) else iFile
         self.lengthList = []
         self.sep = sep
         self.database = {}
@@ -127,10 +129,8 @@ class GeoreferencedTransactionalDatabase:
             if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
                 raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
                                  "found " + str(i))
-            if 'tid' in i and 'Transactions' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
-            if 'tid' in i and 'Patterns' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
+            column = 'Transactions' if 'Transactions' in i else 'Patterns'
+            self.database = dict(zip(self.inputFile['tid'], self.inputFile[column]))
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
                 data = urlopen(self.inputFile)
@@ -150,9 +150,8 @@ class GeoreferencedTransactionalDatabase:
                             temp = [i.rstrip() for i in line.split(self.sep)]
                             temp = [x for x in temp if x]
                             self.database[numberOfTransaction] = temp
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         self.lengthList = [len(s) for s in self.database.values()]
 
     def getDatabaseSize(self) -> int:
@@ -273,14 +272,8 @@ class GeoreferencedTransactionalDatabase:
         float
             Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
-        # big_array = self.convertDataIntoMatrix()
-        # n_zeros = np.count_nonzero(big_array == 0)
-        # return n_zeros / big_array.size
-
-        totalCells = self.getDatabaseSize() * self.getTotalNumberOfItems()
-        totalNonZeroCells = sum(self.lengthList)
-
-        return (totalCells - totalNonZeroCells) / totalCells
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getDensity(self) -> float:
         """Return the density of the database.
@@ -290,9 +283,8 @@ class GeoreferencedTransactionalDatabase:
         float
             Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
-        big_array = self.convertDataIntoMatrix()
-        n_zeros = np.count_nonzero(big_array != 0)
-        return n_zeros / big_array.size
+        filledCells, totalCells = _matrixCells(self.database)
+        return filledCells / totalCells
 
     def getSortedListOfItemFrequencies(self) -> dict:
         """Return the frequency of every item, most frequent first.
@@ -304,7 +296,7 @@ class GeoreferencedTransactionalDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         self.itemFrequencies = {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
@@ -374,18 +366,15 @@ class GeoreferencedTransactionalDatabase:
         print(f'Sparsity : {self.getSparsity()}')
 
     def plotGraphs(self) -> None:
-        # itemFrequencies = self.getFrequenciesInRange()
         """Plot the item frequencies and the transaction-length distribution.
-
-        The item frequencies are those of the last call of :meth:`getSortedListOfItemFrequencies` (made, e.g., by
-        :meth:`printStats`).
 
         Returns
         -------
         None
         """
         transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(self.itemFrequencies, 100, 0, 'Frequency', 'No of items', 'frequency')
+        plt.plotLineGraphFromDictionary(self.getSortedListOfItemFrequencies(), 100, 0,
+                                        'Frequency', 'No of items', 'frequency')
         plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length',
                                         'frequency')
 

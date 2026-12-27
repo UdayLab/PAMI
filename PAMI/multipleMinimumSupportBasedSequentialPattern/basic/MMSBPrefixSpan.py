@@ -5,16 +5,16 @@ The algorithm is implemented by the class :class:`MMSBprefixSpan`.
 Copyright (C)  2024 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -22,19 +22,18 @@ from PAMI.multipleMinimumSupportBasedSequentialPattern.basic import abstract as 
 import sys
 sys.setrecursionlimit(10000)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
 from PAMI.sequentialPattern.basic import abstract as _sequential
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
+class MMSBprefixSpan(_ab._sequentialPatterns):
     r"""Sequential pattern mining with multiple minimum supports by PrefixSpan.
 
     MMSBprefixSpan discovers sequential patterns under multiple minimum supports: every item receives its own
     minimum item support (MIS), derived from its support, and a pattern is reported if its support reaches
     the smallest MIS of its items. Rare items can thus form patterns with a lower threshold than frequent
-    items. The search is the pattern growth of PrefixSpan [1]_ over projected databases, bounded below by the
-    global minSup.
+    items. The search is the pattern growth of PrefixSpan [1]_ over projected databases, bounded below by
+    the global minSup.
 
     Parameters
     ----------
@@ -44,7 +43,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         (by any white space if ``sep`` is white space); the token ``-1`` ends an itemset and a final ``-2`` is
         ignored, e.g. ``a<sep>b<sep>-1<sep>c<sep>-1<sep>-2`` for <(a b) c>.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1] is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     X : int, float or str
         Parameter of the minimum item supports. An int X gives an item with support s the MIS s - X, and a float X
@@ -52,8 +51,8 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the tokens in a line of a text file.
-    maxlen : int or float, default=inf
-        Maximum number of itemsets of a pattern (maxlen).
+    maxLength : int or float, default=inf
+        Maximum number of itemsets of a pattern (maxLength).
     maxGap : int or float, default=inf
         Maximum gap (maxGap) between two consecutive itemsets of a pattern, counted in itemsets of the sequence:
         with maxGap = 1 the itemsets of a pattern must match consecutive itemsets.
@@ -62,6 +61,43 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("MMSBprefixSpan", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``X``: a number greater than 0.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+       - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
+         default, sets no limit).
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They
+       are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -100,12 +136,43 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     sequential pattern at minSup; with :math:`X = 0` only the patterns that are as frequent as their rarest item are
     kept.
 
-    The search is the projected-database growth of PrefixSpan with the constraints maxlen and maxGap of
-    :class:`~PAMI.sequentialPattern.basic.PrefixSpanPlus.PrefixSpanPlus`; it stops at minSup, and the patterns
-    below the smallest MIS of their items are then discarded. The keys of :meth:`getPatterns` are the ``str`` of a
-    list in which every itemset is followed by the int ``-1``.
+    The keys of :meth:`getPatterns` are the ``str`` of a list in which every itemset is followed by the int ``-1``.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the ``str`` of a list of items with the int ``-1`` after
+    every itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
+
+    How it works
+    ------------
+    MMSBprefixSpan mines the sequential patterns at the global minSup with the pattern growth of PrefixSpan, and
+    then filters them with the minimum item supports. Since the smallest MIS of a pattern is not anti-monotone
+    (an extension by a rare item can lower it), the search cannot prune with the MIS values; it prunes with
+    minSup, which bounds every MIS from below. The algorithm has the following steps.
+
+    1. *Supports and MIS of the items.* One scan counts the number of sequences that contain every item, and the
+       MIS of every item with support at least minSup is computed from X.
+    2. *Projected databases.* For every frequent item, the projected database records, for every sequence that
+       contains it, the positions of the itemsets at which an occurrence ends (a pseudo-projection, without
+       copying the sequences).
+    3. *Pattern growth.* A prefix is extended by an item in the same itemset (an I-extension, by an item larger
+       than its last item) or in a later itemset (an S-extension, at most maxGap itemsets after an end position,
+       and only while the prefix has fewer than maxLength itemsets). The extension is kept, with its support, if at
+       least minSup sequences contain it, and is grown recursively; since every occurrence of an extension
+       extends an occurrence of the prefix, the support cannot increase, which implies that an infrequent
+       extension has no frequent extension.
+    4. *Filtering.* A sequential pattern :math:`\alpha` is output if
+       :math:`sup(\alpha) \geq \min_{i \in \alpha} MIS(i)`.
+
+    *Running example* (the file of the Examples, minSup = 2). The supports of a, b, c and d are 3, 3, 4 and 3, so
+    that X = 0 gives the MIS 3, 3, 4 and 3. The search at minSup = 2 finds the 13 sequential patterns listed
+    above. The filter keeps the four items, :math:`\langle a c \rangle`, :math:`\langle b c \rangle` and
+    :math:`\langle c d \rangle` (support 3, smallest MIS 3), and discards, for instance,
+    :math:`\langle a d \rangle` and :math:`(a b)` (support 2, smallest MIS 3), so that seven patterns are output.
+    With X = 1 the MIS of a, b and d is 2 and that of c is 3, so that all 13 patterns are output.
 
     References
     ----------
@@ -143,7 +210,10 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     >>> len(miner.getPatterns())
     13
     """
-    def __init__(self,iFile, minSup,X, sep="\t",maxlen=float("inf"),maxGap=float("inf")):
+    _resultsTitle = 'Total number of Frequent Patterns'
+
+    @_renamedParameters('maxlen')
+    def __init__(self,iFile, minSup,X, sep="\t",maxLength=float("inf"),maxGap=float("inf")):
         super().__init__( iFile, minSup, sep)
         # the threshold as given by the user, so that every call of mine() converts the same value
         self._userMinSup = minSup
@@ -157,7 +227,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryRSS = float()
         self._Database = []
         self._sepDatabase={}
-        self._maxLength=maxlen
+        self._maxLength=maxLength
         self._maxGap=maxGap
         self._MIS={}
         self._X=X
@@ -166,7 +236,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         """
         Store the sequences of the input as lists of itemsets, each a sorted list of distinct items.
         """
-        self._Database = _sequential._readSequences(self._iFile, self._sep, "-1")
+        self._Database = _sequential._readSequences(self._iFile, self._sep, "-1", algorithm=type(self).__name__)
 
     def _convert(self, value):
         """
@@ -208,15 +278,6 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         """
         self._MIS = {item: self.makeNewMIS(support) for item, support in supports.items() if support >= self._minSup}
 
-    def startMine(self):
-        """Mine the complete set of sequential patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the sequential patterns whose support reaches the smallest MIS of their items.
 
@@ -254,97 +315,10 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Sequential patterns were generated successfully using MMSBprefixSpan algorithm")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the sequential patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
-
-            * ``Support`` (int) -- number of sequences that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the sequential patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the sequential patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the ``str`` of a list of items with the int ``-1`` after every itemset) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
-
 
 if __name__ == "__main__":
     def _number(value):
-        """Read X, maxlen or maxGap from the command line: an int, a float if it has a decimal point, or inf."""
+        """Read X, maxLength or maxGap from the command line: an int, a float if it has a decimal point, or inf."""
         return float(value) if '.' in value or value.lower() == 'inf' else int(value)
 
     if 5 <= len(_ab._sys.argv) <= 8:

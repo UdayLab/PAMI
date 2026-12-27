@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,16 +24,17 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.periodicFrequentPattern.topk.kPFPMiner import abstract as _ab
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
-class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+@_deprecatedAttributes(lno='_lno')
+class kPFPMiner(_ab._periodicFrequentPatterns):
     r"""Top-k periodic pattern mining with the kPFPMiner algorithm.
 
     kPFPMiner [1]_ discovers the k patterns of a temporal database with the smallest periodicity, without a minimum
@@ -50,7 +51,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         xlsx) is detected from its extension; any other extension is read as text.
     k : int, float or str
         Number of patterns to find. A float, or a str with a decimal point, is multiplied by the number of
-        transactions.
+        transactions and rounded down.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -60,6 +61,40 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("kPFPMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``k``: an int of at least 1 (the number of patterns to find).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -77,13 +112,52 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
     periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-    The result is a set of k patterns of smallest :math:`per(X)`. Since the periodicity cannot decrease when a
-    pattern is extended, a pattern whose periodicity exceeds the current bound (the largest periodicity among the
-    k patterns kept) is not extended, and the computation of a periodicity stops as soon as it exceeds the bound.
-    When several patterns share the k-th periodicity, the first one found is kept. :meth:`getPatterns` maps each
-    pattern to its periodicity (int), in ascending order of periodicity.
+    The result is a set of k patterns of smallest :math:`per(X)`; no minimum support is applied. When several
+    patterns share the k-th periodicity, the first one found is kept. :meth:`getPatterns` maps each pattern to
+    its periodicity (int), in ascending order of periodicity.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern; the items of a longer pattern are
+    each followed by a space) to the periodicity of the pattern (int). :meth:`getPatternsAsDataFrame` returns the
+    columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicity``:
+
+    * ``periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    kPFPMiner is a depth-first search over tid-sets in which the largest periodicity among the k patterns held,
+    :math:`per_k`, serves as a bound that decreases as better patterns are found. The algorithm has the following
+    steps.
+
+    1. *Tid-sets of the items.* One scan builds the tid-set (the rows) of every item and computes its
+       periodicity; every item is a candidate. The items are sorted in ascending order of periodicity (ties in
+       ascending order of name), and the first k of them initialise the top-k list.
+    2. *Pruning of the items.* An item whose periodicity is not below :math:`per_k` and that is not in the list
+       is removed, since every pattern that contains it has a periodicity at least as large and therefore cannot
+       enter the list.
+    3. *Equivalence classes.* For every item :math:`x`, the candidates :math:`\{x, y\}` with the later items
+       :math:`y` are formed by intersecting the tid-sets. Once the list holds k patterns, the periodicity of a
+       candidate is computed with the bound :math:`per_k - 1`, its computation stopping at the first period
+       above the bound, and a candidate is kept in the class of :math:`x` only if its periodicity is below
+       :math:`per_k`. Since :math:`per(X \cup Y) \geq per(X)`, a rejected candidate has no superset that can
+       enter the list, so that its branch is safely pruned.
+    4. *Recursion and saving.* Each class is searched recursively in the same way; a member is tested again
+       before it is extended, because :math:`per_k` may have decreased in the meantime. After its class has been
+       searched, a member that is better than the k-th pattern replaces a pattern of the largest periodicity,
+       and :math:`per_k` is updated.
+    5. *Termination.* The search ends when every class has been processed, and the k patterns are returned in
+       ascending order of periodicity.
+
+    *Invariant.* The list holds at most k patterns, and :math:`per_k` never increases once the list is full, so
+    that a branch pruned with an earlier bound would also be pruned with every later one.
+
+    *Running example* (the database of the Examples, k = 3). The periodicities of the items are bread 2, milk 2,
+    butter 3 and jam 4; the list starts with bread, milk and butter, so that :math:`per_k = 3` and jam is
+    removed. The candidate (bread, milk), with the timestamps {1, 2, 4, 6} and periodicity 2, is kept, whereas
+    (bread, butter), with the timestamps {2, 3, 6}, is stopped at the period 3. Saving (bread, milk) replaces
+    butter and lowers :math:`per_k` to 2, after which (milk, butter), whose first period is 2, is rejected.
+    :meth:`getNumberOfCandidates` returns 7 (four items and three pairs).
 
     References
     ----------
@@ -118,22 +192,25 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.topk.kPFPMiner.kPFPMiner inputFile outputFile k [sep]
     """
+    _resultsTitle = 'Total number of  Top-k Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'periodicity')
+    _frameStyle = 'withoutTrailingSpace'
 
     _startTime = float()
     _endTime = float()
     _k = int()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _tidList = {}
-    lno = int()
+    _lno = int()
     _maximum = int()
 
     def __init__(self, iFile, k, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._tidList = {}
         super().__init__(iFile, k, sep)
         self._kInput = k
 
@@ -155,6 +232,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
@@ -162,11 +240,10 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
                     
-    def getPer_Sup(self, tids, bound=None):
+    def _getPerSup(self, tids, bound=None):
         """
         Periodicity of a pattern from the row indexes of the transactions containing it: the largest of its first
         timestamp, the gaps between its consecutive timestamps (0 for rows sharing a timestamp) and the gap from
@@ -186,7 +263,9 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 if bound is not None and per > bound:
                     return per
             cur = ts
-        return max(per, self.lno - cur)
+        return max(per, self._lno - cur)
+
+    getPer_Sup = _deprecatedMethod('_getPerSup', 'getPer_Sup')
 
     def _bound(self):
         """
@@ -214,12 +293,12 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._tidList = {}
         self._finalPatterns = {}
         self._stamps = [int(line[0]) for line in self._Database]
-        self.lno = max(self._stamps, default=0)
+        self._lno = max(self._stamps, default=0)
         for row, line in enumerate(self._Database):
             for si in line[1:]:
                 self._tidList.setdefault(si, []).append(row)
         for si, rows in self._tidList.items():
-            self._mapSupport[si] = self.getPer_Sup(rows)
+            self._mapSupport[si] = self._getPerSup(rows)
         self._recordCandidates((item,) for item in self._tidList)
         # items in increasing order of periodicity: the k first ones give the initial top-k
         plist = sorted(self._mapSupport, key=lambda x: (self._mapSupport[x], x))
@@ -251,7 +330,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         else:
             prefix = prefix + suffix
         if val is None:
-            val = self.getPer_Sup(tidSetI)
+            val = self._getPerSup(tidSetI)
         if not self._accept(val):
             return
         sample = str()
@@ -280,7 +359,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             itemI = itemSets[i]
             tidSetI = tidSets[i]
             # the bound only falls while mining: test the class member again before extending it
-            per = self.getPer_Sup(tidSetI, self._bound())
+            per = self._getPerSup(tidSetI, self._bound())
             if not self._accept(per):
                 continue
             classItemSets = []
@@ -290,7 +369,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 itemJ = itemSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
                 y = setI.intersection(tidSets[j])
-                if y and self._accept(self.getPer_Sup(y, self._bound())):
+                if y and self._accept(self._getPerSup(y, self._bound())):
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             if classItemSets:
@@ -316,15 +395,6 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of top-k periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of top-k periodic patterns from the input database.
 
@@ -346,7 +416,8 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._kInput is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._k = self._convert(self._kInput)
+        # a proportional k gives a whole number of patterns, rounded down
+        self._k = int(self._convert(self._kInput))
         plist = self._frequentOneItem()
         for i in range(len(plist)):
             itemI = plist[i]
@@ -357,7 +428,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 itemJ = plist[j]
                 self._recordCandidate((itemI, itemJ))
                 y1 = setI.intersection(self._tidList[itemJ])
-                if y1 and self._accept(self.getPer_Sup(y1, self._bound())):
+                if y1 and self._accept(self._getPerSup(y1, self._bound())):
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             if itemSets:
@@ -370,93 +441,6 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the top-k periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicity``:
-
-            * ``periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.rstrip(' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicity'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the top-k periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self):
-        """Return the top-k periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern; the items of a longer pattern are each followed by a space) to the periodicity of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of top-k periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Top-k Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -385,7 +385,7 @@ def test_cfmr19_deprecation_message_names_startMine(make):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         _quiet(miner.startMine)
-    assert any("instead of 'startMine()'" in str(w.message) for w in caught)
+    assert any("'startMine()' is deprecated" in str(w.message) and "'mine()'" in str(w.message) for w in caught)
 
 
 # ----------------------------------------------------------------------------------------------------------------

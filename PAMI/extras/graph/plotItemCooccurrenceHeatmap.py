@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -157,7 +157,7 @@ class plotItemCooccurrenceHeatmap:
         else:
             freq = Counter()
             for transaction in self._readTransactions():
-                freq.update(transaction)
+                freq.update(set(transaction))
                 for a, b in combinations(sorted(set(transaction)), 2):
                     pairs[frozenset((a, b))] = pairs.get(frozenset((a, b)), 0) + 1
             singles = dict(freq)

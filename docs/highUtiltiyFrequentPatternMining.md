@@ -140,11 +140,11 @@ iFile = 'sampleUtility.txt'  # specify the input transactional database
 minUtil = 25  # specify the minUtil value 
 minSup = 5  # specify the minSup value 
 separator = ' '  # specify the separator. Default separator is tab space. 
-oFile = 'utilityfrequentPatterns.txt'  # specify the output file name
+outFile = 'utilityfrequentPatterns.txt'  # specify the output file name
 
 obj = alg.HUFIM(iFile, minUtil, minSup, separator)  # initialize the algorithm 
 obj.mine()  # start the mining process 
-obj.save(oFile)  # store the patterns in file 
+obj.save(outFile)  # store the patterns in file 
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe 
 obj.printResults()  # Print the stats of mining process
 ```

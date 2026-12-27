@@ -4,14 +4,14 @@ The algorithm is implemented by the class :class:`SHUGrowth`.
 
 Copyright (C)  2021 Rage Uday Kiran
 
-This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public
 License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
 version.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
-warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License along with this program.  If not, see
+You should have received a copy of the GNU Affero General Public License along with this program.  If not, see
 <https://www.gnu.org/licenses/>.
 """
 
@@ -19,8 +19,8 @@ from PAMI.highUtilityPatternsInStreams import abstract as _hus
 import pandas as pd
 from functools import reduce
 from operator import and_
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 _minSup = str()
 _hus._sys.setrecursionlimit(20000)
@@ -331,7 +331,9 @@ class _SHUTree:
                 
                 currentNode = newNode
 
-        currentNode.tail = [False for _ in range(self.batchSize)]
+        # the flags of the other batches are kept: a node can be the last node of transactions of several batches
+        if currentNode.tail is None:
+            currentNode.tail = [False for _ in range(self.batchSize)]
         currentNode.tail[self.batchIndex] = True
 
     def tailUtilities(self, root):
@@ -420,10 +422,9 @@ class _SHUTree:
                 del tempNode.children[child]
 
     
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
+class SHUGrowth(_hus._highUtilityPatternStreamMining):
     r"""High utility pattern mining over data streams with the SHU-Grow algorithm.
 
     SHU-Grow (Sliding window based High Utility Growth) [1]_ discovers the high utility itemsets (HUIs) of every
@@ -443,7 +444,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         the columns ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum``
         (transaction utilities). A stream with fewer than windowSize * paneSize transactions has no complete window,
         so that no patterns are found.
-    oFile : str or os.PathLike
+    outFile : str or os.PathLike
         Name of the output file that :meth:`save` writes by default.
     minUtil : int, float or str
         Minimum utility (minUtil) of a pattern in a window; it is converted with ``float``.
@@ -458,6 +459,42 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SHUGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``outFile``: the output file, written by save().
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``windowSize``: an int of at least 1 (panes per window).
+       - ``paneSize``: an int of at least 1 (transactions per pane).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` (use ``outFile``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -486,12 +523,6 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     separately. The windows are identified by the 0-based index of their first transaction and the index after their
     last one; the last transactions that do not fill a whole pane are not mined.
 
-    The transactions of a window are inserted into the SHU-tree with their items in lexicographic order; a node
-    adds, for its pane, the sum of the utilities of the items from the root to the node. For every window, pattern growth
-    over conditional trees yields candidate itemsets, using the path utilities and the minimum path utilities given by the
-    tail information as overestimates, and a scan of the transactions of the window computes their exact utilities.
-    Sliding the window shifts the pane entries and the tail information of every node.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -511,6 +542,74 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (13).
 
     The code is written by Vipul Chhabra under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each window, a tuple ``(start, end)`` of the index of its first transaction and
+    the index after its last one, to a list of ``[pattern, utility]`` pairs, in which the pattern is a list of str and
+    the utility a float (an int for a data frame with integer utilities).
+
+    How it works
+    ------------
+    SHU-Grow mines every window by pattern growth over the SHU-tree, which yields candidate itemsets, followed by a
+    scan of the window that computes their exact utilities; between two windows the tree is updated by one pane. The
+    algorithm has the following steps.
+
+    1. *Reading the stream.* The transactions, their item utilities and their transaction utilities are read into
+       lists, and every transaction is also stored as a dictionary from its items to their utilities.
+    2. *Construction of the SHU-tree.* The first windowSize * paneSize transactions are inserted into the SHU-tree, a
+       prefix tree in which every transaction is a path whose items are in lexicographic order. Every node keeps one
+       entry per pane and adds to the entry of the pane of :math:`T` the path utility of :math:`T` at the node, that
+       is, the sum of :math:`u(i, T)` over the items :math:`i` from the root to the node; the last node of every
+       transaction records its pane in a tail list, which keeps the flags of the other panes. The header table stores,
+       for every item :math:`x`, the sum :math:`PU_W(x)` of the path utilities of its nodes and a linked list of these
+       nodes.
+    3. *Generation of the candidates.* The items of a (conditional) tree are visited in reverse lexicographic order, so
+       that the conditional tree of :math:`x` contains only items that precede :math:`x`. For an item :math:`x` whose
+       estimate, the sum of the utilities of its nodes, is at least minUtil, :math:`\{x\} \cup S` is a candidate for the
+       current suffix :math:`S`. Every prefix path of a node of :math:`x` is inserted into a local tree with the path
+       utility of the node as the utility of the path. An item :math:`y` of the path receives this utility minus the
+       reduction of the tail information (RLE, see below) of the items between :math:`y` and :math:`x`; the items whose
+       summed path utility in the local tree is below minUtil are removed, and the remaining paths form the
+       conditional tree, whose nodes hold the reduced utilities and which is mined recursively. The pruning is safe,
+       since in a transaction :math:`T` every pattern :math:`Y \supseteq \{x\} \cup S` whose items precede or equal
+       :math:`x` lies on the path up to the node of :math:`x`, which implies that :math:`u(Y, T)` is at most the path
+       utility of that node and hence :math:`u_W(Y) \leq PU_W(\{x\} \cup S)`. Since a path utility never exceeds
+       :math:`tu(T)`, this bound is at most the TWU used by HUPMS.
+    4. *Verification.* A scan of the transactions of the window computes the exact utility of every candidate, and the
+       candidates with :math:`u_W(X) \geq minUtil` are the HUIs of the window.
+    5. *Sliding the window.* The entries of the oldest pane are subtracted from the header table, the pane entries and
+       the tail lists of every node are shifted by one position, the nodes whose entries are all zero are removed, and
+       the transactions of the next pane are inserted.
+    6. *Termination.* Mining stops when the stream has no further complete pane; :meth:`getPatterns` returns the HUIs
+       of every window.
+
+    *Reduction by the tail information.* SHU-Grow [1]_ tightens the overestimate of the items above a node
+    :math:`N_x` of :math:`x` in the global tree by subtracting minimum utilities derived from the tail information.
+    Let :math:`N_1, \ldots, N_m` be the nodes from the parent of :math:`N_x` up to the root, and let a pane be
+    *closed* at :math:`N_j` if none of :math:`N_1, \ldots, N_j` is the tail of a transaction of the pane and each of
+    them has exactly one child with a non-zero entry for the pane. In such a pane, the transactions that pass through
+    :math:`N_j` are exactly those that pass through :math:`N_x`, and the entry of :math:`N_j` minus that of its
+    parent, which also holds the path utilities of the transactions that leave the branch at the parent, is at most
+    the utility of the item of :math:`N_j` in these transactions. The item of :math:`N_k` receives the path utility
+    of :math:`N_x` minus the sum of these differences over :math:`j < k` and the panes closed at :math:`N_j`
+    (``minPathUtil``). A pattern of the conditional tree whose last item before :math:`x` is that of :math:`N_k`
+    contains none of the items of :math:`N_1, \ldots, N_{k-1}`, so that the reduced value still bounds its utility.
+    The panes must be closed: an earlier version of the code subtracted the differences whenever the parent was not a
+    tail, although a node also accumulates the path utilities of transactions that leave the branch below it, and it
+    lost patterns, for example {a, g} in the window of the transactions (a 1, g 2, d 1), (a 10, e 3, d 4) and
+    (a 6, d 3, e 8) at minUtil = 3. The reduction applies to the global tree, whose node entries are path utilities;
+    in the conditional trees every item of a prefix path receives the utility of the path.
+
+    *Running example* (the stream of the Examples, minUtil = 12, windowSize = 2, paneSize = 1). In window (0, 2), the
+    transaction bread (3), milk (2) gives the path utilities 3 and 5, and bread (1), butter (8), milk (4) gives 1, 9
+    and 13, so that the header values are bread 4, butter 9 and milk 18. Only milk reaches minUtil; its local tree
+    holds the paths (bread) with utility 5 and (bread, butter) with utility 13, in which bread has the summed path
+    utility 18 and butter 13, so that both are kept. In the second path, the pane of the transaction is closed at
+    the node of butter, whose entry 9 exceeds that of bread by 8, so that bread receives 13 - 8 = 5 instead of 13.
+    The estimates in the conditional tree are therefore butter 13 and bread 5 + 5 = 10, which is below minUtil, so
+    that the candidates of the window are {milk}, {butter, milk} and {bread, butter, milk}, whereas {bread, milk},
+    whose utility is 10, is pruned; {butter, milk} (12) and {bread, butter, milk} (13) are HUIs. The four windows
+    give 3, 5, 3 and 5 candidates, so that :meth:`getNumberOfCandidates` returns 16, whereas HUPMS tests 32
+    candidates for the same 11 patterns.
 
     References
     ----------
@@ -535,7 +634,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (2, 4) [('bread jam milk', 13.0), ('jam milk', 12.0)]
     (3, 5) [('bread butter milk', 12.0), ('bread jam milk', 13.0), ('jam milk', 12.0)]
 
-    The patterns can also be written to ``oFile``, or returned as a data frame with one
+    The patterns can also be written to ``outFile``, or returned as a data frame with one
     row per pattern and window:
 
     >>> miner.save(fileFormat="txt")  # doctest: +SKIP
@@ -551,25 +650,26 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
        $ python -m PAMI.highUtilityPatternsInStreams.SHUGrowth inputFile outputFile minUtil windowSize paneSize [sep]
     """
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _minUtil = str()
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
-    __transactions = []
-    __utilities = []
-    __utilitySum = []
+    _memoryUSS = float()
+    _memoryRSS = float()
     __tree = None
     __windowSize = 0
     __paneSize = 0
 
-    def __init__(self, iFile, oFile, minUtil, windowSize, paneSize, sep = ","):
+    @_renamedParameters('oFile')
+    def __init__(self, iFile, outFile, minUtil, windowSize, paneSize, sep = ","):
+        self._finalPatterns = {}
+        self.__transactions = []
+        self.__utilities = []
+        self.__utilitySum = []
         super().__init__(iFile, minUtil, windowSize, paneSize, sep)
-        self._oFile = oFile
+        self._oFile = outFile
 
     def _createItemsets(self):
         """
@@ -577,11 +677,13 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         """
         self._transactions, self._utilities, self._utilitySum = [], [], []
         if isinstance(self._iFile, _hus._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'SHUGrowth', 'utility')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
-                self._transactions = self._iFile['Transactions'].tolist()
+                # a copy of every transaction, since the tree sorts the lists of items in place
+                self._transactions = [list(x) for x in self._iFile['Transactions'].tolist()]
             if 'Utilities' in i:
                 self._utilities = self._iFile['Utilities'].tolist()
             if 'UtilitySum' in i:
@@ -589,7 +691,9 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         if isinstance(self._iFile, str):
             if _hus._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self._sep):
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -602,7 +706,9 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self._sep):
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             items = parts[0].split(self._sep)
@@ -611,66 +717,80 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                             utilities = [float(x) for x in utilities]
                             self._utilities.append(utilities)
                             self._utilitySum.append(float(parts[1]))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    def minPathUtil(self, nodeIndex, stack):
+    def minPathUtil(self, nodeIndex, stack, batches):
         """
-        Calculates the minimum utility of the path from the root to the ends of the tree
+        Calculates a lower bound of the utility of the item of a node in the transactions of the chosen node
+
+        The transactions that pass through the chosen node ``stack[0]`` also pass through every node above it. In a
+        batch in which the nodes ``stack[1]``, ..., ``stack[nodeIndex]`` are not tails and each has exactly one child
+        with a non-zero utility in the batch, the transactions of the batch that pass through ``stack[nodeIndex]``
+        are exactly those that pass through the chosen node; the difference of the utility of ``stack[nodeIndex]``
+        and that of its parent is then at most the utility of the item of ``stack[nodeIndex]`` in these
+        transactions, since the parent also holds the path utilities of the transactions that leave the branch at it.
 
         :param nodeIndex: index of the node in the stack
-
         :type nodeIndex: int
-
-        :param stack: list of the nodes in the prefix branch
-
+        :param stack: list of the nodes in the prefix branch, from the chosen node to the root
         :type stack: list
+        :param batches: the batches in which the condition holds for the nodes below ``stack[nodeIndex]``; the
+            batches in which it fails at ``stack[nodeIndex]`` are removed from this set
+        :type batches: set
+        :return: the lower bound, summed over the batches in which the condition holds
+        :rtype: float
         """
-
+        node = stack[nodeIndex]
+        parent = stack[nodeIndex + 1]
         minUtil = 0
-        activeBatch = [i for i, e in enumerate(stack[0].utility) if e != 0]
-
-        for batch in activeBatch:
-            if stack[nodeIndex + 1].tail is None or stack[nodeIndex + 1].tail[batch] is False:
-                minUtil += (stack[nodeIndex].utility[batch] - stack[nodeIndex + 1].utility[batch])
-            
+        for batch in list(batches):
+            if node.tail is not None and node.tail[batch]:
+                batches.discard(batch)
+                continue
+            children = 0
+            for child in node.children.values():
+                if child.utility[batch] != 0:
+                    children += 1
+            if children != 1:
+                batches.discard(batch)
+                continue
+            difference = node.utility[batch] - parent.utility[batch]
+            if difference > 0:
+                minUtil += difference
         return minUtil
-        
 
-    def createPrefixBranch(self, root):
+    def createPrefixBranch(self, root, reduce=True):
         """
         Creates the prefix branch of the node
 
         :param root: pointer to the root node of the sub-tree
-
         :type root: _Node
-
+        :param reduce: whether the node utilities are path utilities of the global tree, so that the utilities of
+            the items between an item of the branch and the chosen node can be subtracted (see :meth:`minPathUtil`)
+        :type reduce: bool
         :return: list of the nodes in prefix branch
-
         :rtype: list
-
         :return: utility of the prefix branch
-
         :rtype: int
         """
         stack = []
-
         while root is not None:
             stack.append(root)
             root = root.parent
-
         chosenItemset = stack[0]
         lastUtil = sum(chosenItemset.utility)
-        curBacthes = [i for i, e in enumerate(chosenItemset.utility) if e != 0]
-
-        # Every item above the chosen node is given the utility of the whole branch. It is an upper bound on
-        # the utility of any pattern made of the chosen item and the items above it, so no high utility
-        # pattern is pruned. The differences of node utilities returned by minPathUtil() were subtracted
-        # here before; they are not lower bounds on the utilities of the items in between, because a node
-        # also holds the utility of the transactions that leave the branch below it, and patterns were lost.
-        otherUtilites = [lastUtil for _ in range(1, len(stack) - 1)]
-
+        # The item of stack[k] is given the utility of the branch minus a lower bound of the utilities, in the
+        # transactions of the chosen node, of the items of stack[1], ..., stack[k - 1], which lie between it and
+        # the chosen item. A pattern of the conditional tree whose last item before the chosen one is that of
+        # stack[k] contains none of these items, so that the value bounds its utility and no pattern is lost.
+        otherUtilites = []
+        batches = set(i for i, e in enumerate(chosenItemset.utility) if e != 0) if reduce else set()
+        reduction = 0
+        for k in range(1, len(stack) - 1):
+            otherUtilites.append(lastUtil - reduction)
+            if batches:
+                reduction += self.minPathUtil(k, stack, batches)
         return stack, lastUtil, otherUtilites
 
     def fixUtility(self, root):
@@ -772,13 +892,23 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
 
         for item in reversed(root.headerTable.orderedItems):
-            if root.headerTable.table[item][0] >= netUtil:
+            if root.localTree:
+                # in a local tree the header value is the summed utility of the branches, used to remove items in
+                # createConditionalTree, whereas the nodes hold the reduced utilities of the item
+                estimate = 0
+                tempNode = root.headerTable.table[item][1]
+                while tempNode is not None:
+                    estimate += sum(tempNode.utility)
+                    tempNode = tempNode.next
+            else:
+                estimate = root.headerTable.table[item][0]
+            if estimate >= netUtil:
                 prefixBranches = []
 
                 tempNode = root.headerTable.table[item][1]
 
                 while tempNode is not None:
-                    curPrefixBranch, lastUtil, otherUtilites = self.createPrefixBranch(tempNode)
+                    curPrefixBranch, lastUtil, otherUtilites = self.createPrefixBranch(tempNode, not root.localTree)
                     prefixBranches.append([curPrefixBranch, lastUtil, otherUtilites])
                     tempNode = tempNode.next
                 
@@ -811,16 +941,6 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 if len(conditionalTree.headerTable.table) != 0:
                     self.treeGenerations(conditionalTree, netUtil, candidatePattern, newItemset)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns of every window.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of high utility patterns of every window from the input database.
 
@@ -838,8 +958,8 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         #global _minUtil
         self._resetCandidatePatterns()
         # the patterns of an earlier run, of this object or of another one, are not kept
-        self.__finalPatterns = {}
-        self.__startTime = _hus._time.time()
+        self._finalPatterns = {}
+        self._startTime = _hus._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         if self._minUtil is None:
@@ -896,7 +1016,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                     if itemSetUtility >= self._minUtil:
                         results.append([itemSet, itemSetUtility])
 
-            self.__finalPatterns[(startIndex, endIndex)] = results
+            self._finalPatterns[(startIndex, endIndex)] = results
 
             if endIndex + self.__paneSize > len(self._transactions):
                 break
@@ -910,12 +1030,12 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             startIndex += self.__paneSize
             endIndex += self.__paneSize
 
-        self.__endTime = _hus._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _hus._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _hus._psutil.Process(_hus._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
         print("High Utility patterns were generated successfully using SHUGrowth algorithm")
 
     def printTree(self, root, level = 0):
@@ -939,38 +1059,6 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         for child in root.children.values():
             self.printTree(child, level + 1)
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memoryUSS
-
-    def getPatterns(self):
-        """Return the high utility patterns of every window found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each window, a tuple ``(start, end)`` of the index of its first transaction and the index after its last
-            one, to a list of ``[pattern, utility]`` pairs, in which the pattern is a list of str and the utility a float
-            (an int for a data frame with integer utilities).
-        """
-        return self.__finalPatterns
-
     def getPatternsAsDataFrame(self):
         """Return the high utility patterns as a data frame, one row per pattern and window.
 
@@ -983,31 +1071,12 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
         dataframe = {}
         data = []
-        for x, y in self.__finalPatterns.items():
+        for x, y in self._finalPatterns.items():
             for pattern in y:
                 patternString = ' '.join(pattern[0])
                 data.append([x[0], x[1], patternString, pattern[1]])
         dataframe = pd.DataFrame(data, columns=['Window Start Index', 'Window End Index', 'Pattern', 'Utility'])
         return dataframe
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def printResults(self):
-        """Print the number of high utility patterns of every window, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Windows Processed:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
-
 
     def save(self, outFile=None, fileFormat="csv"):
         """Write the high utility patterns of every window to a file.
@@ -1026,7 +1095,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             _dbIO.saveTable(self.getPatternsAsDataFrame(), self._oFile, fileFormat)
             return
         with open(self._oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
+            for x, y in self._finalPatterns.items():
                 writer.write("Window Start Index : %s , End Index : %s \n" % (x[0], x[1]))
                 for pattern in y:
                     patternString = '\t'.join(pattern[0])

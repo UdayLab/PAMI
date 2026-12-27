@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from .graph import Graph
 from .dfsCode import DFSCode
 from .frequentSubgraph import FrequentSubgraph
@@ -11,16 +11,10 @@ import math
 import matplotlib.pyplot as plt
 import psutil as _psutil
 import os as _os
+from PAMI._minerBase import PatternMiner as _PatternMiner
 
 
-class _gSpan(ABC):
-
-    @abstractmethod
-    def mine(self):
-        """
-        Run the gSpan algorithm.
-        """
-        pass
+class _gSpan(_PatternMiner):
 
     @abstractmethod
     def readGraphs(self, path):

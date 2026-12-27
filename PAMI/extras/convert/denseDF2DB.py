@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -79,6 +79,8 @@ class denseDF2DB:
         self.outputFile = ' '
         self.items = list(self.inputDF.columns.values)
         self.tids = list(self.inputDF.index)
+        # the rows are read by their position, since a label may occur more than once
+        self._cells = self.inputDF.reset_index(drop=True)
 
     def convert2TransactionalDatabase(self, outputFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
         """Write a transactional database.
@@ -105,9 +107,9 @@ class denseDF2DB:
             if condition not in condition_operator:
                 print('Condition error')
             else:
-                for tid in self.tids:
+                for row, tid in enumerate(self.tids):
                     transaction = [item for item in self.items if
-                                   condition_operator[condition](self.inputDF.at[tid, item], thresholdValue)]
+                                   condition_operator[condition](self._cells.at[row, item], thresholdValue)]
                     if len(transaction) > 1:
                         f.write(f'{transaction[0]}')
                         for item in transaction[1:]:
@@ -142,9 +144,9 @@ class denseDF2DB:
             if condition not in condition_operator:
                 print('Condition error')
             else:
-                for tid in self.tids:
+                for row, tid in enumerate(self.tids):
                     transaction = [item for item in self.items if
-                                   condition_operator[condition](self.inputDF.at[tid, item], thresholdValue)]
+                                   condition_operator[condition](self._cells.at[row, item], thresholdValue)]
                     if len(transaction) > 1:
                         f.write(f'{tid + 1}')
                         for item in transaction:
@@ -192,9 +194,9 @@ class denseDF2DB:
         with open(self.outputFile, 'w') as writer:
             for start in range(0, len(self.tids), interval):
                 positions, items, values = [], [], []
-                for position, tid in enumerate(self.tids[start:start + interval], start=1):
+                for position, row in enumerate(range(start, min(start + interval, len(self.tids))), start=1):
                     for item in self.items:
-                        value = self.inputDF.at[tid, item]
+                        value = self._cells.at[row, item]
                         if condition_operator[condition](value, thresholdValue):
                             positions.append(str(position))
                             items.append(str(item))
@@ -230,12 +232,12 @@ class denseDF2DB:
             if condition not in condition_operator:
                 print('Condition error')
             else:
-                for tid in self.tids:
+                for row, tid in enumerate(self.tids):
                     transaction = [item for item in self.items if
-                                   condition_operator[condition](self.inputDF.at[tid, item], thresholdValue)]
+                                   condition_operator[condition](self._cells.at[row, item], thresholdValue)]
                     if not transaction:
                         continue
-                    probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self.inputDF.at[tid, item]), 2))
+                    probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self._cells.at[row, item]), 2))
                                      for item in transaction]
                     f.write('\t'.join(str(item) for item in transaction) + ':'
                             + '\t'.join(str(p) for p in probabilities) + '\n')
@@ -243,7 +245,9 @@ class denseDF2DB:
     def convert2UtilityDatabase(self, outputFile: str) -> None:
         """Write a utility database.
 
-        Every row becomes one line ``items:transaction utility:utilities``; the items are the columns with a non-missing value (zeros included), and the transaction utility is the row sum.
+        Every row becomes one line ``items:transaction utility:utilities``; the items are the columns with a
+        non-missing value (zeros included), and the transaction utility is the row sum. A row without values is
+        skipped.
 
         Parameters
         ----------
@@ -257,8 +261,10 @@ class denseDF2DB:
 
         self.outputFile = outputFile
         with open(self.outputFile, 'w') as f:
-            for tid in self.tids:
-                df = self.inputDF.loc[tid].dropna()
+            for row, tid in enumerate(self.tids):
+                df = self._cells.loc[row].dropna()
+                if df.empty:
+                    continue
                 f.write(f'{df.index[0]}')
                 for item in df.index[1:]:
                     f.write(f'\t{item}')

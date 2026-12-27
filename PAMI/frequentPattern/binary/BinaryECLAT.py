@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -50,7 +50,7 @@ class BinaryECLAT(FrequentPatternMiner):
         value other than 0 and 1; otherwise the items are named ``item1``, ``item2``, .... A parquet, feather, json,
         jsonl or xlsx file is read as a data frame with one column per item.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the values in a line of a matrix file and of the items in a string of the ``Transactions``
@@ -62,6 +62,40 @@ class BinaryECLAT(FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("BinaryECLAT", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``verbose``: True or False.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -77,25 +111,14 @@ class BinaryECLAT(FrequentPatternMiner):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Each frequent item is stored as a bitset (bit *t* is set if transaction *t* contains the item, stored in 64-bit
-    words), and the support of an itemset is the pop-count of the bitwise AND of the bitsets of its items, computed
-    for many candidates at once with NumPy.
-
-    The frequent items are sorted by increasing support. Within an equivalence class, member *i* is extended with the
-    last item of each later member *j*, and the bitset of the extension is the AND of the bitsets of *i* and *j*; all the
-    extensions of member *i* are computed in one vectorised operation, and those whose support reaches minSup form the
-    equivalence class of the next depth. Every item of the matrix and every extension tested is a candidate:
-    :meth:`getNumberOfCandidates` counts them and :meth:`getCandidatePatterns` returns them.
-
-    *Implementation.* The matrix is read as a list of transactions of item names, whose frequent items are encoded
-    as the integers 0, 1, ... in increasing order of support (equal supports in column order), and the infrequent
-    items are removed before any bitset is built. The bitsets of the frequent items are set in one vectorised NumPy
-    operation, without a boolean matrix of all the items, and the patterns are handled as tuples of integers. The
-    items of a pattern are listed in increasing order of support.
-
-    *Invariant.* The members of an equivalence class share all their items but the last, and row *i* of the bitsets
-    of the class is the AND of the bitsets of the items of member *i*; hence the bitset of the extension of member
-    *i* with member *j* is the AND of rows *i* and *j*, and its support is the pop-count of that AND.
+    A binary transactional database is a matrix whose rows are transactions and whose columns are items; row
+    :math:`t` contains item :math:`x` if its entry in column :math:`x` is 1 (or True). The bitset of a pattern
+    :math:`X` has bit *t* set if transaction *t* contains :math:`X`, so that :math:`sup(X)` is its pop-count and the
+    bitset of :math:`X \cup Y` is the bitwise AND of those of :math:`X` and :math:`Y`. An equivalence class is a set
+    of frequent patterns that share all their items but the last. A candidate is a pattern whose support the
+    algorithm computes and compares with minSup; every column of the matrix is a candidate of length one.
+    :meth:`getNumberOfCandidates` counts the candidates, and :meth:`getCandidatePatterns` returns them when
+    ``keepCandidates`` is set.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -104,6 +127,37 @@ class BinaryECLAT(FrequentPatternMiner):
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
     The program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    BinaryECLAT performs the depth-first search of ECLAT over equivalence classes, and computes all the extensions
+    of one member of a class with a single vectorised AND of packed bitsets. The algorithm has the following steps.
+
+    1. *Reading and encoding.* The matrix is read as a list of transactions of item names. One pass counts the
+       support of every column; the infrequent items are removed, and the frequent items are encoded as the
+       integers 0, 1, ... in increasing order of support (equal supports in column order).
+    2. *Bitsets of the items.* The bitsets of the frequent items are set in one vectorised NumPy operation, in
+       64-bit words, without a boolean matrix of all the items; the frequent items form the class of the empty
+       prefix.
+    3. *Depth-first growth.* Within a class, member *i* is extended with the last item of each later member *j*,
+       and the bitset of the extension is the AND of the bitsets of *i* and *j*; all the extensions of member *i*
+       are computed in one NumPy operation, and those whose support reaches minSup form the class of the next
+       depth, which is mined recursively when it has at least two members. Only frequent patterns are extended,
+       which is safe since every superset of an infrequent pattern is infrequent.
+    4. *Termination.* A branch ends when a class has fewer than two members. The items of a pattern are listed in
+       increasing order of support, and :meth:`getPatterns` returns the complete set of frequent patterns.
+
+    *Invariant.* The members of an equivalence class share all their items but the last, and row *i* of the bitsets
+    of the class is the AND of the bitsets of the items of member *i*; hence the bitset of the extension of member
+    *i* with member *j* is the AND of rows *i* and *j*, and its support is the pop-count of that AND.
+
+    *Running example* (the one-hot database of the Examples, minSup = 3). The column supports are bread 5,
+    butter 3, jam 1 and milk 4, so jam is removed and butter, milk and bread receive the codes 0, 1 and 2. Writing
+    bit *t* as the *t*-th digit from the left, the bitsets are butter 01101, milk 11011 and bread 11111. Butter is
+    extended first: one AND with the rows of milk and bread gives (butter, milk) with support 2, which is pruned,
+    and (butter, bread) with support 3, which forms a class of one member. Milk is extended next and gives
+    (milk, bread) with support 4. The candidates are the four columns and the three pairs, so
+    :meth:`getNumberOfCandidates` returns 7, and five frequent patterns are found.
 
     References
     ----------

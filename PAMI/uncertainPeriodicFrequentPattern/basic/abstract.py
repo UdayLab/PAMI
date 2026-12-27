@@ -1,19 +1,18 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import math as _math
 import csv as _csv
@@ -26,6 +25,7 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 
 
@@ -63,23 +63,29 @@ def _parseLine(line, sep):
     sections = line.split(':')
     first = [value.strip() for value in sections[0].split(sep) if value.strip()]
     probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
+    if len(first) - 1 != len(probabilities):
+        raise ValueError(f"the line {line!r} has {len(first[1:])} items but {len(probabilities)} probabilities")
     # an item of probability 0 does not occur; the timestamp is kept, since it can end the database
     return int(first[0]), [(item, p) for item, p in zip(first[1:], probabilities) if p > 0]
 
 
-def _readUncertainTemporalDatabase(iFile, sep):
+def _readUncertainTemporalDatabase(iFile, sep, algorithm='PAMI'):
     """
-    Read an uncertain temporal database from a data frame (columns ``TS``, ``Transactions`` and ``uncertain``), a URL
-    or a file.
+    Read an uncertain temporal database from a data frame (columns ``TS``, ``Transactions`` and ``uncertain``, the
+    timestamp also under the names ``Timestamp`` and ``Timestamps`` in any case), a URL or a file.
 
+    :param algorithm: the name of the miner, which begins the message of a missing column
     :return: list of transactions, each a pair (timestamp, list of (item, probability) pairs)
+    :raises ValueError: if a data frame lacks the column ``Transactions`` or ``uncertain``
     """
     database = []
     if isinstance(iFile, _pd.DataFrame):
-        columns = iFile.columns.values.tolist()
-        if 'Transactions' not in columns or 'uncertain' not in columns:
-            return database
-        ts = iFile['TS'].tolist() if 'TS' in columns else list(range(1, len(iFile) + 1))
+        _dbIO.checkColumns(iFile, algorithm, 'uncertain temporal',
+                           note=", and may have a column 'TS' (or 'Timestamp' or 'Timestamps', in any case; without "
+                                "it the timestamps are 1, 2, ...)")
+        # the timestamp may be named as the other temporal miners read it: TS, Timestamp, ...
+        column = _dbIO.findColumn(iFile, _dbIO.TIMESTAMP)
+        ts = iFile[column].tolist() if column is not None else list(range(1, len(iFile) + 1))
         for stamp, items, probabilities in zip(ts, iFile['Transactions'].tolist(), iFile['uncertain'].tolist()):
             items = [str(item) for item in _splitValues(items, sep)]
             probabilities = [float(value) for value in _splitValues(probabilities, sep)]
@@ -91,9 +97,8 @@ def _readUncertainTemporalDatabase(iFile, sep):
         try:
             with _dbIO.openDatabase(iFile, sep) as f:
                 lines = list(f)
-        except IOError:
-            print("File Not Found")
-            lines = []
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     for line in lines:
         transaction = _parseLine(line, sep)
         if transaction is not None:
@@ -101,7 +106,7 @@ def _readUncertainTemporalDatabase(iFile, sep):
     return database
 
 
-class _periodicFrequentPatterns(_ABC):
+class _periodicFrequentPatterns(_TabularPatternMiner):
     """
     :Description: This abstract base class defines the variables and methods that every periodic-frequent pattern mining algorithm must employ in PAMI
 
@@ -120,7 +125,7 @@ class _periodicFrequentPatterns(_ABC):
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime : float
             To record the start time of the algorithm
@@ -128,7 +133,7 @@ class _periodicFrequentPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns : dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of periodic-frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -151,6 +156,8 @@ class _periodicFrequentPatterns(_ABC):
         getRuntime()
             Total amount of runtime taken by the program will be retrieved from this function
     """
+    _resultsTitle = 'Total number of  Uncertain Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
 
     def __init__(self, iFile, minSup, maxPer, sep = '\t'):
         """
@@ -182,53 +189,3 @@ class _periodicFrequentPatterns(_ABC):
         self._memoryRSS = float()
         self._startTime = float()
         self._endTime = float()
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of periodic-frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of periodic-frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of periodic-frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print all the results of execution"""
-
-        pass

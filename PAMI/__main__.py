@@ -1,4 +1,4 @@
-"""Run an existing PAMI miner CLI under a process-level time and memory limits."""
+"""Run an existing PAMI miner CLI under process-level time and memory limits."""
 
 import argparse
 import os
@@ -11,10 +11,12 @@ from PAMI._miningTimeout import DEFAULT_TIMEOUT, _MEMORY_INTERVAL, _memory_limit
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--timeout', default=str(DEFAULT_TIMEOUT), metavar='SECONDS|none')
+    parser = argparse.ArgumentParser(prog="python -m PAMI", description=__doc__)
+    parser.add_argument('--timeout', default=str(DEFAULT_TIMEOUT), metavar='SECONDS|none',
+                        help=f'Maximum wall-clock time of the miner process in seconds, or none for no limit '
+                             f'(default: {DEFAULT_TIMEOUT:g})')
     parser.add_argument('--memory-limit-mb', type=float, metavar='MiB',
-                        help='Maximum resident memory of the miner process')
+                        help='Maximum resident memory of the miner process in MiB (default: no limit)')
     parser.add_argument('module', help='Fully qualified PAMI miner module')
     parser.add_argument('arguments', nargs=argparse.REMAINDER, help='Existing miner CLI arguments')
     args = parser.parse_args()

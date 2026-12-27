@@ -1,19 +1,18 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import math as _math
 import csv as _csv
@@ -26,9 +25,10 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
-class _periodicFrequentPatterns(_ABC):
+class _periodicFrequentPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every periodic-frequent pattern mining algorithm must
                     employ in PAMI
@@ -44,7 +44,7 @@ class _periodicFrequentPatterns(_ABC):
         k: int
             The user specify k in int
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime:float
             To record the start time of the algorithm
@@ -101,103 +101,3 @@ class _periodicFrequentPatterns(_ABC):
         self._memoryRSS = float()
         self._memoryUSS = float()
         self._finalPatterns = {}
-
-    '''@abstractmethod
-    def iFile(self):
-        """Variable to store the input file path/file name"""
-
-        pass
-
-    @abstractmethod
-    def k(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @abstractmethod
-    def maxPer(self):
-        """Variable to store the user specified maximum periodicity value"""
-
-        pass
-
-    def sep(self):
-        """Variable to store the separator in input file"""
-
-        pass
-
-    @abstractmethod
-    def startTime(self):
-        """Variable to store the start time of the mining process"""
-
-        pass
-
-    @abstractmethod
-    def endTime(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def memoryUSS(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def memoryRSS(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def finalPatterns(self):
-        """Variable to store the complete set of patterns in a dictionary"""
-
-        pass
-
-    @abstractmethod
-    def oFile(self):
-        """Variable to store the name of the output file to store the complete set of periodic-frequent patterns"""
-
-        pass'''
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of periodic-frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of periodic-frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print the Results of execution."""
-
-        pass

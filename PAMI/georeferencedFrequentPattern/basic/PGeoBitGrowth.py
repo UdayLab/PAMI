@@ -13,6 +13,7 @@ except ImportError as _error:
 from PAMI import _databaseIO as _dbIO
 from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import FSPGrowth, _ab
 from PAMI.georeferencedFrequentPattern.basic._gfpFastIO import TokenTable, csr_transpose, remap
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 _DEB = np.uint64(0x03F79D71B4CA8B09)
 _TAB = np.zeros(64, dtype=np.int64)
@@ -337,6 +338,7 @@ def _mine_items(xs, tptr, titems, xptr, xtids, nptr, nbrs, minsup, tab, keep):
     return opar[:on], oitem[:on], osup[:on], nc, cpar[:cn], citem[:cn]
 
 
+@_deprecatedAttributes(chunkTimes='_chunkTimes', fastio='_fastIO', phases='_phases', threads='_threads')
 class PGeoBitGrowth(FSPGrowth):
     r"""Geo-referenced frequent pattern mining with the parallel GeoBit-growth (PGeoBit-growth) algorithm.
 
@@ -358,14 +360,14 @@ class PGeoBitGrowth(FSPGrowth):
         separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row). An item without a line has no neighbours.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
     threads : int or None, default=None
         Number of threads that mine the local bases. None reads the environment variable ``GEOBIT_THREADS``, and one
         thread is used if it is not set.
-    fastio : bool, default=True
+    fastIO : bool, default=True
         If True, local text files (csv, tsv, txt) with a one-byte separator are read by the compiled reader
         ``TokenTable`` of PAMI's module ``_gfpFastIO``; any other input (a data frame, a URL or another file
         format), and every input if False, is read by the reader of :class:`FSPGrowth` and the item names are mapped
@@ -375,14 +377,43 @@ class PGeoBitGrowth(FSPGrowth):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    phases : dict
-        Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
-        :meth:`mine`, in seconds, with the numbers of chunks, tasks and threads.
-    chunkTimes : list of float
-        Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PGeoBitGrowth", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+       - ``fastIO``: True or False.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``fastio`` (use ``fastIO``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -401,17 +432,14 @@ class PGeoBitGrowth(FSPGrowth):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    PGeoBit-growth mines every GFP whose last item in the order of descending support is :math:`x` from the local base
-    :math:`E_x`, which encodes the transactions that contain :math:`x` over the preceding neighbours
-    :math:`N_<(x)` of :math:`x` only, as GeoBit-growth does. The implementation differs, not the result:
-    (i) :math:`E_x` is built per item, either from the transaction-id lists (item-major) or from the transactions
-    that contain :math:`x` (transaction-major), whichever is cheaper, so that the bases of different items are
-    independent tasks that share only read-only arrays; (ii) the codes are arrays of
-    :math:`\lceil |N_<(x)| / 64 \rceil` machine words, and the depth-first search uses an explicit stack over a
-    contiguous buffer, both compiled with Numba so that they release the global interpreter lock; and (iii) the
-    items, grouped into chunks in decreasing order of estimated cost :math:`sup(x)(|N_<(x)| + 1)`, are executed by
-    ``threads`` threads that take the next chunk when they become idle (dynamic list scheduling). The phase times
-    are stored in ``phases``.
+    Let :math:`L` be the list of the frequent items in descending order of support (ties broken by name), and for
+    every frequent item :math:`x` let :math:`N_<(x) = \{b_0, \dots, b_{k-1}\}` be its neighbours that precede
+    :math:`x` in :math:`L`. The code of a transaction that contains :math:`x` is the bitset of the indices
+    :math:`j` with :math:`b_j` in the transaction, stored in :math:`\lceil k / 64 \rceil` machine words, and the
+    local base :math:`E_x` is the set of the non-zero codes of these transactions with their weights, as in
+    GeoBit-growth. The local adjacency bitset :math:`A_j` holds the indices :math:`i < j` such that :math:`b_i` is
+    a neighbour of :math:`b_j`. A candidate is a pattern whose support the algorithm computes and compares with
+    minSup.
 
     The class requires the package ``numba``, the optional extra ``fast`` of PAMI (``pip install pami[fast]``);
     without it, importing the module raises ImportError. Since ``numba`` is an optional dependency, the example is
@@ -420,6 +448,59 @@ class PGeoBitGrowth(FSPGrowth):
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
     and the patterns equal those of the other miners of the family.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    PGeoBit-growth performs the search of GeoBit-growth, but the local base of every item is an independent task,
+    built and mined by compiled kernels on several threads. The algorithm has the following steps.
+
+    1. *Input.* If ``fastIO`` is True and both inputs are local text files with a one-byte separator, the compiled
+       reader ``TokenTable`` maps the item names to integers; otherwise the reader of :class:`FSPGrowth` reads the
+       inputs and the names are mapped to integers.
+    2. *Supports and lists.* The supports are counted, the frequent items are ranked in the order of :math:`L`, and
+       the transactions, restricted to the frequent items, are stored in compressed sparse row form together with
+       their transpose, the tid-list of every frequent item.
+    3. *Neighbourhoods.* The last line of an item gives its neighbours, only the pairs of mutual neighbours are kept,
+       and :math:`N_<(x)` is derived for every frequent item.
+    4. *Tasks.* Every item with a non-empty :math:`N_<(x)` is a task. The tasks are sorted by decreasing estimated
+       cost :math:`sup(x)(|N_<(x)| + 1)`, grouped into chunks of about :math:`1/(32P)` of the total cost, where
+       :math:`P` is ``threads``, and executed by a pool of :math:`P` threads, each of which takes the next chunk when
+       it becomes idle; the compiled kernels release the global interpreter lock.
+    5. *Local base.* :math:`E_x` is built either transaction-major, by looking up every item of every transaction
+       that contains :math:`x`, or item-major, by intersecting the tid-list of :math:`x` with that of every
+       :math:`b_j` (a merge, or a binary search when :math:`|T(b_j)| > 16 |T(x)|`), whichever has the smaller
+       estimated cost. The codes are then sorted, identical codes merged with the sum of their weights, and the zero
+       code dropped.
+    6. *Depth-first search.* An explicit stack of frames over one contiguous buffer replaces the recursion of
+       GeoBit-growth. For the base of a suffix :math:`S`, the support of every bit is the total weight of the codes
+       that contain it, the frequent bits :math:`F` become nodes (parent, item, support) of an output array, and for
+       every :math:`j \in F` the projected base holds the non-zero codes :math:`p \wedge F \wedge A_j` of the codes
+       :math:`p` that contain bit :math:`j`; a counting pass sizes the projected bases and a second pass fills them,
+       after which they are merged and pushed on the stack.
+    7. *Termination.* A task ends when its stack is empty. The nodes are decoded into patterns of item names, which
+       :meth:`getPatterns` returns with the frequent items; the times of the phases are stored in ``_phases`` and the
+       time of every chunk in ``_chunkTimes``.
+
+    *Pruning and invariant.* They are those of GeoBit-growth: an infrequent bit is dropped, since every superset of
+    an infrequent pattern is infrequent, and a bit outside :math:`A_j` is dropped from the base of :math:`b_j`,
+    since a pattern with two items that are not neighbours is not a GFP. Every code of the base of a suffix
+    :math:`S` contains only neighbours of every item of :math:`S` that precede them in :math:`L`, so that every GFP
+    is output exactly once, from the base of its last item.
+
+    *Running example* (the database of the Examples, minSup = 3). :math:`L` is Point(0 0):6, Point(0 1):5,
+    Point(1 0):5, Point(2 0):4, Point(5 5):3, and the tasks are Point(1 0), Point(0 1) and Point(2 0), in this order
+    of decreasing estimated cost 15, 10 and 8. With :math:`b_0` = Point(0 0) and :math:`b_1` = Point(0 1), the five
+    codes of the transactions of Point(1 0) are merged into :math:`\{\{b_0, b_1\}: 3, \{b_0\}: 1, \{b_1\}: 1\}`, so
+    both bits have support 4, and the projected base of :math:`b_1` is :math:`\{\{b_0\}: 3\}`, which gives
+    {Point(0 0), Point(0 1), Point(1 0)} with support 3. The base of Point(2 0), :math:`\{\{b_0\}: 2\}` with
+    :math:`b_0` = Point(1 0), gives no pattern, and that of Point(0 1), :math:`\{\{b_0\}: 4\}`, gives
+    {Point(0 0), Point(0 1)} with support 4.
 
     References
     ----------
@@ -467,11 +548,12 @@ class PGeoBitGrowth(FSPGrowth):
     (9, 2)
     """
 
-    def __init__(self, iFile, nFile, minSup, sep="\t", threads=None, fastio=True):
+    @_renamedParameters('fastio')
+    def __init__(self, iFile, nFile, minSup, sep="\t", threads=None, fastIO=True):
         super().__init__(iFile, nFile, minSup, sep)
-        self.threads = int(threads or os.environ.get("GEOBIT_THREADS", 1))
-        self.fastio = fastio
-        self.phases = {}
+        self._threads = int(threads or os.environ.get("GEOBIT_THREADS", 1))
+        self._fastIO = fastIO
+        self._phases = {}
 
     def _canReadFast(self):
         """True if both inputs are local text files with a one-byte separator, which the compiled reader parses."""
@@ -536,7 +618,7 @@ class PGeoBitGrowth(FSPGrowth):
         self._finalPatterns = {}
         T = time.time
         t0 = T()
-        tt, ids, ptr, nids, nptr_ = self._read_fast() if self.fastio and self._canReadFast() else self._read_pami()
+        tt, ids, ptr, nids, nptr_ = self._read_fast() if self._fastIO and self._canReadFast() else self._read_pami()
         t1 = T()
         m = len(ptr) - 1
         self._lno = m
@@ -577,7 +659,7 @@ class PGeoBitGrowth(FSPGrowth):
         cost = sup1 * (kprec + 1)
         items = np.nonzero(kprec > 0)[0]
         items = items[np.argsort(-cost[items], kind="stable")]
-        P = self.threads
+        P = self._threads
         target = max(1, cost[items].sum() // (P * 32))
         chunks, cur, acc = [], [], 0
         for x in items:
@@ -600,7 +682,7 @@ class PGeoBitGrowth(FSPGrowth):
         else:
             with ThreadPoolExecutor(P) as ex:
                 res = list(ex.map(run, chunks))
-        self.chunkTimes = [r[1] for r in res]
+        self._chunkTimes = [r[1] for r in res]
         res = [r[0] for r in res]
         t3 = T()
         out = {(fp[r],): int(sup1[r]) for r in range(len(fp))}
@@ -622,9 +704,9 @@ class PGeoBitGrowth(FSPGrowth):
                 self._countCandidates(int(nc))
         self._finalPatterns = {"\t".join(p): s for p, s in out.items()}
         t4 = T()
-        self.phases = {"read": t1 - t0, "prepare": t2 - t1, "mine": t3 - t2, "output": t4 - t3,
-                       "chunks": len(chunks), "tasks": int(len(items)), "work": float(sum(self.chunkTimes)),
-                       "maxChunk": float(max(self.chunkTimes, default=0.0)), "threads": P}
+        self._phases = {"read": t1 - t0, "prepare": t2 - t1, "mine": t3 - t2, "output": t4 - t3,
+                       "chunks": len(chunks), "tasks": int(len(items)), "work": float(sum(self._chunkTimes)),
+                       "maxChunk": float(max(self._chunkTimes, default=0.0)), "threads": P}
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
@@ -652,23 +734,51 @@ class PGeoBitGrowth1(PGeoBitGrowth):
         separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row). An item without a line has no neighbours.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
-    timeout : float or None, default=2700
-        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
-        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
-    memoryLimitMB : float or None, default=None
-        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    timeout : float or None
+        Not an argument of this constructor, which accepts neither ``timeout`` nor ``memoryLimitMB``. The limit is
+        the attribute ``timeout`` (2700 seconds, or the value of ``PAMI_MINING_TIMEOUT``), which may be assigned after
+        construction or passed to :meth:`mine` as ``mine(timeout=...)``.
+    memoryLimitMB : float or None
+        Not an argument of this constructor. The limit is the attribute ``memoryLimitMB`` (None), which may be
+        assigned after construction or passed to :meth:`mine` as ``mine(memoryLimitMB=...)``.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    phases : dict
-        Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
-        :meth:`mine`, in seconds, with the numbers of chunks, tasks and threads.
-    chunkTimes : list of float
-        Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit. It is 2700 seconds, or the value
+        of ``PAMI_MINING_TIMEOUT``, unless it is assigned after construction.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PGeoBitGrowth1", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -686,17 +796,14 @@ class PGeoBitGrowth1(PGeoBitGrowth):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    PGeoBit-growth mines every GFP whose last item in the order of descending support is :math:`x` from the local base
-    :math:`E_x`, which encodes the transactions that contain :math:`x` over the preceding neighbours
-    :math:`N_<(x)` of :math:`x` only, as GeoBit-growth does. The implementation differs, not the result:
-    (i) :math:`E_x` is built per item, either from the transaction-id lists (item-major) or from the transactions
-    that contain :math:`x` (transaction-major), whichever is cheaper, so that the bases of different items are
-    independent tasks that share only read-only arrays; (ii) the codes are arrays of
-    :math:`\lceil |N_<(x)| / 64 \rceil` machine words, and the depth-first search uses an explicit stack over a
-    contiguous buffer, both compiled with Numba so that they release the global interpreter lock; and (iii) the
-    items, grouped into chunks in decreasing order of estimated cost :math:`sup(x)(|N_<(x)| + 1)`, are executed by
-    ``threads`` threads that take the next chunk when they become idle (dynamic list scheduling). The phase times
-    are stored in ``phases``.
+    Let :math:`L` be the list of the frequent items in descending order of support (ties broken by name), and for
+    every frequent item :math:`x` let :math:`N_<(x) = \{b_0, \dots, b_{k-1}\}` be its neighbours that precede
+    :math:`x` in :math:`L`. The code of a transaction that contains :math:`x` is the bitset of the indices
+    :math:`j` with :math:`b_j` in the transaction, stored in :math:`\lceil k / 64 \rceil` machine words, and the
+    local base :math:`E_x` is the set of the non-zero codes of these transactions with their weights, as in
+    GeoBit-growth. The local adjacency bitset :math:`A_j` holds the indices :math:`i < j` such that :math:`b_i` is
+    a neighbour of :math:`b_j`. A candidate is a pattern whose support the algorithm computes and compares with
+    minSup.
 
     The class requires the package ``numba``, the optional extra ``fast`` of PAMI (``pip install pami[fast]``);
     without it, importing the module raises ImportError. Since ``numba`` is an optional dependency, the example is
@@ -705,6 +812,60 @@ class PGeoBitGrowth1(PGeoBitGrowth):
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
     and the patterns equal those of the other miners of the family.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    PGeoBitGrowth1 runs :meth:`PGeoBitGrowth.mine` with one thread, so that the chunks of step 4 are mined one
+    after the other. The search is that of GeoBit-growth, and the local base of every item is built and mined
+    by compiled kernels. The algorithm has the following steps.
+
+    1. *Input.* If ``fastIO`` is True and both inputs are local text files with a one-byte separator, the compiled
+       reader ``TokenTable`` maps the item names to integers; otherwise the reader of :class:`FSPGrowth` reads the
+       inputs and the names are mapped to integers.
+    2. *Supports and lists.* The supports are counted, the frequent items are ranked in the order of :math:`L`, and
+       the transactions, restricted to the frequent items, are stored in compressed sparse row form together with
+       their transpose, the tid-list of every frequent item.
+    3. *Neighbourhoods.* The last line of an item gives its neighbours, only the pairs of mutual neighbours are kept,
+       and :math:`N_<(x)` is derived for every frequent item.
+    4. *Tasks.* Every item with a non-empty :math:`N_<(x)` is a task. The tasks are sorted by decreasing estimated
+       cost :math:`sup(x)(|N_<(x)| + 1)`, grouped into chunks of about :math:`1/(32P)` of the total cost, where
+       :math:`P` is ``threads``, and executed by a pool of :math:`P` threads, each of which takes the next chunk when
+       it becomes idle; the compiled kernels release the global interpreter lock.
+    5. *Local base.* :math:`E_x` is built either transaction-major, by looking up every item of every transaction
+       that contains :math:`x`, or item-major, by intersecting the tid-list of :math:`x` with that of every
+       :math:`b_j` (a merge, or a binary search when :math:`|T(b_j)| > 16 |T(x)|`), whichever has the smaller
+       estimated cost. The codes are then sorted, identical codes merged with the sum of their weights, and the zero
+       code dropped.
+    6. *Depth-first search.* An explicit stack of frames over one contiguous buffer replaces the recursion of
+       GeoBit-growth. For the base of a suffix :math:`S`, the support of every bit is the total weight of the codes
+       that contain it, the frequent bits :math:`F` become nodes (parent, item, support) of an output array, and for
+       every :math:`j \in F` the projected base holds the non-zero codes :math:`p \wedge F \wedge A_j` of the codes
+       :math:`p` that contain bit :math:`j`; a counting pass sizes the projected bases and a second pass fills them,
+       after which they are merged and pushed on the stack.
+    7. *Termination.* A task ends when its stack is empty. The nodes are decoded into patterns of item names, which
+       :meth:`getPatterns` returns with the frequent items; the times of the phases are stored in ``_phases`` and the
+       time of every chunk in ``_chunkTimes``.
+
+    *Pruning and invariant.* They are those of GeoBit-growth: an infrequent bit is dropped, since every superset of
+    an infrequent pattern is infrequent, and a bit outside :math:`A_j` is dropped from the base of :math:`b_j`,
+    since a pattern with two items that are not neighbours is not a GFP. Every code of the base of a suffix
+    :math:`S` contains only neighbours of every item of :math:`S` that precede them in :math:`L`, so that every GFP
+    is output exactly once, from the base of its last item.
+
+    *Running example* (the database of the Examples, minSup = 3). :math:`L` is Point(0 0):6, Point(0 1):5,
+    Point(1 0):5, Point(2 0):4, Point(5 5):3, and the tasks are Point(1 0), Point(0 1) and Point(2 0), in this order
+    of decreasing estimated cost 15, 10 and 8. With :math:`b_0` = Point(0 0) and :math:`b_1` = Point(0 1), the five
+    codes of the transactions of Point(1 0) are merged into :math:`\{\{b_0, b_1\}: 3, \{b_0\}: 1, \{b_1\}: 1\}`, so
+    both bits have support 4, and the projected base of :math:`b_1` is :math:`\{\{b_0\}: 3\}`, which gives
+    {Point(0 0), Point(0 1), Point(1 0)} with support 3. The base of Point(2 0), :math:`\{\{b_0\}: 2\}` with
+    :math:`b_0` = Point(1 0), gives no pattern, and that of Point(0 1), :math:`\{\{b_0\}: 4\}`, gives
+    {Point(0 0), Point(0 1)} with support 4.
 
     References
     ----------

@@ -21,8 +21,8 @@ import psutil as _psutil
 from deprecated import deprecated as _deprecated
 
 from PAMI import _databaseIO as _dbIO
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.frequentPattern.basic import abstract as _abstract
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 Pattern = Tuple[int, ...]            # a pattern of encoded items
 
@@ -119,7 +119,8 @@ class _CandidateDecoder:
             store.setdefault(tuple([names[i] for i in pattern]), None)
 
 
-class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
+@_deprecatedAttributes(verbose='_verbose')
+class FrequentPatternMiner(_abstract._frequentPatterns):
     """Base class of the frequent-pattern miners: the public interface shared by all of them.
 
     A miner sets the class attributes below and implements :meth:`_search`.
@@ -157,7 +158,7 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
 
     def __init__(self, iFile, minSup, sep: str = '\t', *, verbose: bool = True) -> None:
         super().__init__(iFile, minSup, sep)
-        self.verbose = verbose
+        self._verbose = verbose
         self._minSupInput = minSup
         self._finalPatterns: Dict = {}
         self._database = None
@@ -168,7 +169,7 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
 
         :func:`PAMI._databaseIO.readTransactionalDatabase` keeps every item of a transaction once already.
         """
-        return _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+        return _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
 
     def _convertThreshold(self, value, numberOfTransactions: int):
         """Convert the user-specified threshold; by default a minimum support (see :func:`convertMinSup`)."""
@@ -244,18 +245,8 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
         process = _psutil.Process(_os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        if self.verbose:
+        if self._verbose:
             print(self._message.format(name=self._name))
-
-    @_deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from "
-                 "January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
 
     # ------------------------------------------------------------------------------------------------------- output
     @staticmethod
@@ -264,16 +255,6 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
             return [str(item) for item in key]
         return [item for item in key.split('\t') if item]
 
-    def getPatterns(self) -> Dict:
-        """Return the patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern to its support.
-        """
-        return self._finalPatterns
-
     def getPatternsAsDataFrame(self) -> _pd.DataFrame:
         """Return the patterns as a data frame with the columns ``Patterns`` (the items of a pattern) and ``Support``.
         """
@@ -281,40 +262,22 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
         return _pd.DataFrame([[sep.join(self._items(k)), v] for k, v in self._finalPatterns.items()],
                              columns=['Patterns', 'Support'])
 
-    def save(self, outFile, seperator: str = '\t', fileFormat: str = 'csv') -> None:
+    @_renamedParameters('seperator')
+    def save(self, outFile, sep: str = '\t', fileFormat: str = 'csv') -> None:
         """Write the patterns to a file.
 
         Parameters
         ----------
         outFile : str or os.PathLike
             Name of the output file.
-        seperator : str, default='\t'
+        sep : str, default='\t'
             Separator of the items of a pattern in a csv, tsv or txt file.
         fileFormat : str, default='csv'
             ``'csv'``, ``'tsv'`` or ``'txt'`` write one line per pattern, the items followed by ``:support``;
             ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` and ``'xlsx'`` write a table of the patterns.
         """
         self._oFile = outFile
-        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run, in bytes."""
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run, in bytes."""
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the runtime of the last mining run, in seconds."""
-        return self._endTime - self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print(self._resultsTitle + ":", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, sep)
 
 
 class TextSaveMixin:

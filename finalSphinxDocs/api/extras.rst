@@ -110,6 +110,18 @@ imageProcessing
 
    PAMI.extras.imageProcessing.imagery2Databases
 
+inputOutputExamples
+-------------------
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/module.rst
+   :nosignatures:
+
+   PAMI.extras.inputOutputExamples.databases
+   PAMI.extras.inputOutputExamples.registry
+   PAMI.extras.inputOutputExamples.run
+
 messaging
 ---------
 

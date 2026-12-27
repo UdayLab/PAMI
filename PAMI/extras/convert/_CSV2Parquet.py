@@ -17,16 +17,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -41,7 +41,7 @@ Copyright (C)  2021 Rage Uday Kiran
 #     :param  iFile: str :
 #                    Name of the Input file
 #     :param  sep: str :
-#                     This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+#                     This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
 #     **Importing this algorithm into a python program**
 #     --------------------------------------------------------
@@ -358,7 +358,7 @@ class CSV2Parquet:
 
         :**Parameters**:    - **inputFile** (*str*) -- *Path to the input CSV file.*
                             - **outputFile** (*str*) -- *Path to the output Parquet file.*
-                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default seperator is tab space. However, the users can override their default separator.*
+                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default separator is tab space. However, the users can override their default separator.*
 
         :**Attributes**:    - **getMemoryUSS** (*float*) -- *Returns the memory used by the process in USS.*
                             - **getMemoryRSS** (*float*) -- *Returns the memory used by the process in RSS.*
@@ -499,7 +499,7 @@ class Parquet2CSV:
 
         :**Parameters**:    - **inputFile** (*str*) -- *Path to the input Parquet file.*
                             - **outputFile** (*str*) -- *Path to the output CSV file.*
-                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default seperator is tab space. However, the users can override their default separator.*
+                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default separator is tab space. However, the users can override their default separator.*
 
         :**Attributes**:    - **getMemoryUSS** (*int*) -- *Returns the memory used by the process in USS.*
                             - **getMemoryRSS** (*int*) -- *Returns the memory used by the process in RSS.*

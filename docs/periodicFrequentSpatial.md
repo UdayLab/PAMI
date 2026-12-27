@@ -142,11 +142,11 @@ nFile = 'sampleNeighbourFile.txt'  #specify the input neighbour database <br>
 minSup = 5  #specify the minSupvalue <br>
 maxPer = 3  #specify the maxPer value <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
-oFile = 'Patterns.txt'   #specify the output file name<br>
+outFile = 'Patterns.txt'   #specify the output file name<br>
 
 obj = alg.GPFPMiner(iFile, nFile, minSup, maxPer, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.save(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printResults()                      #Print the stats of mining process
 ```

@@ -4,11 +4,11 @@ The algorithm is implemented by the class :class:`spatialPrefixSpan`.
 
 Copyright (C)  2021 Rage Uday Kiran
 
-This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
 Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
 option) any later version. This program is distributed in the hope that it will be useful, but WITHOUT ANY
-WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-General Public License for more details. You should have received a copy of the GNU General Public License
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
+General Public License for more details. You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -17,11 +17,11 @@ import sys
 import copy
 sys.setrecursionlimit(10000)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
+class spatialPrefixSpan(_ab._sequentialSpatialPatterns):
     r"""Geo-referenced frequent sequential pattern mining with the spatial PrefixSpan algorithm.
 
     Spatial PrefixSpan discovers the complete set of geo-referenced frequent sequential patterns in a sequence
@@ -44,11 +44,11 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         neighbours, separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row).
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1] is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of the neighbourhood file.
-    maxlen : int or float, default=inf
+    maxLength : int or float, default=inf
         Maximum number of itemsets of a pattern.
     maxGap : int or float, default=inf
         Maximum gap: an itemset of a pattern must occur within the next ``maxGap - 1`` itemsets after the itemset
@@ -58,6 +58,44 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("spatialPrefixSpan",
+       ...)``, which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a
+       parameter named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+       - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
+         default, sets no limit).
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They
+       are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -74,19 +112,57 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
     neighbours :math:`N(i)` of every item, :math:`\alpha` is a geo-referenced frequent sequential pattern if
     :math:`sup(\alpha) \geq minSup` and its distinct items are pairwise neighbours.
 
-    Every frequent item is a pattern of length one, whether or not it has neighbours. The projected database of a
-    prefix :math:`P` is pseudo-projected: for every sequence that contains :math:`P` it holds the positions of the
-    itemsets at which an occurrence of :math:`P` can end, so that the gap constraint is checked for every occurrence
-    and not only for the first. :math:`P` is extended by an item :math:`h`, either in a new itemset (one of the itemsets
-    after an end position, within ``maxGap``, if :math:`P` has fewer than ``maxlen`` itemsets) or in the last itemset
-    of :math:`P` (an item that follows its items in sorted order, at an end position), only if the support of the
-    extension in the projected database reaches minSup and :math:`h` is one of the items of :math:`P` or a neighbour
-    of each of them; the distinct items of every pattern are therefore pairwise neighbours. Two items are neighbours
-    only if each lists the other (mutual rule), as the definition requires. A pattern is stored as the string form of
+    Every frequent item is a pattern of length one, whether or not it has neighbours. Two items are neighbours only if
+    each lists the other (mutual rule), as the definition requires. The (pseudo-)projected database of a prefix
+    :math:`P` maps every sequence that contains :math:`P` to the positions of the itemsets at which an occurrence of
+    :math:`P` can end. An extension of :math:`P` by an item :math:`h` is either an S-extension, which appends the
+    itemset :math:`(h)`, or an I-extension, which adds :math:`h` to the last itemset of :math:`P`. A pattern is stored as the string form of
     a list in which every itemset (with its items in sorted order) is followed by ``-1``; for example
     ``"['a', -1, 'c', 'd', -1]"`` is the sequence ``(a)(c d)``.
 
     The complete program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the string form of a list of the items, in which ``-1``
+    closes each itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
+
+    How it works
+    ------------
+    Spatial PrefixSpan grows the patterns depth-first from their projected databases, as PrefixSpan does, and accepts
+    an extension only if its new item is an item of the prefix or a neighbour of every item of the prefix. The
+    algorithm has the following steps.
+
+    1. *Projections of the items.* One scan of the database records, for every item, the sequences that contain it
+       and the positions of the itemsets that contain it. Every item that occurs in at least minSup sequences is
+       output as a pattern of length one and grown in step 2; since every sequence that contains a pattern contains
+       each of its items, the other items cannot occur in a frequent pattern.
+    2. *Counting the extensions.* For a prefix :math:`P` and its projected database, one pass collects, per
+       candidate item :math:`h`, the sequences and the positions of the S-extensions (the items of the itemsets that
+       follow an end position, within ``maxGap - 1`` itemsets of it, provided that :math:`P` has fewer than ``maxLength``
+       itemsets) and of the I-extensions (the items of the itemset at an end position that follow the last item of
+       :math:`P` in sorted order). The positions are kept for every occurrence of :math:`P`, and not only for the
+       first, so that the gap constraint is checked for each of them.
+    3. *Pruning and recursion.* An extension is kept if it occurs in at least minSup sequences of the projected
+       database and its item satisfies the neighbour condition; it is then output and grown recursively from its own
+       positions, first the S-extensions and then the I-extensions, each in sorted order of the item. Support is
+       anti-monotone and the neighbour condition is inherited by every super-pattern, so that an extension rejected
+       for either reason has no desired extension.
+    4. *Termination.* A branch ends when no extension is kept, and the patterns, in the string form of the Notes,
+       are returned by :meth:`getPatterns` with their supports.
+
+    *Invariant.* For every prefix :math:`P` of the search, the projected database holds exactly the sequences that
+    contain :math:`P` under the gap constraint, which implies that the support of an extension is the number of
+    sequences in which it is counted, and the distinct items of :math:`P` are pairwise neighbours.
+
+    *Running example* (minSup = 2). The supports of the items are a 4, b 3, c 4 and d 3, so all are frequent. In the
+    projected database of (a), the S-extensions by c and d occur in three sequences and the one by b in one, whereas the
+    I-extensions by b and c occur once each; (a)(c) and (a)(d) are kept, and (a)(c) is extended to (a)(c)(d) with
+    support 2. In the projected database of (b), the S-extensions by c and d both occur in two sequences, but (b)(d) is
+    rejected, since b and d are not neighbours. The search outputs the nine patterns of the Examples. Its candidates are
+    the four items and the twelve extensions whose support is counted (five of (a), four of (b) and one each of (a)(c),
+    (b)(c) and (c)), so that :meth:`getNumberOfCandidates` returns 16.
 
     References
     ----------
@@ -144,14 +220,17 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
     (8, 2)
 
     From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minSup`` and writes the
-    patterns to ``outputFile``; the optional ``sep``, ``maxlen`` and ``maxGap`` are the separator of the
+    patterns to ``outputFile``; the optional ``sep``, ``maxLength`` and ``maxGap`` are the separator of the
     neighbourhood file and the two constraints:
 
     .. code-block:: console
 
-       $ python -m PAMI.sequentialSpatialPattern.basic.spatialPrefixSpan inputFile outputFile neighbourFile minSup [sep [maxlen [maxGap]]]
+       $ python -m PAMI.sequentialSpatialPattern.basic.spatialPrefixSpan inputFile outputFile neighbourFile minSup [sep [maxLength [maxGap]]]
     """
-    def __init__(self,iFile,nFile, minSup, sep="\t",maxlen=float("inf"),maxGap=float("inf")):
+    _resultsTitle = 'Total number of Frequent Patterns'
+
+    @_renamedParameters('maxlen')
+    def __init__(self,iFile,nFile, minSup, sep="\t",maxLength=float("inf"),maxGap=float("inf")):
         super().__init__( iFile,nFile, minSup, sep)
 
 
@@ -161,7 +240,7 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._Database = []
-        self._maxLength=maxlen
+        self._maxLength=maxLength
         self._maxGap=maxGap
         self._NeighboursMap = {}
         self._minSupInput = minSup  # the user's value, converted again at every call of mine()
@@ -172,6 +251,8 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         """
         listed = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, 'spatialPrefixSpan', 'neighbourhood',
+                               columns=(('items', 'item', 'Items', 'Item'), 'Neighbours'), argument='nFile')
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")
@@ -243,6 +324,7 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         self._Database = []
 
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'spatialPrefixSpan', 'sequence', columns=(('Transactions', 'Patterns'),))
             if self._iFile.empty:
                 print("its empty..")
             columns = self._iFile.columns.values.tolist()
@@ -365,15 +447,6 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 self._store(newPattern, len(same[item]))
                 self._grow(newPattern, items | {item}, same[item])
 
-    def startMine(self) -> None:
-        """Mine the complete set of geo-referenced frequent sequential patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of geo-referenced frequent sequential patterns from the input database.
 
@@ -414,98 +487,11 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using spatialPrefixSpan algorithm")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced frequent sequential patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
-
-            * ``Support`` (int) -- number of sequences that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the geo-referenced frequent sequential patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the geo-referenced frequent sequential patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the string form of a list of the items, in which ``-1`` closes each itemset) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of geo-referenced frequent sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
-
 
 if __name__ == "__main__":
     _ap = str()
     if 5 <= len(_ab._sys.argv) <= 8:
-        # inputFile outputFile neighbourFile minSup [sep [maxlen [maxGap]]]; the numbers are read from str
+        # inputFile outputFile neighbourFile minSup [sep [maxLength [maxGap]]]; the numbers are read from str
         _args = [_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4]]
         if len(_ab._sys.argv) >= 6:
             _args.append(_ab._sys.argv[5])
@@ -520,5 +506,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Usage: spatialPrefixSpan.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator> [<maxlen> [<maxGap>]]]")
+        print("Usage: spatialPrefixSpan.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator> [<maxLength> [<maxGap>]]]")
         _ab._sys.exit(1)

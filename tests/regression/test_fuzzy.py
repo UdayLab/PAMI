@@ -161,11 +161,6 @@ def test_bug01_cuda_abstract_modules_exist(gpu):
         assert gpu(module) is not None
 
 
-def test_bug02_ffiminer_old_importable():
-    module = importlib.import_module("PAMI.fuzzyFrequentPattern.basic.FFIMiner_old")
-    assert hasattr(module, "FFIMiner")
-
-
 # --- 3: first character used as the item ----------------------------------------------------------------------------
 
 def test_bug03_gpu_geo_miners_use_whole_item_names(gpu, tmp_path):
@@ -193,11 +188,11 @@ def test_bug04_gpu_periodicity_equals_cpu_definition(gpu):
     got = {k: (round(v[0], 4), v[1]) for k, v in _keys(cu.getPatterns()).items()}
     assert got[frozenset({"a.L"})] == (2.6, 3)
     assert frozenset({"a.L", "b.H"}) not in got     # occurs at 1 and 2 only: the period 2 -> 6 is 4
-    cpu = _mine(FPFPMiner(_temporalDb(), 1, 3, k=0))
+    cpu = _mine(FPFPMiner(_temporalDb(), 1, 3, numRegions=0))
     assert got == {k: (round(v[0], 4), v[1]) for k, v in _keys(cpu.getPatterns()).items()}
     cu = _mine(gpu("PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda.cuFGPFPMiner")(_temporalDb(), _neighbours(),
                                                                                        1, 3))
-    cpu = _mine(FGPFPMiner(_temporalDb(), _neighbours(), 1, 3, k=0))
+    cpu = _mine(FGPFPMiner(_temporalDb(), _neighbours(), 1, 3, numRegions=0))
     assert {k: round(v, 4) for k, v in _keys(cu.getPatterns()).items()} == \
         {k: round(float(v), 4) for k, v in _keys(cpu.getPatterns()).items()}
 
@@ -208,7 +203,7 @@ def test_bug05_fcpgrowth_ratio_uses_only_the_pattern(tmp_path):
     from PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth import FCPGrowth
     path = tmp_path / "q.txt"
     path.write_text(QUANTITATIVE)
-    ratios = {k: round(v[1], 4) for k, v in _keys(_mine(FCPGrowth(str(path), 1, 1e-9, k=2)).getPatterns()).items()}
+    ratios = {k: round(v[1], 4) for k, v in _keys(_mine(FCPGrowth(str(path), 1, 1e-9, numRegions=2)).getPatterns()).items()}
     assert ratios[frozenset({"b.M"})] == 0.55
     ratios = {k: round(v[1], 4) for k, v in _keys(_mine(FCPGrowth(str(path), 1, 0.4)).getPatterns()).items()}
     assert ratios[frozenset({"a.L"})] == 0.65
@@ -225,7 +220,7 @@ def test_bug06_fcpgrowth_regions_with_degree_zero_not_counted(tmp_path):
     # x.M occurs with a positive degree in two transactions; the four transactions with q = 11 must not count
     path = tmp_path / "q.txt"
     path.write_text("x:3\n" "x:3\n" + "x:11\n" * 4)
-    miner = _mine(module.FCPGrowth(str(path), 0.1, 1e-9, k=0))
+    miner = _mine(module.FCPGrowth(str(path), 0.1, 1e-9, numRegions=0))
     support, ratio = _keys(miner.getPatterns())[frozenset({"x.M"})]
     assert ratio == pytest.approx(support / 2)
 
@@ -245,8 +240,8 @@ def test_bug07_no_pattern_with_two_regions_of_one_item(gpu, tmp_path):
     path.write_text(QUANTITATIVE)
     series = tmp_path / "s.txt"
     series.write_text("1\t1\t2:a.L\ta.M\tb.L:0.8\t0.6\t0.9\n" "1\t1\t2:a.L\ta.M\tb.L:0.7\t0.9\t0.8\n")
-    miners = [FFIMiner(_db(), 1, k=2), FPFPMiner(_temporalDb(), 1, 6, k=2), FCPGrowth(str(path), 1, 1e-9, k=2),
-              F3PMiner(str(series), 1, k=2),
+    miners = [FFIMiner(_db(), 1, numRegions=2), FPFPMiner(_temporalDb(), 1, 6, numRegions=2), FCPGrowth(str(path), 1, 1e-9, numRegions=2),
+              F3PMiner(str(series), 1, numRegions=2),
               gpu("PAMI.fuzzyFrequentPattern.cuda.cuFFIMiner")(_db(), 1),
               gpu("PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner")(_temporalDb(), 1, 6),
               gpu("PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner")(str(series), 1)]

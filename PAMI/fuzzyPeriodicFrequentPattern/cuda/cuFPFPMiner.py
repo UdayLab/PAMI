@@ -7,28 +7,28 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from deprecated import deprecated
 from PAMI.fuzzyPeriodicFrequentPattern.cuda import abstract as _ab
 # import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
 
 
-class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
+class cuFPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
     r"""Fuzzy periodic-frequent pattern mining on a GPU with the cuFPFPMiner algorithm.
 
     cuFPFPMiner discovers fuzzy periodic-frequent patterns [1]_ in a fuzzy temporal database with a breadth-first
@@ -61,6 +61,42 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cuFPFPMiner", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
+         timestamps should not decrease from one line to the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -82,23 +118,86 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps at which the degree of a pattern :math:`X` is positive,
-    and let :math:`ts_{max}` be the largest timestamp of the database. As in
-    :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`, the periods of :math:`X` are
-    :math:`ts_1 - 0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the
-    periodicity :math:`per(X)` is the largest of them. A pattern is reported if :math:`fsup(X) \geq minSup` and
-    :math:`per(X) \leq maxPer`, and every pattern that reaches minSup is extended, whatever its periodicity.
+    Let :math:`ts_1 \leq ts_2 \leq \dots \leq ts_m` be the timestamps of the transactions at which the degree of a
+    pattern :math:`X` is positive, and let :math:`ts_{max}` be the largest timestamp of the database. As in
+    :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`, the periods of :math:`X` are :math:`ts_1 -
+    0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the periodicity :math:`per(X)`
+    is the largest of them. A pattern is reported if :math:`fsup(X) \geq minSup` and :math:`per(X) \leq maxPer`. A
+    candidate is a pattern whose fuzzy support the algorithm computes and compares with minSup.
 
-    Every label is a fuzzy item of its own, but a pattern never contains two regions of one item. At each level, two
-    patterns are joined if their union has one item more, the fuzzy supports of all candidates are computed in one
-    kernel launch, and the candidates that reach minSup form the next level. The keys of :meth:`getPatterns` are sorted
-    tuples.
+    The degree vectors and the fuzzy supports are in double precision (float64). Since the GPU adds the degrees in
+    another order than a sequential sum, and minSup is rounded when a proportion is multiplied by the number of
+    transactions, a fuzzy support within the bound of these rounding errors of minSup (a few units in the last place
+    per transaction) is recomputed on the CPU with exact rational arithmetic, from the decimal values of the
+    degrees, and compared with the exact minSup; a support equal to minSup by definition, such as
+    :math:`0.1 + 0.2 + 0.3` at minSup = 0.2 with three transactions, therefore reaches minSup (see
+    :mod:`PAMI._fuzzySupport`). The vectors take :math:`8 |FDB|` bytes of device memory per fuzzy item, twice as
+    much as in single precision.
+    The periods are computed in double precision as well, so that integer timestamps below :math:`2^{53}` are exact.
+
+    The transactions are ordered by timestamp after reading, stably, so that transactions with one timestamp keep
+    their input order; the degree vectors are indexed in this order. Transactions with one timestamp count
+    separately in the fuzzy support, and the period between them is 0, as in the CPU miner.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
-    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
-    CUDA kernels.
+    imported, so that the example below is not run by the tests. Its output was obtained by compiling the CUDA C
+    source of the kernels with g++ and running it on the CPU, one call per thread of the launch grid.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the labels of the fuzzy items of the pattern,
+    sorted) to the list [fuzzy support, periodicity] of the pattern (list). :meth:`getPatternsAsDataFrame` returns the
+    columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (float) -- fuzzy support of the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    cuFPFPMiner performs an Apriori-like breadth-first search in which every pattern is represented by a dense vector
+    of its degrees at all transactions, so that the fuzzy support of a candidate is the sum of the element-wise
+    minimum of two vectors. The algorithm has the following steps.
+
+    1. *Degree vectors of the fuzzy items.* One scan of the database builds, for every label, a vector of length
+       :math:`|FDB|` that holds its degree in every transaction (0 where it does not occur). Every label is a fuzzy
+       item of its own, so that, unlike FPFPMiner, no region is discarded. Every fuzzy item is a candidate; its
+       fuzzy support is the sum of its vector and its periodicity is computed on the CPU from the positions of the
+       positive entries. The fuzzy items that reach minSup and maxPer are output, copied to the GPU and form the
+       first level.
+    2. *Candidate generation.* The patterns of a level, sorted tuples of labels, are joined as in Apriori: two
+       patterns that share all but their last fuzzy item are joined unless their last fuzzy items are regions of
+       one item, and the union is discarded before its fuzzy support is computed unless every subset with one
+       fuzzy item less is a pattern of the level (the prune step). Every remaining union is a candidate.
+    3. *Fuzzy support on the GPU.* The vectors of the level are stacked into a matrix, and one launch of a CUDA kernel,
+       one block of 256 threads per candidate, sums the element-wise minimum of the two parent vectors with a
+       reduction in shared memory, in double precision; a support within its rounding error of minSup is
+       recomputed exactly on the CPU. Since the fuzzy support is anti-monotone, the candidates below minSup are
+       discarded without being extended.
+    4. *Periodicity on the GPU.* For the remaining candidates the minimum vectors are formed, and a second kernel, one
+       thread per candidate, scans the timestamps of the positive entries and returns the largest period, including
+       the periods from 0 to the first occurrence and from the last occurrence to :math:`ts_{max}`. The candidates
+       whose periodicity does not exceed maxPer are output and form the next level.
+    5. *Termination.* The search stops when a level is empty. The keys of :meth:`getPatterns` are sorted tuples of
+       labels, mapped to their fuzzy support and periodicity.
+
+    *Pruning.* Both measures prune the search. The fuzzy support is anti-monotone, and the periodicity is
+    monotone, since a superset occurs at a subset of the timestamps of the pattern, so that its periods are sums of
+    periods of the pattern; hence no superset of a pattern with :math:`fsup < minSup` or :math:`per > maxPer` is
+    reported, and such a pattern is neither extended nor, by the prune step, a subset of a candidate. A reported
+    pattern with :math:`k + 1` fuzzy items is the join of its two subsets that omit one of its last two fuzzy
+    items, and all its subsets are reported, so that the search is complete.
+
+    *Invariant.* Every pattern of level :math:`k` has :math:`k` fuzzy items, reaches minSup and maxPer, and is
+    stored with its degree vector, so that no level rescans the database.
+
+    *Running example* (the database of the Examples, minSup = 2, maxPer = 3; the numbers were obtained by running the
+    CUDA C source of the kernels on the CPU, since no GPU was available). The six fuzzy items have the fuzzy supports
+    and periodicities a.L 2.6 and 3, a.M 1.4 and 3, b.M 2.2 and 3, b.H 1.8 and 3, c.L 3.8 and 2, c.M 1.2 and 3, so that
+    a.L, b.M and c.L form the first level. Their three unions are candidates: {a.L, b.M} has fuzzy support 1.2 and is
+    discarded, whereas {a.L, c.L} (2.2, periodicity 3) and {b.M, c.L} (2.0, periodicity 3) are output. These two share
+    no prefix (a.L differs from b.M), so that the third level has no candidate; their union {a.L, b.M, c.L} would also
+    fail the prune step, since its subset {a.L, b.M} is not a pattern. Thus :meth:`getNumberOfCandidates` returns 9, and
+    five patterns are found.
 
     References
     ----------
@@ -139,72 +238,43 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
 
        $ python -m PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Fuzzy Periodic Frequent Patterns'
+    _runtimeTitle = 'Total ExecutionTime in s'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _frameStyle = 'spaceJoined'
+    _textStyle = 'tabJoined'
 
     _minSup = float()
     _maxPer = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = "\t"
     _memoryUSS = float()
     _memoryRSS = float()
-    _transactions = []
-    _fuzzyValues = []
-    _ts = []
     _dbLen = 0
 
-    _supportKernel = _ab._cp.RawKernel(r'''
-
-    extern "C" __global__
-
-    void supportKernel(const float *matrix, const unsigned int *pairsA, const unsigned int *pairsB,
-                       float *supports, unsigned int numElements, unsigned int numPairs)
-    {
-        __shared__ float partial[256];
-        unsigned int p = blockIdx.x;
-        if (p >= numPairs) return;
-        const float *a = matrix + (unsigned long long)pairsA[p] * numElements;
-        const float *b = matrix + (unsigned long long)pairsB[p] * numElements;
-        float s = 0.0f;
-        for (unsigned int t = threadIdx.x; t < numElements; t += blockDim.x)
-        {
-            float va = a[t];
-            float vb = b[t];
-            s += va < vb ? va : vb;
-        }
-        partial[threadIdx.x] = s;
-        __syncthreads();
-        for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1)
-        {
-            if (threadIdx.x < stride)
-                partial[threadIdx.x] += partial[threadIdx.x + stride];
-            __syncthreads();
-        }
-        if (threadIdx.x == 0)
-            supports[p] = partial[0];
-    }
-
-    ''', 'supportKernel')
+    # double-precision fuzzy supports; see PAMI._fuzzySupport
+    _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
 
     _periodKernel = _ab._cp.RawKernel(r'''
 
     extern "C" __global__
 
-    void periodKernel(const float *matrix, const float *ts, float *maxPeriods,
-                      unsigned int numElements, unsigned int numRows, float lastTs)
+    void periodKernel(const double *matrix, const double *ts, double *maxPeriods,
+                      unsigned int numElements, unsigned int numRows, double lastTs)
     {
         unsigned int r = blockIdx.x * blockDim.x + threadIdx.x;
         if (r >= numRows) return;
-        const float *row = matrix + (unsigned long long)r * numElements;
-        float prev = 0.0f;
-        float maxGap = 0.0f;
+        const double *row = matrix + (unsigned long long)r * numElements;
+        double prev = 0.0;
+        double maxGap = 0.0;
         for (unsigned int t = 0; t < numElements; t++)
         {
-            if (row[t] > 0.0f)
+            if (row[t] > 0.0)
             {
-                float gap = ts[t] - prev;
+                double gap = ts[t] - prev;
                 if (gap > maxGap) maxGap = gap;
                 prev = ts[t];
             }
@@ -215,12 +285,20 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
 
     ''', 'periodKernel')
 
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._transactions = []
+        self._fuzzyValues = []
+        self._ts = []
+        super().__init__(iFile, minSup, maxPer, sep)
+
     def _creatingItemSets(self):
         """
         Storing the complete transactions of the database/input file in a database variable
         """
         self._transactions, self._fuzzyValues, self._ts = [], [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuFPFPMiner', 'fuzzy temporal')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -234,6 +312,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -248,6 +328,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             parts[0] = parts[0].strip()
@@ -257,9 +339,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                             self._ts.append(int(items[0]))
                             self._transactions.append(items[1:])
                             self._fuzzyValues.append(quantities)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """
@@ -294,6 +375,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
         if minSup is None:
             minSup = self._convert(self._minSup)
+        # the exact minSup, for the supports that are too close to minSup for a comparison of doubles
+        self._minSupExact = _fs.exactThreshold(self._minSup, minSup, self._dbLen)
         if maxPer is None:
             maxPer = self._convert(self._maxPer)
         ArraysAndItems = {}
@@ -302,16 +385,20 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
             for item, fuzzyValue in zip(self._transactions[i], self._fuzzyValues[i]):
                 j = tuple([item])
                 if j not in ArraysAndItems:
-                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
+                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float64)
                 ArraysAndItems[j][i] = fuzzyValue
 
         lastTs = max(self._ts, default=0)
+        # the degree vectors on the CPU, for the exact supports of candidates close to minSup
+        self._hostVectors = ArraysAndItems
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
-            support = float(v.sum())
-            if support >= minSup:
+            # minSup is compared exactly when the support is within its rounding error of minSup
+            supports, reached = _fs.decide(float(v.sum()), self._dbLen, minSup, self._minSupExact, lambda p: v)
+            support = float(supports[0])
+            if reached[0]:
                 # periods: from 0 to the first occurrence, between occurrences, and to the end of the database
                 maxPeriod = 0
                 prev = 0
@@ -321,8 +408,10 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     prev = t
                 maxPeriod = max(maxPeriod, lastTs - prev)
                 if maxPeriod <= maxPer:
+                    # a periodicity above maxPer only grows in a superset, so that only the
+                    # periodic-frequent fuzzy items are extended
                     self._finalPatterns[k] = [support, maxPeriod]
-                newArraysAndItems[k] = _ab._cp.array(v)
+                    newArraysAndItems[k] = _ab._cp.array(v)
 
         return newArraysAndItems
 
@@ -337,25 +426,15 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         :return: numpy array with the maximum period of each row
         """
         numRows = matrix.shape[0]
-        tsArr = _ab._cp.asarray(self._ts, dtype=_ab._cp.float32)
-        maxPeriods = _ab._cp.zeros(numRows, dtype=_ab._cp.float32)
+        tsArr = _ab._cp.asarray(self._ts, dtype=_ab._cp.float64)
+        maxPeriods = _ab._cp.zeros(numRows, dtype=_ab._cp.float64)
         threads = 256
         blocks = (numRows + threads - 1) // threads
         self._periodKernel((blocks,), (threads,),
                            (matrix, tsArr, maxPeriods,
                             _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows),
-                            _ab._np.float32(max(self._ts, default=0))))
+                            _ab._np.float64(max(self._ts, default=0))))
         return maxPeriods.get()
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of fuzzy periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of fuzzy periodic-frequent patterns from the input database.
@@ -375,6 +454,13 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         _ab._cp.cuda.Device(0).use()
         self._startTime = _ab._time.time()
         self._creatingItemSets()
+        # the transactions in the order of their timestamps (stable, so that transactions with one timestamp keep
+        # their input order): the degree vectors are indexed by this order, and the periods are the differences of
+        # the timestamps of consecutive non-zero entries, 0 for two transactions with one timestamp
+        order = sorted(range(len(self._ts)), key=lambda line: int(self._ts[line]))
+        self._ts = [int(self._ts[line]) for line in order]
+        self._transactions = [self._transactions[line] for line in order]
+        self._fuzzyValues = [self._fuzzyValues[line] for line in order]
         self._dbLen = len(self._transactions)
         self._finalPatterns = {}
         minSup = self._convert(self._minSup)
@@ -387,35 +473,32 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
             keys = list(ArraysAndItems.keys())
 
             pairsA, pairsB, unions = [], [], []
-            seen = set()
-            for i in range(len(ArraysAndItems)):
-                iList = list(keys[i])
-                for j in range(i + 1, len(ArraysAndItems)):
-                    jList = list(keys[j])
-                    union = tuple(sorted(set(iList + jList)))
-                    if len(union) != len(iList) + 1 or union in seen:
-                        continue
-                    if len({self._baseItem(label) for label in union}) < len(union):
-                        # a pattern holds at most one region of an item
-                        continue
-                    seen.add(union)
-                    pairsA.append(i)
-                    pairsB.append(j)
-                    unions.append(union)
-                    self._recordCandidate(union)
+            # join the patterns that share all fuzzy items but the last, and prune the unions with a
+            # subset that is not periodic-frequent (the candidate generation of Apriori)
+            for i, j, union in _aprioriJoin(keys):
+                if self._baseItem(union[-1]) == self._baseItem(union[-2]):
+                    # a pattern holds at most one region of an item
+                    continue
+                pairsA.append(i)
+                pairsB.append(j)
+                unions.append(union)
+                self._recordCandidate(union)
 
             if len(pairsA) > 0:
                 numPairs = len(pairsA)
                 matrix = _ab._cp.stack(list(ArraysAndItems.values()))
                 pairsA = _ab._np.asarray(pairsA, dtype=_ab._np.uint32)
                 pairsB = _ab._np.asarray(pairsB, dtype=_ab._np.uint32)
-                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float32)
+                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float64)
                 self._supportKernel((numPairs,), (256,),
                                     (matrix, _ab._cp.array(pairsA), _ab._cp.array(pairsB), supports,
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
-                supports = supports.get()
+                # a support within its rounding error of minSup is recomputed exactly on the CPU
+                supports, reached = _fs.decide(supports.get(), self._dbLen, minSup, self._minSupExact,
+                                               lambda p: _fs.degreesOf(
+                                                   self._hostVectors[(label,)] for label in unions[p]))
 
-                survivors = _ab._np.where(supports >= minSup)[0]
+                survivors = _ab._np.flatnonzero(reached)
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -425,7 +508,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                         union = unions[idx]
                         if maxPeriods[row] <= maxPer:
                             self._finalPatterns[union] = [float(supports[idx]), int(maxPeriods[row])]
-                        newArraysAndItems[union] = newMatrix[row]
+                            newArraysAndItems[union] = newMatrix[row]
 
             ArraysAndItems = newArraysAndItems
 
@@ -436,94 +519,6 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Fuzzy periodic frequent patterns were generated successfully using cuFPFPMiner algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the fuzzy periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (float) -- fuzzy support of the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([" ".join(a), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the fuzzy periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = "\t".join(x) + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the fuzzy periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern, sorted) to the list [fuzzy support, periodicity] of the pattern (list).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of fuzzy periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fuzzy Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in s:", self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()

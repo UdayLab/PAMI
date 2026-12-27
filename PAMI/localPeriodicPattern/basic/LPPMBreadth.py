@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -25,10 +25,8 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.localPeriodicPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 import pandas as pd
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
@@ -64,8 +62,8 @@ def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPe
     ts_k - ts_{k-1} is at most maxPer; while it is open the spillover is soPer = max(0, soPer + per - maxPer). When
     soPer exceeds maxSoPer, the interval closes at the last occurrence before that period. The period from the last
     occurrence to the last timestamp of the database (tsMax) is processed the same way, and an interval that is
-    still open after it ends at tsMax. An interval is kept if its end minus its start is at least minDur; the
-    reported end is the end used for this duration test.
+    still open after it ends at tsMax, but this period opens no interval. An interval is kept if its
+    end minus its start is at least minDur; the reported end is the end used for this duration test.
 
     As in the earlier PAMI implementations, soPer is set to maxSoPer when an interval opens (before the opening
     period is added), so the spillover a pattern can absorb is built up by periods shorter than maxPer.
@@ -107,7 +105,7 @@ def _patternItems(pattern: Union[Tuple[str, ...], str]) -> List[str]:
     return [pattern] if isinstance(pattern, str) else list(pattern)
 
 
-class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
+class LPPMBreadth(_ab._localPeriodicPatterns):
 
     r"""Local periodic pattern mining with the LPPM-breadth algorithm.
 
@@ -143,6 +141,42 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("LPPMBreadth", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -166,7 +200,8 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
 
     An interval opens at :math:`ts^X_{k-1}` when :math:`per_k \leq maxPer`, and closes at the last occurrence before
     the period that makes the spillover exceed maxSoPer; the period from the last occurrence to the last timestamp
-    of the database is processed in the same way, and an interval that is still open ends at that last timestamp. As
+    of the database is processed in the same way, except that it opens no interval, and an interval that is still
+    open ends at that last timestamp. As
     in the earlier PAMI implementations, the spillover is set to maxSoPer (not 0) when an interval opens, so that
     the spillover a pattern can absorb is built up by periods shorter than maxPer.
 
@@ -174,11 +209,54 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, maxSoPer = 1 and minDur = 3, bread
     (timestamps 1, 2, 3, 5, 6) is periodic from 1 to 6, and jam (timestamp 5 only) has no periodic time-interval.
 
-    Bit *r* of the vector of a pattern is set if row *r* of the database (in timestamp order) contains the pattern.
-    The patterns that share a prefix form an equivalence class, and the vector of an extension is the bitwise AND of
-    the vectors of two members of the class. Only local periodic patterns are extended, as in [1]_.
+    The bit vector of a pattern has bit *r* set if row *r* of the database, in timestamp order, contains the
+    pattern. The patterns of length :math:`k + 1` that share a prefix of length :math:`k` form an equivalence class.
+    A candidate is a pattern whose bit vector the algorithm computes in order to test it.
 
     The complete program was written by So Nakamura under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str or tuple of str, a single item is a str and a longer pattern
+    a tuple of its items) to the set of the periodic time-intervals ``(start, end)`` of the pattern (set of tuple of
+    int).
+
+    How it works
+    ------------
+    LPPM-breadth explores the itemset lattice level by level, with the rows of every pattern stored as a bit vector,
+    so that the rows of an extension are obtained by one bitwise AND. The algorithm has the following steps.
+
+    1. *Ts-lists of the items.* The transactions are sorted by timestamp, one scan records the rows that contain
+       every item, and the PTL of every item is computed from its ts-list by one pass over its periods, in which the
+       spillover is updated as defined in the Notes. The items with a non-empty PTL are output, encoded as bit
+       vectors and sorted by name; they form the equivalence class of the empty prefix.
+    2. *Extension within a class.* For every member :math:`P \cup \{x\}` of the class of a prefix :math:`P` and
+       every later member :math:`P \cup \{y\}`, the candidate :math:`P \cup \{x, y\}` is tested: its bit vector is
+       the AND of the vectors of the two members, the timestamps of its set bits form its ts-list, and its PTL is
+       computed. A candidate with a non-empty PTL is output and joins the class of :math:`P \cup \{x\}`.
+    3. *Level-wise search.* The classes of length :math:`k + 1` that have at least two members form the next level,
+       and every class of a level is extended before any class of the next level, so that all the patterns of one
+       length are generated before any longer pattern. A class with one member is not kept, since no pair of its
+       members can be joined.
+    4. *Termination.* The search stops when a level contains no class with two or more members. The method
+       :meth:`getPatterns` returns every pattern found with its PTL.
+
+    *Pruning.* Only local periodic patterns are extended, as in [1]_. If :math:`X \subseteq Y`, then :math:`TS^Y` is
+    a sub-list of :math:`TS^X`, so that every period of :math:`Y` is a sum of consecutive periods of :math:`X`;
+    since splitting a period never increases the spillover, the spillover of :math:`X` is bounded by that of
+    :math:`Y`, which is the basis of the anti-monotonicity used by [1]_ to discard the supersets of a pattern that
+    has no periodic time-interval. An empty AND is discarded without computing a PTL.
+
+    *Invariant.* Every class of a level holds only local periodic patterns of the same length that share their
+    prefix, each with the bit vector of its rows, and all of them are generated before the next level is formed.
+
+    *Running example* (the database of the Examples, maxPer = 2, maxSoPer = 1, minDur = 3). The PTLs of the items
+    are bread {(1, 6)}, butter {(2, 6)} and milk {(1, 6)}, whereas jam has none and is removed; the rows are bread
+    {0, 1, 2, 3, 4}, butter {1, 2, 4} and milk {0, 1, 3, 4}. In the class of the empty prefix, the AND of bread and
+    butter gives the rows {1, 2, 4}, that is, the timestamps 2, 3 and 6 and the PTL {(2, 6)}; bread and milk give
+    the PTL {(1, 6)}; butter and milk give the rows {1, 4}, whose timestamps 2 and 6 have a period of 4 > maxPer, so
+    that (butter, milk) is not local periodic. At the second level, the class of bread, {(bread, butter), (bread,
+    milk)}, yields the candidate (bread, butter, milk) with the rows {1, 4}, which is likewise not local periodic.
+    The candidates are the four items, the three pairs and the triple (bread, butter, milk), so
+    :meth:`getNumberOfCandidates` returns 8, and five local periodic patterns are found.
 
     References
     ----------
@@ -221,48 +299,37 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
        $ python -m PAMI.localPeriodicPattern.basic.LPPMBreadth inputFile outputFile maxPer maxSoPer minDur [sep]
     """
 
-    _localPeriodicPatterns__iFile = ' '
-    _localPeriodicPatterns__oFile = ' '
-    _localPeriodicPatterns__maxPer = str()
-    _localPeriodicPatterns__maxSoPer = str()
-    _localPeriodicPatterns__minDur = str()
     __tsMax = 0
-    _localPeriodicPatterns__startTime = float()
-    _localPeriodicPatterns__endTime = float()
-    _localPeriodicPatterns__memoryUSS = float()
-    _localPeriodicPatterns__memoryRSS = float()
-    _localPeriodicPatterns__finalPatterns = {}
-    __times = []
-    _localPeriodicPatterns__sep = ' '
-    __Database = []
 
     def __creatingItemSets(self) -> None:
         """
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._localPeriodicPatterns__iFile, str) and _ab._validators.url(self._localPeriodicPatterns__iFile):
-            data = _dbIO.openUrl(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep)
+        if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
+            data = _dbIO.openUrl(self._iFile, self._sep)
             for line in data:
                 line.strip()
                 line = line.decode("utf-8")
-                temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                temp = [i.rstrip() for i in line.split(self._sep)]
                 temp = [x for x in temp if x]
                 self.__Database.append(temp)
         else:
             try:
-                with _dbIO.openDatabase(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep) as f:
+                _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     for line in f:
                         line.strip()
-                        temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                        temp = [i.rstrip() for i in line.split(self._sep)]
                         temp = [x for x in temp if x]
                         self.__Database.append(temp)
-            except IOError:
-                print("File Not Found")
-                quit()
+            except FileNotFoundError as error:
+                raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def __init__(self, iFile: Any, maxPer: Union[int, float, str], maxSoPer: Union[int, float, str],
                  minDur: Union[int, float, str], sep: str = '\t') -> None:
+        self.__times = []
+        self.__Database = []
         super().__init__(iFile, maxPer, maxSoPer, minDur, sep)
         # the user inputs are kept so that every run converts them afresh
         self._maxPerInput = maxPer
@@ -300,9 +367,9 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         rows.sort(key=lambda row: row[0])
         self.__times = [ts for ts, _ in rows]
         self.__tsMax = self.__times[-1] if self.__times else 0
-        self._localPeriodicPatterns__maxPer = self.__convert(getattr(self, '_maxPerInput', self._localPeriodicPatterns__maxPer))
-        self._localPeriodicPatterns__maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._localPeriodicPatterns__maxSoPer))
-        self._localPeriodicPatterns__minDur = self.__convert(getattr(self, '_minDurInput', self._localPeriodicPatterns__minDur))
+        self._maxPer = self.__convert(getattr(self, '_maxPerInput', self._maxPer))
+        self._maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._maxSoPer))
+        self._minDur = self.__convert(getattr(self, '_minDurInput', self._minDur))
         itemRows = {}
         for r, (_, items) in enumerate(rows):
             for item in items:
@@ -321,8 +388,8 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         :rtype: set
         """
         times = self.__times
-        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._localPeriodicPatterns__maxPer,
-                                      self._localPeriodicPatterns__maxSoPer, self._localPeriodicPatterns__minDur)
+        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._maxPer,
+                                      self._maxSoPer, self._minDur)
 
     def __search(self, itemRows: Dict[str, List[int]]) -> None:
         """
@@ -338,7 +405,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         for item in sorted(itemRows):
             PTL = self.__calculatePTL(itemRows[item])
             if PTL:
-                self._localPeriodicPatterns__finalPatterns[item] = PTL
+                self._finalPatterns[item] = PTL
                 members.append((item, _bitsOfRows(itemRows[item], size)))
         if len(members) > 1:
             self.__LPPMBreadthSearch((), members)
@@ -361,7 +428,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
                 continue
             PTL = self.__calculatePTL(_rowsOfBits(both))
             if PTL:
-                self._localPeriodicPatterns__finalPatterns[candidate] = PTL
+                self._finalPatterns[candidate] = PTL
                 extensions.append((item, both))
         return extensions
 
@@ -385,16 +452,6 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
                         nextLevel.append((pattern, extensions))
             level = nextLevel
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of local periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of local periodic patterns from the input database.
 
@@ -410,48 +467,15 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self._localPeriodicPatterns__startTime = _ab._time.time()
-        self._localPeriodicPatterns__finalPatterns = {}
+        self._startTime = _ab._time.time()
+        self._finalPatterns = {}
         self.__creatingItemSets()
         itemRows = self.__createTimeline()
         self.__search(itemRows)
-        self._localPeriodicPatterns__endTime = _ab._time.time()
+        self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
-        self._localPeriodicPatterns__memoryUSS = process.memory_full_info().uss
-        self._localPeriodicPatterns__memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._localPeriodicPatterns__memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._localPeriodicPatterns__memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._localPeriodicPatterns__endTime - self._localPeriodicPatterns__startTime
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
         """Return the local periodic patterns as a data frame, one row per pattern.
@@ -466,7 +490,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
 
         dataFrame = {}
         data = []
-        for a, b in self._localPeriodicPatterns__finalPatterns.items():
+        for a, b in self._finalPatterns.items():
             data.append([' '.join(_patternItems(a)), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'PTL'])
         return dataFrame
@@ -484,31 +508,14 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self._localPeriodicPatterns__oFile = outFile
-        with open(self._localPeriodicPatterns__oFile, 'w+') as writer:
-            for x, y in self._localPeriodicPatterns__finalPatterns.items():
+        self._oFile = outFile
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
                 pat = '\t'.join(_patternItems(x)) + '\t:'
                 for i in sorted(y):
                     pat = pat + str(i) + '\t'
                 patternsAndPTL = pat.strip()
                 writer.write("%s \n" % patternsAndPTL)
-
-    def getPatterns(self) -> Dict[Union[Tuple[str, ...], str], Set[Tuple[int, int]]]:
-        """Return the local periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str or tuple of str, a single item is a str and a longer pattern a tuple of its items) to the set of the periodic time-intervals ``(start, end)`` of the pattern (set of tuple of int).
-        """
-        return self._localPeriodicPatterns__finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of local periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Local Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

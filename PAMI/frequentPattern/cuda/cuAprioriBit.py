@@ -7,21 +7,20 @@ __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 from PAMI.frequentPattern.cuda import abstract as _ab
-from deprecated import deprecated
 
 
 def _makeBatchedSupportKernel():
@@ -59,11 +58,11 @@ def _makeBatchedSupportKernel():
     ''', 'batchedSupport')
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
-class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
+class cuAprioriBit(_ab._frequentPatterns):
     r"""Frequent pattern mining with Apriori over bit vectors on a CUDA GPU (cuAprioriBit).
 
     cuAprioriBit discovers the complete set of frequent patterns in a transactional database by the level-wise
@@ -89,6 +88,39 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cuAprioriBit", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -104,17 +136,17 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Bit *t* of the vector of a pattern (32-bit words, most significant bit first) is set if transaction *t*
-    contains the pattern. The bit vectors of a level are stacked into one matrix; every pair of patterns of the
-    level is a candidate, and a kernel, one thread per pair, sums the population counts of the AND of the two
-    rows. The bit vectors of the frequent unions are computed in one vectorised AND. Every frequent pattern of
-    length *k* + 1 is the union of two of its frequent subsets of length *k*, so that the result is complete.
+    The bit vector of a pattern :math:`X` has one bit per transaction, set if the transaction contains :math:`X`;
+    it is stored in 32-bit words, and transaction :math:`t` (counted from 0) is bit :math:`31 - (t \bmod 32)` of
+    word :math:`\lfloor t / 32 \rfloor`. Hence :math:`sup(X)` is the number of set bits of the vector, and the
+    vector of :math:`X \cup Y` is the bitwise AND of the vectors of :math:`X` and :math:`Y`. A candidate is a
+    pattern whose support the algorithm computes and compares with minSup.
 
     The keys of :meth:`getPatterns` are tuples of the items of the pattern in ascending order.
 
     The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
-    ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
-    that the module cannot be imported without a GPU.
+    ``PAMI.frequentPattern.cuda.abstract`` imports both and initialises CUDA through ``pycuda.autoinit``, so that
+    the module cannot be imported without a GPU.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -123,6 +155,57 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern in ascending order) to the
+    support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern separated by spaces) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    cuAprioriBit performs the level-wise search of Apriori over bit vectors, and the supports of all joins of a
+    level are computed by a single kernel launch. The algorithm has the following steps.
+
+    1. *Tid-lists and bit vectors of the items.* One scan of the database builds the tid-list of every item.
+       Every item is a candidate, and the items whose tid-list has fewer than minSup entries are removed. The
+       tid-lists of the frequent items are converted into bit vectors on the host and copied to the GPU.
+    2. *Candidate generation.* The bit vectors of a level are stacked into one matrix with one row per pattern.
+       The patterns of the level, each a tuple of its items in ascending order, are grouped by their first
+       :math:`k - 1` items, and every pair of patterns of a group yields the candidate formed by the first pattern
+       and the last item of the second (the join step of Apriori). A candidate is kept only if each of its
+       subsets with :math:`k` items is a pattern of the level (the prune step). Both steps run on the host, in
+       the function ``aprioriJoin`` of ``PAMI._aprioriJoin``.
+    3. *Support counting on the GPU.* The kernel ``batchedSupport``, one thread per candidate, sums the population
+       counts (``__popc``) of the words of the AND of the two rows, and the supports are copied to the host in one
+       transfer.
+    4. *Selection.* A candidate is kept if its support is at least minSup. The bit vectors of all kept
+       candidates are computed by one vectorised AND of the selected rows, and they form the next level.
+    5. *Termination.* The search stops when a level has at most one pattern. The frequent patterns are returned
+       by :meth:`getPatterns`.
+
+    *Pruning and completeness.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset
+    (the downward-closure property). The candidate generation of Apriori [1]_ uses this property twice: the join
+    step unites two patterns of level :math:`k` only if they share their first :math:`k - 1` items, and the prune
+    step discards, before its support is counted, every union with a subset of :math:`k` items that is not a
+    pattern of the level, since such a union cannot be frequent. Neither step loses a frequent pattern: a frequent
+    pattern :math:`p_1 \ldots p_{k+1}`, with its items in ascending order, is the join of its subsets
+    :math:`p_1 \ldots p_{k-1} p_k` and :math:`p_1 \ldots p_{k-1} p_{k+1}`, and all its subsets with :math:`k`
+    items are frequent, so that it is generated and survives the prune step; since no other pair of patterns of
+    the level has this union, it is generated exactly once.
+
+    *Invariant.* Every pattern of a level is frequent, and its row of the matrix is its exact bit vector.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    The five transactions fit in one word; with the transactions counted from 0, the vectors of bread, milk and
+    butter are 11111, 11011 and 01101 in the five most significant bits, and jam, with support 1, is removed. The
+    first level gives (bread, butter) 3, (bread, milk) 4 and (butter, milk) 2, since the AND of the vectors of
+    butter and milk is 01001. At the second level, (bread, butter) and (bread, milk) share the item bread, but
+    their union (bread, butter, milk) is pruned without being counted, since its subset (butter, milk) is
+    infrequent, so that no candidate remains. :meth:`getNumberOfCandidates` returns 7, the four items and the
+    three unions of the first level, and five frequent patterns are found.
 
     References
     ----------
@@ -158,15 +241,18 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
     _batchedSupportKernel = _makeBatchedSupportKernel()
+
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self):
         """
@@ -174,6 +260,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuAprioriBit', 'transactional')
             temp = []
             if self._iFile.empty:
                 print("its empty..")
@@ -200,9 +287,8 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(set(temp))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """
@@ -257,7 +343,6 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         bitRep = {}
         arraySize = len(self._Database) // 32 + 1 if len(self._Database) % 32 != 0 else len(self._Database) // 32
 
-        self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             bitRep[k] = _ab._np.zeros(arraySize, dtype=_ab._np.uint32)
             for i in v:
@@ -267,16 +352,6 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
             bitRep[k] = _ab._cp.array(v)
 
         return bitRep
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
@@ -304,20 +379,21 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
 
         while len(ArraysAndItems) > 1:
             keys = list(ArraysAndItems.keys())
-            numCands = len(keys)
 
             # Stack this level's bit-sets into one contiguous (numCands x numWords)
             # matrix so every candidate pair can be scored in a single kernel launch.
             M = _ab._cp.stack([ArraysAndItems[k] for k in keys])
             numWords = int(M.shape[1])
 
-            # Enumerate all candidate pairs (i < j) once.
-            iIdx, jIdx = _ab._np.triu_indices(numCands, k=1)
-            self._recordCandidates(tuple(sorted(set(keys[int(a)]) | set(keys[int(b)])))
-                                   for a, b in zip(iIdx, jIdx))
-            numPairs = int(iIdx.shape[0])
+            # Join the patterns that share all items but the last, and prune the unions with an
+            # infrequent subset (the candidate generation of Apriori).
+            candidates = _aprioriJoin(keys)
+            self._recordCandidates(union for _, _, union in candidates)
+            numPairs = len(candidates)
             if numPairs == 0:
                 break
+            iIdx = _ab._np.asarray([i for i, _, _ in candidates], dtype=_ab._np.int32)
+            jIdx = _ab._np.asarray([j for _, j, _ in candidates], dtype=_ab._np.int32)
             left = _ab._cp.asarray(iIdx, dtype=_ab._np.int32)
             right = _ab._cp.asarray(jIdx, dtype=_ab._np.int32)
 
@@ -333,16 +409,12 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
             supportsHost = _ab._cp.asnumpy(supports)          # single device->host sync
             survivors = _ab._np.where(supportsHost >= self._minSup)[0]
 
-            # Record the frequent unions (deduped within the level) and remember which
-            # parent rows to AND together for the next level's bit-sets.
+            # Record the frequent candidates and remember which parent rows to AND
+            # together for the next level's bit-sets.
             newArraysAndItems = {}
             keepLeft, keepRight = [], []
             for p in survivors:
-                i = int(iIdx[p])
-                j = int(jIdx[p])
-                union = tuple(sorted(set(keys[i]) | set(keys[j])))
-                if union in newArraysAndItems:
-                    continue
+                i, j, union = candidates[int(p)]
                 newArraysAndItems[union] = None               # bit-set filled in below
                 keepLeft.append(i)
                 keepRight.append(j)
@@ -365,96 +437,6 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using cuAprioriBit algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([' '.join(map(str, a)) if isinstance(a, tuple) else a.replace('\t', ' ').strip(), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = ("\t".join(map(str, x)) if isinstance(x, tuple) else x.strip()) + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern in ascending order) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 

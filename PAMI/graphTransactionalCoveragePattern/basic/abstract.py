@@ -1,21 +1,21 @@
 #  Copyright (C)  2024 Rage Uday Kiran , P Krishna Reddy
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
 
-from abc import ABC as ABC, abstractmethod as _abstractmethod
+from abc import abstractmethod as _abstractmethod
 import time as _time
 import validators as _validators
 from urllib.request import urlopen as _urlopen
@@ -29,32 +29,23 @@ import psutil as _psutil
 from array import *
 import functools as _functools
 import sys as _sys
+from PAMI._minerBase import PatternMiner as _PatternMiner
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class GTCP(ABC):
-    def __init__(self,iFile,minsup,minGTC,minGTPC,maxOR=0.2):
+class GTCP(_PatternMiner):
+    @_renamedParameters('minsup')
+    def __init__(self,iFile,minSup,minGTC,minGTPC,maxOR=0.2):
         """
             iFile : input file
-            minsup : Minimum support 
+            minSup : Minimum support 
             minGTC : Minimum Graph transaction coverage
             minGTPC : Minimum graph pattern coverage 
             maxOR : Maximum overlap ratio
         """
 
-    @_abstractmethod
-    def mine(self):
-        """
-            Mine the coverage patterns
-        """
-    
-    @_abstractmethod
-    def getPatterns(self):
-        """
-            Get all the coverage patterns
-        """
-
     @_abstractmethod    
-    def Coverage(self,g):
+    def coverage(self,g):
         """
             Get coverage of a graph
             param
@@ -70,7 +61,7 @@ class GTCP(ABC):
         """
 
     @_abstractmethod
-    def OverlapRatio(self,pattern):
+    def overlapRatio(self,pattern):
         """
             Get Overlap ratio of a pattern
             param
@@ -79,7 +70,7 @@ class GTCP(ABC):
 
 
     @_abstractmethod
-    def GetFIDBasedFlatTransactions(self):
+    def getFIDBasedFlatTransactions(self):
         """
             Convert into FID based transactions
         """
@@ -101,7 +92,7 @@ class GTCP(ABC):
         """
 
     @_abstractmethod
-    def Cmine(self):
+    def cMine(self):
        """
         Cmine Algorithm for mining coverage patterns
 

@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -29,14 +29,6 @@ from PAMI.periodicCorrelatedPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 import pandas as pd
 from PAMI import _databaseIO as _dbIO
-
-_maxPer = float()
-_minAllConf = float()
-_minSup = float()
-_maxPerAllConf = float()
-_frequentList = {}
-_lno = int()
-
 
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
@@ -138,6 +130,21 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner, the last timestamp of the database and the [support, periodicity] of each
+        # ranked item; the miner sets them and every conditional tree takes them from its parent
+        self._minSup = None
+        self._minAllConf = None
+        self._maxPer = None
+        self._maxPerAllConf = None
+        self._lno = None
+        self._frequentList = None
+
+    def _inherit(self, tree) -> None:
+        """Take the candidate store, the item names and the thresholds of ``tree``."""
+        self._store, self._names = tree._store, tree._names
+        self._minSup, self._minAllConf = tree._minSup, tree._minAllConf
+        self._maxPer, self._maxPerAllConf = tree._maxPer, tree._maxPerAllConf
+        self._lno, self._frequentList = tree._lno, tree._frequentList
 
     def addTransaction(self, transaction, tid) -> None:
         """
@@ -226,8 +233,7 @@ class _Tree(object):
             temporary += i.timeStamps
         return temporary
 
-    @staticmethod
-    def getSupportAndPeriod(timeStamps, pattern) -> list:
+    def getSupportAndPeriod(self, timeStamps, pattern) -> list:
         """
         To calculate the periodicity and support
 
@@ -236,7 +242,6 @@ class _Tree(object):
         :return: support, periodicity
         """
 
-        global _minSup, _minAllConf, _maxPer, _maxPerAllConf, _frequentList, _lno
         timeStamps.sort()
         cur = 0
         per = list()
@@ -246,15 +251,15 @@ class _Tree(object):
             cur = timeStamps[j]
             sup += 1
         # the last period ends at the last timestamp of the database (_lno holds it), not at the number of rows
-        per.append(_lno - cur)
+        per.append(self._lno - cur)
         if len(per) == 0:
             return [0, 0, 0, 0]
         l = []
         for i in pattern:
-            l.append(_frequentList[i][0])
+            l.append(self._frequentList[i][0])
         l1 = []
         for i in pattern:
-            l1.append(_frequentList[i][1])
+            l1.append(self._frequentList[i][1])
         conf = sup/max(l)
         perConf = max(per)/min(l1) if min(l1) > 0 else float('inf')
         #print(pattern, timeStamps, l, l1, sup, max(per), conf, perConf)
@@ -272,7 +277,6 @@ class _Tree(object):
         :type pattern: list
         :returns: Returns conditional transactions by removing non-periodic and non-frequent items
         """
-        global _maxPer, _minSup
         #temp = pattern
         pat = []
         timeStamps = []
@@ -287,7 +291,7 @@ class _Tree(object):
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m], pattern + [m])
         _countCandidates(self, pattern, data1)
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _minSup and v[1] <= _maxPer}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -306,16 +310,15 @@ class _Tree(object):
         :type prefix: list
         :returns: yields patterns with their support and periodicity
         """
-        global _minSup, _minAllConf, _maxPer, _maxPerAllConf
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x)[0], -x)):
             pattern = prefix[:]
             pattern.append(i)
             #print(pattern, self.info[i][0], self.info[i][1], self.info[i][2], self.info[i][3])
-            if self.info[i][0] >= _minSup and self.info[i][1] <= _maxPer and self.info[i][2] >= _minAllConf and self.info[i][3] <= _maxPerAllConf:
+            if self.info[i][0] >= self._minSup and self.info[i][1] <= self._maxPer and self.info[i][2] >= self._minAllConf and self.info[i][3] <= self._maxPerAllConf:
                 yield pattern, self.info[i]
                 patterns, timeStamps, info = self.getConditionalPatterns(i, pattern)
                 conditionalTree = _Tree()
-                conditionalTree._store, conditionalTree._names = self._store, self._names
+                conditionalTree._inherit(self)
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -325,10 +328,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
+class EPCPGrowth(_ab._periodicCorrelatedPatterns):
     r"""Periodic-correlated pattern mining with the EPCP-growth algorithm.
 
     EPCP-growth (Extended Periodic-Correlated Pattern growth) [1]_ discovers the complete set of periodic-correlated
@@ -363,6 +363,44 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("EPCPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minAllConf``: a number in (0, 1].
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``maxPerAllConf``: a number in [1, inf).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -387,15 +425,69 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
     :math:`allConf(X) \geq minAllConf` and :math:`perAllConf(X) \leq maxPerAllConf`. All four conditions are
     anti-monotone, so that a pattern that violates one of them is not extended.
 
-    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp. The
-    periodic-frequent items are inserted into a prefix tree in descending order of support, and a pattern is
-    extended by its conditional tree only if it satisfies all four conditions.
-
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. For the pattern {bread, milk}, the support is 4, the
     periodicity is 3 (from 2 to 5), :math:`allConf = 4 / 5 = 0.8` and :math:`perAllConf = 3 / \min(2, 3) = 1.5`.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    list ``[support, periodicity, allConf, perAllConf]`` of the pattern (list). :meth:`getPatternsAsDataFrame` returns
+    the columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``,
+    ``allConf``, ``maxPerAllConf``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+    * ``allConf`` (float) -- all-confidence of the pattern
+    * ``maxPerAllConf`` (float) -- periodic-all-confidence of the pattern
+
+    How it works
+    ------------
+    EPCP-growth extends the pattern growth of PFP-growth: the database is compressed into a prefix tree whose nodes
+    at the end of a transaction keep its timestamps, and every pattern is grown from the conditional tree of its
+    suffix, in which the four measures are computed from ts-lists. The algorithm has the following steps.
+
+    1. *Preprocessing.* Every line is one transaction; repeated items of a line are dropped, and the transactions are
+       ordered by timestamp (a stable sort), so that :math:`ts_{final}` is the timestamp of the last transaction.
+    2. *Periodic-frequent items.* One scan computes the support and the periodicity of every item. The items with
+       :math:`sup(\{i\}) < minSup` or :math:`per(\{i\}) > maxPer` are removed, since by anti-monotonicity no
+       superset of them is periodic-correlated; a single item has all-confidence and periodic-all-confidence 1. The
+       remaining items are ranked in descending order of support, and their support and periodicity are kept for the
+       two correlation measures.
+    3. *Construction of the prefix tree.* Every transaction, reduced to its ranked items in increasing rank, is
+       inserted as a path from the root, and its timestamp is appended to the ts-list of the last node of the path; a
+       header table lists the nodes of every item.
+    4. *Pattern growth.* The items of the tree of a suffix :math:`S` (initially empty) are visited in ascending order of
+       support. For an item :math:`x`, the pattern :math:`X = \{x\} \cup S` is output and extended only if it
+       satisfies all four conditions, which is safe since each condition is anti-monotone: :math:`sup` does not
+       increase and :math:`\max_{i \in X} sup(\{i\})` does not decrease with a superset, so that :math:`allConf`
+       does not increase, whereas :math:`per` does not decrease and :math:`\min_{i \in X} per(\{i\})` does not
+       increase, so that :math:`perAllConf` does not decrease. To extend :math:`X`, the prefix paths of the nodes of
+       :math:`x` form its conditional pattern base; the ts-list of every item :math:`y` of the base is the
+       concatenation of the ts-lists of the paths that contain it, from which the four measures of
+       :math:`\{y\} \cup X` are computed. The items whose support is below minSup or whose periodicity exceeds
+       maxPer are removed from the base, the remaining paths form the conditional tree of :math:`X`, whose items carry
+       their four measures, and the conditional tree is mined recursively. The two correlation measures are tested
+       only when :math:`\{y\} \cup X` itself is visited.
+    5. *Removal of a visited item.* After an item has been processed, its nodes are removed from the tree and their
+       ts-lists are appended to their parents, so that the ts-lists of the remaining items hold the timestamps of the
+       transactions that contained the removed item.
+    6. *Termination.* A branch ends when a conditional pattern base is empty. The patterns are decoded into item
+       names, joined by a tab, and returned by :meth:`getPatterns` with their support, periodicity, all-confidence and
+       periodic-all-confidence.
+
+    *Candidates.* :meth:`getNumberOfCandidates` counts every item of the first scan and every extension
+    :math:`\{y\} \cup X` whose support is computed in a conditional pattern base, whether or not it is kept.
+
+    *Running example* (the database of the Examples, minSup = 3, minAllConf = 0.7, maxPer = 3, maxPerAllConf = 1.5).
+    The first scan gives bread with support 5 and periodicity 2, milk with 4 and 3, butter with 3 and 3, and jam with
+    support 1, which is removed. Butter is visited first and output; its conditional pattern base is the path (bread,
+    milk) with the ts-list (2, 6) and the path (bread) with (3), so that milk, with support 2, is removed, and
+    {butter, bread} has support 3, periodicity 3, all-confidence 3 / 5 = 0.6 and periodic-all-confidence 1.5; since
+    0.6 < minAllConf, it is neither output nor extended. After the removal of butter, the ts-list of bread in the base
+    of milk is (1, 2, 5, 6), so that {milk, bread} has support 4, periodicity 3, all-confidence 0.8 and
+    periodic-all-confidence 1.5 and is output. With bread, four patterns are found. The candidates are the four
+    items, (butter, bread), (butter, milk) and (milk, bread), so that :meth:`getNumberOfCandidates` returns 7.
 
     References
     ----------
@@ -434,24 +526,28 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
 
        $ python -m PAMI.periodicCorrelatedPattern.basic.EPCPGrowth inputFile outputFile minSup minAllConf maxPer maxPerAllConf [sep]
     """
+    _resultsTitle = 'Total number of Correlated Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity', 'allConf', 'maxPerAllConf')
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
     _minAllCOnf = float()
     _maxPer = float()
     _maxPerAllConf = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
 
     def __init__(self, iFile, minSup, minAllConf, maxPer, maxPerAllConf, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
         super().__init__(iFile, minSup, minAllConf, maxPer, maxPerAllConf, sep)
         self._minSupInput, self._maxPerInput = minSup, maxPer
 
@@ -471,15 +567,15 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                     self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
         # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
         self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
@@ -492,7 +588,6 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
 
         :returns: return the one-length periodic frequent patterns
         """
-        global _frequentList
         data = {}
         for tr in self._Database:
             for i in range(1, len(tr)):
@@ -503,13 +598,13 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                     data[tr[i]][1] = int(tr[0])
                     data[tr[i]][2] += 1
         for key in data:
-            data[key][0] = max(data[key][0], _lno - data[key][1])
+            data[key][0] = max(data[key][0], self._lno - data[key][1])
         self._recordCandidates((item,) for item in data)
         data = {k: [v[2], v[0], 1, 1] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         pfList = [k for k, v in sorted(data.items(), key=lambda x_: (x_[1][0], x_[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         for x, y in self._rank.items():
-            _frequentList[y] = data[x]
+            self._frequentList[y] = data[x]
         return data, pfList
 
     def _updateDatabases(self, dict1) -> list:
@@ -583,14 +678,6 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                 value = int(value)
         return value
 
-    def startMine(self) -> None:
-        """Mine the complete set of periodic-correlated patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of periodic-correlated patterns from the input database.
 
@@ -607,7 +694,6 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _minSup, _maxPer, _minAllConf, _maxPerAllConf, _lno
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -619,9 +705,8 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         self._maxPer = self._convert(self._maxPerInput)
         self._maxPerAllConf = float(self._maxPerAllConf)
         # _lno is the last (largest) timestamp of the database, where the last period of every pattern ends
-        _lno = int(self._Database[-1][0]) if self._Database else 0
-        _minSup, _minAllConf, _maxPer, _maxPerAllConf = self._minSup, self._minAllConf,  self._maxPer, self._maxPerAllConf
-        _frequentList.clear()
+        self._lno = int(self._Database[-1][0]) if self._Database else 0
+        self._frequentList = {}
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
         self._rankedUp = {}
@@ -630,6 +715,8 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         Tree._store, Tree._names = self._candidateStore(), self._rankedUp
+        Tree._minSup, Tree._minAllConf, Tree._maxPer = self._minSup, self._minAllConf, self._maxPer
+        Tree._maxPerAllConf, Tree._lno, Tree._frequentList = self._maxPerAllConf, self._lno, self._frequentList
         patterns = Tree.generatePatterns([])
         self._finalPatterns = {}
         for i in patterns:
@@ -642,96 +729,6 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Correlated Periodic-Frequent patterns were generated successfully using EPCPGrowth algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the periodic-correlated patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``, ``allConf``, ``maxPerAllConf``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-            * ``allConf`` (float) -- all-confidence of the pattern
-            * ``maxPerAllConf`` (float) -- periodic-all-confidence of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1], b[2], b[3]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity', 'allConf', 'maxPerAllConf'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the periodic-correlated patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1]) + ":" + str(y[2]) + ":" + str(y[3])
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> dict:
-        """Return the periodic-correlated patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity, allConf, perAllConf]`` of the pattern (list).
-        """
-        return self._finalPatterns
-    
-    def printResults(self) -> None:
-        """Print the number of periodic-correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Correlated Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
         
 
 if __name__ == "__main__":

@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -30,15 +30,8 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 import sys as _sys
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
-_minPS = float()
-_period = float()
-_relativePS = float()
-_frequentList = {}
-_lno = int()
-# the candidate store of the running miner, and the names of the ranked items (set by mine())
-_candidates = None
-_itemNames = {}
 
 class _Node(object):
     """
@@ -102,10 +95,13 @@ class _Tree(object):
 
     """
 
-    def __init__(self) -> None:
+    def __init__(self, miner=None) -> None:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the miner that builds the tree: its thresholds, the supports of the items, the names of the ranked items
+        # and its store of candidates (kept per miner, so that two miners can run at the same time)
+        self.miner = miner
 
     def _addTransaction(self, transaction: list, tid: list) -> None:
         """
@@ -187,18 +183,17 @@ class _Tree(object):
         :param timeStamps : timestamps of a pattern
         :type timeStamps : list
         """
-        global _frequentList, _lno
         timeStamps.sort()
         per = 0
         sup = 0
         for i in range(len(timeStamps) - 1):
             j = i + 1
-            if abs(timeStamps[j] - timeStamps[i]) <= _period:
+            if abs(timeStamps[j] - timeStamps[i]) <= self.miner._period:
                 per += 1
             sup += 1
         l = []
         for i in pattern:
-            l.append(_frequentList[i])
+            l.append(self.miner._frequentList[i])
         # a pattern with an item of support 1 has no gap, hence no periodic occurrence
         rs = per / (min(l) - 1) if min(l) > 1 else 0
         return [per, rs]
@@ -213,7 +208,7 @@ class _Tree(object):
         :param conditionalTimeStamps : represents the timestamps of conditional patterns of a node
         :type conditionalTimeStamps : list
         """
-        global _minPS, _period
+        miner = self.miner
         patterns = []
         timeStamps = []
         data1 = {}
@@ -225,16 +220,16 @@ class _Tree(object):
                     data1[j] = conditionalTimeStamps[i]
         # the periodic support of every item of the conditional database is computed and tested: each is a
         # candidate temp + [m]
-        if _candidates is not None:
-            _candidates.count += len(data1)
-            if _candidates.patterns is not None:
-                base = tuple(_itemNames[x] for x in temp)
-                for m in data1:
-                    _candidates.patterns.setdefault(base + (_itemNames[m],), None)
+        candidates = miner._candidatePatterns
+        candidates.count += len(data1)
+        if candidates.patterns is not None:
+            base = tuple(miner._rankdup[x] for x in temp)
+            for m in data1:
+                candidates.patterns.setdefault(base + (miner._rankdup[m],), None)
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self._getPeriodicSupport(data1[m], temp + [m])
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _minPS}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= miner._minPS}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -251,17 +246,17 @@ class _Tree(object):
         :param prefix : forms the combination of items
         :type prefix : list
         """
-        global _minPS, _relativePS
+        minPS, relativePS = self.miner._minPS, self.miner._relativePS
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
             # only the periodic support is anti-monotone: a pattern below relativePS is not reported, but its
             # supersets can still reach relativePS, so that it is extended whenever it reaches minPS
-            if self.info[i][0] >= _minPS:
-                if self.info[i][1] >= _relativePS:
+            if self.info[i][0] >= minPS:
+                if self.info[i][1] >= relativePS:
                     yield pattern, self.info[i]
                 patterns, timeStamps, info = self._getConditionalPatterns(i, pattern)
-                conditionalTree = _Tree()
+                conditionalTree = _Tree(self.miner)
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree._addTransaction(patterns[pat], timeStamps[pat])
@@ -271,10 +266,7 @@ class _Tree(object):
             self._removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
+class GThreePGrowth(_abstract._partialPeriodicPatterns):
     r"""Partial periodic pattern mining with a relative periodic support (generalized 3P-growth).
 
     GThreePGrowth extends 3P-growth [1]_ with a second threshold, the relative periodic support, which divides the
@@ -294,7 +286,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
         by the number of transactions; a str ending in ``%`` is a percentage of the number of transactions
         (``'40%'`` is 0.4 times it), and any other str is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, a str with a decimal point or a str ending in ``%`` is a proportion of the largest
         timestamp, and any other str is read as an int.
@@ -309,6 +301,43 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GThreePGrowth", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``relativePS``: a number in (0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``period`` (use ``maxPer``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -321,24 +350,77 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
     The relative periodic support of a pattern :math:`X` is
-    :math:`RPS(X) = PS(X) / (\min_{i \in X} sup(i) - 1)`. Single items are given :math:`RPS = 1`. The search is
-    the pattern growth of 3P-growth, which prunes by the periodic support alone: since the relative periodic support
-    is not anti-monotone, a pattern that reaches minPS but not relativePS is not reported but is still extended, so
-    that its supersets that reach both thresholds are found. The value of a single item in :meth:`getPatterns` is ``[PS, 1, support]`` and that of a longer
-    pattern is ``[PS, RPS]``.
+    :math:`RPS(X) = PS(X) / (\min_{i \in X} sup(i) - 1)`, where :math:`sup(i)` is the number of transactions that
+    contain the item :math:`i`; it is 0 if an item of :math:`X` has support 1, and single items are given
+    :math:`RPS = 1`. A pattern is reported if :math:`PS(X) \geq minPS` and :math:`RPS(X) \geq relativePS`. The
+    value of a single item in :meth:`getPatterns` is ``[PS, 1, support]`` and that of a longer pattern is
+    ``[PS, RPS]``. A candidate is a pattern whose periodic support the algorithm computes and compares with
+    minPS.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a space) to
+    ``[PS, 1, support]`` for a single item and ``[PS, RPS]`` (int, float) for a longer pattern (list).
+    :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the items of the pattern joined by a space)
+    and ``periodicSupport``:
+
+    * ``periodicSupport`` (list) -- ``[PS, 1, support]`` or ``[PS, RPS]``
+
+    How it works
+    ------------
+    The algorithm is the pattern growth of 3P-growth over a prefix tree whose timestamps are kept in the last node
+    of every transaction; the relative periodic support only filters the output. The algorithm has the following
+    steps.
+
+    1. *Single items.* One scan of the database computes, for every item, its support and its periodic support,
+       the latter incrementally from the difference between the timestamps of two consecutive occurrences; the
+       transactions are scanned in ascending order of timestamp, so that the input need not be sorted. The items
+       whose periodic support is below
+       minPS are removed, and the others are ranked in descending order of periodic support (ties in descending
+       order of support).
+    2. *Construction of the tree.* Every transaction, reduced to the ranked items and sorted by rank, is inserted as
+       a path from the root, and its timestamp is appended to the last node of the path; a table maps every item to
+       its nodes.
+    3. *Pattern growth.* The items of the tree of a pattern :math:`P` (initially empty) are processed in ascending
+       order of periodic support. For an item :math:`x` with :math:`PS(P \cup \{x\}) \geq minPS`, the pattern
+       :math:`P \cup \{x\}` is reported if its relative periodic support reaches relativePS, and the prefix paths of
+       the nodes of :math:`x`, each with the timestamps of its node, form its conditional pattern base. For every
+       item :math:`y` of the base, :math:`PS(P \cup \{x, y\})` and :math:`RPS(P \cup \{x, y\})` are computed from
+       the timestamps of the paths that contain :math:`y`; the items with :math:`PS < minPS` are removed, and the
+       remaining paths form the conditional tree of :math:`P \cup \{x\}`, which is mined recursively.
+    4. *Removal of a node.* After :math:`x` has been processed, the timestamps of its nodes are appended to their
+       parents and the nodes are deleted, so that the items processed next see the timestamps of every transaction
+       that contains them.
+
+    *Pruning.* Since the periodic support is anti-monotone, an extension below minPS has no partial periodic
+    superset, and its subtree is pruned. The relative periodic support is not anti-monotone, because the
+    denominator :math:`\min_{i \in X} sup(i) - 1` can decrease when an item is added; a pattern that reaches minPS
+    but not relativePS is therefore not reported but is still extended, so that its supersets that reach both
+    thresholds are found.
+
+    *Invariant.* When an item :math:`x` is processed, the timestamps stored in its nodes are exactly the timestamps
+    of the transactions of the current conditional database that contain :math:`x`, since every item below
+    :math:`x` on a path has already been removed and has passed its timestamps up.
+
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2, relativePS = 0.5). The first scan
+    gives bread :math:`PS = 4` (support 5), milk :math:`PS = 3` (support 4), butter :math:`PS = 1` and jam
+    :math:`PS = 0`, so butter and jam are removed. The tree is the path bread, milk, in which the node of milk
+    stores the timestamps 1, 2, 4 and 6 and the node of bread stores 3. Milk is processed first and reported as
+    ``[3, 1, 4]``; its conditional pattern base {(bread): (1, 2, 4, 6)} gives
+    :math:`PS(\{milk, bread\}) = 3` and :math:`RPS = 3 / (4 - 1) = 1.0`, so that {milk, bread} is reported. After
+    the removal of milk the node of bread stores all five timestamps, and bread is reported as ``[4, 1, 5]``.
+    :meth:`getNumberOfCandidates` returns 5: the four items of the first scan and {milk, bread}.
 
     References
     ----------
@@ -352,7 +434,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.basic.GThreePGrowth import GThreePGrowth
-    >>> miner = GThreePGrowth(db, minPS=2, period=2, relativePS=0.5)
+    >>> miner = GThreePGrowth(db, minPS=2, maxPer=2, relativePS=0.5)
     >>> miner.mine()
     Partial Periodic Patterns were generated successfully using Generalized 3PGrowth algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -371,23 +453,30 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
     .. code-block:: console
 
-       $ python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS period relativePS [sep]
+       $ python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS maxPer relativePS [sep]
     """
+    _resultsTitle = 'Total number of Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _frameStyle = 'withoutTrailingSpace'
     _minPS = float()
     _period = float()
-    _relativePS = {}
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankdup = {}
     _lno = 0
+
+    @_renamedParameters('period')
+    def __init__(self, iFile, minPS, maxPer, relativePS, sep='\t'):
+        self._relativePS = {}
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankdup = {}
+        super().__init__(iFile, minPS, maxPer, relativePS, sep)
 
     def _creatingItemSets(self) -> None:
         """
@@ -407,6 +496,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                 self._lno = len(self._Database)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
@@ -415,9 +505,10 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                             if temp:
                                 self._Database.append(temp)
                     self._lno = len(self._Database)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
+        # a pattern is a set of items, so an item repeated within a transaction counts once
+        self._Database = [[tr[0], *dict.fromkeys(tr[1:])] for tr in self._Database]
 
     def _partialPeriodicOneItem(self) -> Tuple[dict, List[str]]:
         """
@@ -425,7 +516,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         by decreasing support and returns the frequent items list
 
         """
-        global _frequentList
         data = {}
         # convert from the user's inputs, so that a second mine() gives the same result
         if not hasattr(self, '_minPSInput'):
@@ -434,8 +524,10 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._period = self._convert(self._periodInput, max((int(line[0]) for line in self._Database if line), default=0))
         self._minPS = self._convert(self._minPSInput)
         self._relativePS = float(self._relativePS)
-        _frequentList.clear()
-        for tr in self._Database:
+        self._frequentList = {}
+        # the periodic support is counted from consecutive occurrences, so the transactions are scanned in
+        # ascending order of timestamp, whatever the order of the input (a stable sort keeps equal timestamps)
+        for tr in sorted(self._Database, key=lambda tr: int(tr[0])):
             for i in range(1, len(tr)):
                 if tr[i] not in data:
                     data[tr[i]] = [0, int(tr[0]), 1]
@@ -451,7 +543,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         pfList = [k for k, v in sorted(data.items(), key=lambda x: x[1], reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         for x, y in self._rank.items():
-            _frequentList[y] = data[x][2]
+            self._frequentList[y] = data[x][2]
         return data, pfList
 
     def _updateTransactions(self, dict1) -> List[list]:
@@ -484,7 +576,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         :param info : it represents the support of each item
         :type info : dictionary
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self)
         rootNode.info = info.copy()
         for i in range(len(data)):
             set1 = [data[i][0]]
@@ -528,15 +620,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                 value = int(value)
         return value
 
-    def startMine(self) -> None:
-        """Mine the complete set of partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of partial periodic patterns from the input database.
 
@@ -552,7 +635,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minPS, _period, _relativePS, _lno, _candidates, _itemNames
         self._startTime = float()
         self._startTime = _abstract._time.time()
         if self._iFile is None:
@@ -561,23 +643,17 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
         generatedItems, pfList = self._partialPeriodicOneItem()
-        _minPS, _period, _relativePS, _lno = self._minPS, self._period, self._relativePS, len(self._Database)
-        # print(_minPS, _period, _relativePS)
         updatedTransactions = self._updateTransactions(generatedItems)
         self._rankdup = {}
         for x, y in self._rank.items():
             self._rankdup[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedTransactions, info)
-        _candidates, _itemNames = self._candidatePatterns, self._rankdup
-        try:
-            patterns = Tree._generatePatterns([])
-            self._finalPatterns = {}
-            for i in patterns:
-                s = self._savePeriodic(i[0])
-                self._finalPatterns[s] = i[1]
-        finally:
-            _candidates, _itemNames = None, {}
+        patterns = Tree._generatePatterns([])
+        self._finalPatterns = {}
+        for i in patterns:
+            s = self._savePeriodic(i[0])
+            self._finalPatterns[s] = i[1]
         self._endTime = float()
         self._endTime = _abstract._time.time()
         process = _abstract._psutil.Process(_abstract._os.getpid())
@@ -586,92 +662,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Partial Periodic Patterns were generated successfully using Generalized 3PGrowth algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicSupport``:
-
-            * ``periodicSupport`` (list) -- ``[PS, 1, support]`` or ``[PS, RPS]``
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.rstrip(' '), b])
-        dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv"):
-        """Write the partial periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a space) to ``[PS, 1, support]`` for a single item and ``[PS, RPS]`` (int, float) for a longer pattern (list).
-        """
-        return self._finalPatterns
-    def printResults(self) -> None:
-        """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 
@@ -694,5 +684,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _run)
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS period relativePS [sep]")
+        print("Usage: python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS maxPer relativePS [sep]")
         _sys.exit(1)

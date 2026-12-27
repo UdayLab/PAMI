@@ -109,11 +109,11 @@ iFile = 'sampleTemporalDatabase.txt'  #specify the input transactional database
 minSup = 5                     #specify the minSup value
 maxPer = 3                     #specify the maxPer value
 separator = ' '                #specify the separator. Default separator is tab space.
-oFile = 'periodicFrequentPatterns.txt'   #specify the output file name
+outFile = 'periodicFrequentPatterns.txt'   #specify the output file name
 
 obj = alg.PFPGrowth(iFile, minSup, maxPer, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
-obj.save(oFile)               #store the patterns in file 
+obj.save(outFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
 obj.printResults()                      #Print the stats of mining process
 ```

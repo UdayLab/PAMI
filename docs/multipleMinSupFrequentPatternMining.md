@@ -146,11 +146,11 @@ import PAMI.multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowth as alg
 iFile = 'sampleTransactionalDatabase.txt'     #specify the input transactional database 
 mFile = 'MIS.txt'                 #specify the multiple minsup file
 separator = ' '                  #specify the separator. Default separator is tab space. 
-oFile = 'frequentPatterns.txt'   #specify the output file name
+outFile = 'frequentPatterns.txt'   #specify the output file name
 
 obj = alg.CFPGrowth(iFile, mFile, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
-obj.save(oFile)               #store the patterns in file 
+obj.save(outFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
 obj.printResults()                      #Print the stats of mining process
 ```

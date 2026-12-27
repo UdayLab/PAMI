@@ -7,21 +7,20 @@ __copyright__ = """
 Copyright (C) 2026 Rage Uday Kiran
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
+it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU General Public License for more details.
+GNU Affero General Public License for more details.
 
-You should have received a copy of the GNU General Public License
+You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 
 import math
-from deprecated import deprecated
 from PAMI.fuzzyFrequentPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 
@@ -33,11 +32,12 @@ class _FuzzyList:
         self.support = math.fsum(element[1] for element in elements)
         self.resting = math.fsum(element[2] for element in elements)
 
+    def degrees(self):
+        """Return the degrees of the pattern."""
+        return [element[1] for element in self.elements]
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
-
-class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
+class MFFIMiner(_ab._fuzzyFrequentPatterns):
     r"""Multiple fuzzy frequent pattern mining with the MFFI-Miner algorithm.
 
     MFFI-Miner [1]_ discovers the complete set of multiple fuzzy frequent patterns in a fuzzy transactional database.
@@ -67,6 +67,36 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("MFFIMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries a membership in [0, 1].
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -90,17 +120,60 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     label of a fuzzy item is split at its last ``.`` into the item and the region, and a pattern never contains two
     regions of one item.
 
-    The fuzzy items that reach minSup are sorted in ascending order of fuzzy support. The fuzzy list of an item holds,
-    for every transaction, the degree of the item and its resting value, the largest degree of a later item of the
-    transaction. The search is depth-first; the fuzzy list of an extension is the join of two fuzzy lists on the
-    transactions, with the minimum degree and the resting value of the appended item. A pattern is extended only if the
-    sum of its resting values reaches minSup, since this sum bounds the fuzzy support of every extension. The keys of
-    :meth:`getPatterns` are sorted tuples.
+    Let the fuzzy items be totally ordered by :math:`\prec`. The resting value of a fuzzy item :math:`i.R` in a
+    transaction :math:`T` is the largest degree in :math:`T` of a fuzzy item that follows :math:`i.R` in the order,
+    :math:`rest_{i.R}(T) = \max_{j.S \in T,\; i.R \prec j.S} \mu_{j.S}(T)` (0 if there is none), and the resting
+    value of a pattern in :math:`T` is that of its last fuzzy item. The fuzzy list of a pattern :math:`X` holds, for
+    every transaction that contains :math:`X`, the triple (transaction, :math:`\mu_X(T)`, resting value).
 
     The running example of the fuzzy families has five transactions over the items a, b and c with the regions L, M and
     H; it is the fuzzified form of the quantitative database of
     :class:`~PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth.FCPGrowth`. Its fuzzy supports are 2.6 (a.L), 1.4 (a.M), 2.2
     (b.M), 1.8 (b.H), 3.8 (c.L) and 1.2 (c.M).
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to
+    the support of the pattern (float).
+
+    How it works
+    ------------
+    MFFI-Miner explores the patterns depth-first over fuzzy lists, so that the fuzzy support of every extension is
+    obtained by joining two lists without a further scan of the database, and it prunes the extensions of a pattern
+    with the sum of its resting values. The algorithm has the following steps.
+
+    1. *Fuzzy supports.* One scan collects the degrees of every fuzzy item, each of which is a candidate, and
+       computes its fuzzy support. The fuzzy items with :math:`fsup \geq minSup` are ordered by ascending fuzzy
+       support (ties by label); since the fuzzy support is anti-monotone, no pattern containing another fuzzy item
+       can reach minSup.
+    2. *Fuzzy lists.* A second pass over the transactions builds the fuzzy list of every kept fuzzy item: the
+       degrees of the kept fuzzy items of a transaction are visited in reverse order, so that the resting value of
+       each is the largest degree visited before it. A degree of 0 is skipped.
+    3. *Depth-first search.* For every pattern :math:`X` of a list of patterns with a common prefix, in order,
+       :math:`X` is output if :math:`fsup(X) \geq minSup`. If, in addition, the sum of its resting values reaches
+       minSup, :math:`X` is joined with every later pattern :math:`Y` of the list whose last fuzzy item is not a
+       region of the item of the last fuzzy item of :math:`X`: the join merges the two lists on the transactions,
+       with the minimum of the two degrees and the resting value of :math:`Y`. Each join is a candidate, and the
+       joins with :math:`fsup \geq minSup` form the list of :math:`X`, which is searched recursively.
+    4. *Pruning.* The extensions of :math:`X` append fuzzy items that follow the last fuzzy item of :math:`X`, so
+       that the degree of an extension in :math:`T` is at most :math:`rest_X(T)`, which implies
+
+       .. math:: fsup(X \cup Z) \leq \sum_{T \supseteq X} rest_X(T)
+
+       for every non-empty :math:`Z` of later fuzzy items; a pattern whose bound is below minSup is therefore not
+       extended. A join below minSup is discarded, which is safe by anti-monotonicity.
+    5. *Termination.* A branch ends when no join reaches minSup. The patterns are returned by :meth:`getPatterns`
+       with their labels sorted.
+
+    *Invariant.* Every fuzzy list of the search is exact: it holds every transaction that contains its pattern with
+    the degree of the pattern and the resting value of its last fuzzy item, and its pattern contains at most one
+    region of each item (two lists are not joined when their last fuzzy items are regions of the same item).
+
+    *Running example* (the database of the Examples, minSup = 1). All six fuzzy items reach minSup, and their order
+    is c.M (1.2), a.M (1.4), b.H (1.8), b.M (2.2), a.L (2.6) and c.L (3.8); the sum of the resting values of c.M is
+    :math:`0.8 + 0.8 + 1.0 = 2.6`, so that c.M is extended. Of its joins, (c.M, a.M) has :math:`fsup = 0.8`,
+    (c.M, b.H) 0.6 and (c.M, b.M) 0.4, which are discarded, whereas (c.M, a.L) has :math:`fsup = 1.2` and is
+    output; c.M and c.L are regions of one item and are not joined. The resting value of c.L is 0 in every
+    transaction, so that neither c.L nor a pattern ending with it, such as (a.L, c.L), is extended. The six fuzzy
+    items and 15 joins give :meth:`getNumberOfCandidates` = 21, and 16 patterns are found.
 
     References
     ----------
@@ -167,8 +240,7 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._transactions = []
         self._fuzzyValues = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            if not {'Transactions', 'fuzzyValues'}.issubset(self._iFile.columns):
-                raise ValueError('DataFrame must contain Transactions and fuzzyValues')
+            _dbIO.checkColumns(self._iFile, 'MFFIMiner', 'fuzzy')
             rows = zip(self._iFile['Transactions'], self._iFile['fuzzyValues'])
             for row, (items, values) in enumerate(rows, 1):
                 if isinstance(items, str):
@@ -231,7 +303,9 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 values.setdefault(item, []).append(value)
         self._recordCandidates((item,) for item in values)
         supports = {item: math.fsum(memberships) for item, memberships in values.items()}
-        labels = sorted((item for item in supports if supports[item] >= minSup),
+        frequent = minSup.frequentLabels(supports, lambda labels: {item: _ab._fs.exactSupport(values[item])
+                                                                   for item in labels})
+        labels = sorted(frequent,
                         key=lambda item: (supports[item], item))
         rank = {item: index for index, item in enumerate(labels)}
         elements = {item: [] for item in labels}
@@ -242,7 +316,10 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             for item, value in reversed(entries):
                 elements[item].append((tid, value, resting))
                 resting = max(resting, value)
-        return [_FuzzyList((item,), elements[item]) for item in labels]
+        fuzzyLists = [_FuzzyList((item,), elements[item]) for item in labels]
+        for fuzzyList in fuzzyLists:
+            fuzzyList.support, _ = minSup.reaches(fuzzyList.support, fuzzyList.degrees)
+        return fuzzyLists
 
     def _construct(self, left, right):
         if self._baseItem(left.pattern[-1]) == self._baseItem(right.pattern[-1]):
@@ -265,28 +342,20 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
     def _mineFuzzyLists(self, fuzzyLists, minSup):
         for index, current in enumerate(fuzzyLists):
-            if current.support < minSup:
-                continue
+            # every list of a level reaches minSup; the support is recomputed only next to minSup
             self._finalPatterns[tuple(sorted(current.pattern))] = current.support
-            if current.resting < minSup:
+            if current.resting < minSup.lower:
                 continue
             extensions = []
             for nextIndex in range(index + 1, len(fuzzyLists)):
                 joined = self._construct(current, fuzzyLists[nextIndex])
-                if joined is not None and joined.support >= minSup:
+                if joined is None:
+                    continue
+                joined.support, reached = minSup.reaches(joined.support, joined.degrees)
+                if reached:
                     extensions.append(joined)
             if extensions:
                 self._mineFuzzyLists(extensions, minSup)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()'.")
-    def startMine(self):
-        """Mine the complete set of fuzzy frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of fuzzy frequent patterns from the input database.
@@ -307,7 +376,7 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._finalPatterns = {}
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        minSup = self._convert(self._minSup)
+        minSup = _ab._ExactMinSup(self._minSup, self._convert(self._minSup), self._dbLen)
         fuzzyLists = self._buildFuzzyLists(minSup)
         self._mineFuzzyLists(fuzzyLists, minSup)
         self._endTime = _ab._time.time()
@@ -315,16 +384,6 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print('Multiple fuzzy frequent patterns were generated successfully using MFFIMiner algorithm')
-
-    def getPatterns(self):
-        """Return the fuzzy frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to the support of the pattern (float).
-        """
-        return self._finalPatterns
 
     def getPatternsAsDataFrame(self):
         """Return the fuzzy frequent patterns as a data frame, one row per pattern.
@@ -357,36 +416,6 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, support in self._finalPatterns.items():
                 writer.write(f'{self._sep.join(pattern)}:{support}\n')
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
 
     def printResults(self):
         """Print the number of fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""

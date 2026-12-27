@@ -36,7 +36,7 @@ RUNNING_EXAMPLE = """\
 def _keepCandidates(monkeypatch):
     """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
     from PAMI._candidatePatterns import CandidatePatternsMixin
-    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+    monkeypatch.setattr(CandidatePatternsMixin, '_keepCandidates', True)
 
 def _write(tmp_path, text, name='db.txt'):
     path = tmp_path / name
@@ -114,7 +114,7 @@ def _toText(rows):
 
 @pytest.mark.parametrize('miner', [FPPFPMiner, FPPFPTwoPhase])
 def test_running_example(tmp_path, miner):
-    obj = miner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxIAT=2, minPS=3, termOrder=AQI, timeout=None)
+    obj = miner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxPer=2, minPS=3, termOrder=AQI, timeout=None)
     obj.mine()
     assert _normalise(obj.getPatterns()) == {
         frozenset(['d.UH']): (3.59, 3),
@@ -122,12 +122,12 @@ def test_running_example(tmp_path, miner):
         frozenset(['a.UH']): (5.57, 8),
         frozenset(['d.UH', 'a.UH']): (2.84, 3),
     }
-    assert obj.representativeTerms['c'] == 'c.UH'            # tie with c.UH4SG: the higher term wins
+    assert obj._representativeTerms['c'] == 'c.UH'            # tie with c.UH4SG: the higher term wins
 
 
 def test_running_example_search_space(tmp_path):
     """The generated patterns are those of the enumeration tree of the dissertation (Figure 'Enumeration tree')."""
-    obj = FPPFPMiner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxIAT=2, minPS=3, termOrder=AQI, timeout=None)
+    obj = FPPFPMiner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxPer=2, minPS=3, termOrder=AQI, timeout=None)
     obj.mine()
     generated = {c for c in obj.getCandidatePatterns() if len(c) > 1}
     assert generated == {('d.UH', 'b.VUH'), ('d.UH', 'a.UH'), ('b.VUH', 'a.UH')}
@@ -146,23 +146,23 @@ def test_random_against_brute_force(tmp_path, seed):
         absoluteSup = minSup * len(rows) if isinstance(minSup, float) else minSup
         expected = _bruteForce(rows, absoluteSup, maxIAT, minPS, ['L', 'M', 'H'])
         for miner in (FPPFPMiner, FPPFPTwoPhase):
-            obj = miner(path, minSup=minSup, maxIAT=maxIAT, minPS=minPS, termOrder=['L', 'M', 'H'], timeout=None)
+            obj = miner(path, minSup=minSup, maxPer=maxIAT, minPS=minPS, termOrder=['L', 'M', 'H'], timeout=None)
             obj.mine()
             assert _normalise(obj.getPatterns()) == expected, (miner.__name__, seed, trial)
 
 
 def test_thresholds_as_fractions_and_strings(tmp_path):
     path = _write(tmp_path, RUNNING_EXAMPLE)
-    a = FPPFPMiner(path, minSup=2, maxIAT=2, minPS=3, termOrder=AQI, timeout=None)
-    b = FPPFPMiner(path, minSup='2', maxIAT='2', minPS='3', termOrder=AQI, timeout=None)
-    c = FPPFPMiner(path, minSup=2 / 12, maxIAT=2, minPS=3 / 11, termOrder=AQI, timeout=None)
+    a = FPPFPMiner(path, minSup=2, maxPer=2, minPS=3, termOrder=AQI, timeout=None)
+    b = FPPFPMiner(path, minSup='2', maxPer='2', minPS='3', termOrder=AQI, timeout=None)
+    c = FPPFPMiner(path, minSup=2 / 12, maxPer=2, minPS=3 / 11, termOrder=AQI, timeout=None)
     for obj in (a, b, c):
         obj.mine()
     assert _normalise(a.getPatterns()) == _normalise(b.getPatterns()) == _normalise(c.getPatterns())
 
 
 def test_repeated_mining_gives_the_same_result(tmp_path):
-    obj = FPPFPMiner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxIAT=2, minPS=3, termOrder=AQI, timeout=None)
+    obj = FPPFPMiner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxPer=2, minPS=3, termOrder=AQI, timeout=None)
     obj.mine()
     first = dict(obj.getPatterns())
     obj.mine()
@@ -172,19 +172,19 @@ def test_repeated_mining_gives_the_same_result(tmp_path):
 def test_shared_timestamps_are_rejected(tmp_path):
     path = _write(tmp_path, '1\ta.L:0.5\n1\tb.L:0.5\n')
     with pytest.raises(ValueError):
-        FPPFPMiner(path, minSup=0.1, maxIAT=1, minPS=0, timeout=None).mine()
+        FPPFPMiner(path, minSup=0.1, maxPer=1, minPS=0, timeout=None).mine()
 
 
 def test_repeated_term_keeps_its_largest_degree(tmp_path):
     path = _write(tmp_path, '1\ta.L\ta.L\tb.L:0.25\t0.75\t0.5\n2\ta.L\tb.L:1\t1\n')
-    obj = FPPFPMiner(path, minSup=1, maxIAT=1, minPS=1, timeout=None)
+    obj = FPPFPMiner(path, minSup=1, maxPer=1, minPS=1, timeout=None)
     obj.mine()
     assert _normalise(obj.getPatterns()) == {frozenset(['a.L']): (1.75, 1), frozenset(['b.L']): (1.5, 1),
                                              frozenset(['a.L', 'b.L']): (1.5, 1)}
 
 
 def test_save(tmp_path):
-    obj = FPPFPMiner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxIAT=2, minPS=3, termOrder=AQI, timeout=None)
+    obj = FPPFPMiner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxPer=2, minPS=3, termOrder=AQI, timeout=None)
     obj.mine()
     out = tmp_path / 'out.txt'
     obj.save(str(out), fileFormat='txt')

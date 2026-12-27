@@ -6,16 +6,16 @@ The algorithm is implemented by the class :class:`UVEclat`.
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -23,6 +23,7 @@ import operator as _operator
 from PAMI.uncertainFrequentPattern.basic import abstract as _ab
 import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
 
@@ -44,10 +45,8 @@ class _Item:
         self.probability = probability
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
+@_deprecatedAttributes(oFile='_oFile')
+class UVEclat(_ab._frequentPatterns):
     r"""Frequent pattern mining in uncertain transactional databases with the UV-Eclat algorithm.
 
     UV-Eclat [1]_ discovers the complete set of frequent patterns in an uncertain transactional database by the
@@ -58,7 +57,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
@@ -75,6 +74,40 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("UVEclat", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -113,15 +146,50 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
     that a, b, c and ab are frequent at minSup = 2.
 
-    The tid-list of an extension :math:`X \cup \{j\}` maps each common transaction :math:`t_k` to
-    :math:`P(X, t_k) \cdot p(j, t_k)`; its sum is the exact expected support, and an extension is kept only if
-    it reaches minSup. The found patterns are counted once more against the database before they are
-    reported. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The probabilistic tid-list of a pattern :math:`X` maps every transaction :math:`t_k` that contains :math:`X` to
+    :math:`P(X, t_k)`, so that :math:`expSup(X)` is the sum of its values.
 
     The keys of
-    :meth:`getPatterns` are the items of a pattern, each followed by a tab.
+    :meth:`getPatterns` are the items of a pattern, joined by a tab.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (float). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    separated by a space) and ``Support``:
+
+    * ``Support`` (float) -- expected support of the pattern
+
+    How it works
+    ------------
+    UV-Eclat traverses the itemset lattice depth-first in the vertical layout of the database, in which every
+    pattern is represented by its probabilistic tid-list. The algorithm has the following steps.
+
+    1. *Tid-lists of the items.* One scan of the database builds the tid-list of every item and its expected support.
+       Every distinct item is counted as a candidate, the items with :math:`expSup(i) < minSup` are removed, and the
+       remaining items are sorted in descending order of expected support.
+    2. *Equivalence classes.* For every frequent item :math:`i`, the tid-list of :math:`\{i, j\}` is computed for every
+       later item :math:`j` by intersecting the two tid-lists and multiplying the probabilities of the common
+       transactions. Every such pair is a candidate, and the pairs with :math:`expSup \geq minSup` form the equivalence
+       class of the prefix :math:`\{i\}`.
+    3. *Recursion.* Within the class of a prefix :math:`P`, every member :math:`P \cup \{x\}` is combined with every
+       later member :math:`P \cup \{y\}`: the tid-list of :math:`P \cup \{x\}` is intersected with the tid-list of the
+       item :math:`y`, which gives the probability of :math:`P \cup \{x, y\}` in every common transaction. The
+       extensions that reach minSup form the class of :math:`P \cup \{x\}`, which is processed recursively, and every
+       member of a class is stored with its expected support.
+    4. *Final count.* A last scan of the database recomputes the expected support of every stored pattern with two or
+       more items, and the patterns that reach minSup are output.
+
+    *Pruning.* Since the expected support is anti-monotone, an extension below minSup has no frequent superset, so
+    that it is not added to the class and its branch is not explored. As the tid-lists are exact, the final count of
+    step 4 confirms the stored values; it removes no pattern.
+
+    *Termination.* The recursion ends at a class with at most one member, which is stored without further joins.
+
+    *Running example* (the database of the Notes, minSup = 2). The items are ordered a (4.3), b (4.1), c (3.0). The
+    class of a is formed from (a, b) with 2.77, which reaches minSup, and (a, c) with 1.73, which does not; the class
+    of b would contain (b, c), but its expected support 1.92 is below minSup. The three items and the three pairs are
+    the candidates, so :meth:`getNumberOfCandidates` returns 6, and a, b, c and (a, b) are output.
 
     References
     ----------
@@ -139,10 +207,10 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     Frequent patterns were generated from uncertain databases successfully using UVEclat algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
-    'a\t' 4.3
-    'a\tb\t' 2.77
-    'b\t' 4.1
-    'c\t' 3.0
+    'a' 4.3
+    'a\tb' 2.77
+    'b' 4.1
+    'c' 3.0
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
     ``Support``:
@@ -157,25 +225,30 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.uncertainFrequentPattern.basic.UVECLAT inputFile outputFile minSup [sep]
     """
+    _frameStyle = 'spacedStripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _tidList = {}
-    _rank = {}
+
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._tidList = {}
+        self._rank = {}
+        super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self) -> None:
         """
         Scans the dataset and stores the transactions into Database variable
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep,
+                                                                        algorithm=type(self).__name__)]
 
     def _frequentOneItem(self):
         """
@@ -192,7 +265,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 else:
                     mapSupport[str(j.item)] += j.probability
                     self._tidList[str(j.item)].update({k: j.probability})
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = dict(sorted(mapSupport.items(), key=_operator.itemgetter(1), reverse=True))
         self._recordCandidates((item,) for item in self._tidList)
         return list(plist.keys())
@@ -243,10 +316,9 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                         else:
                             periods[x] = s
         for x, y in periods.items():
-            if y >= self._minSup:
-                sample = str()
-                for i in x:
-                    sample = sample + i + "\t"
+            y, reached = self._threshold.reaches(y, x)
+            if reached:
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
     @staticmethod
@@ -320,21 +392,12 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 # tidSetJ already holds the probability of the prefix, so that tidSetI is joined with the
                 # probabilities of the single item itemJ to give the probabilities of prefix + itemI + itemJ
                 y = self._Intersection(tidSetI, self._tidList[itemJ])
-                if self._calculateExpSup(y) >= self._minSup:
+                if self._calculateExpSup(y) >= self._threshold.lower:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newPrefix = list(set(itemSetX)) + prefix
             self._Generation(newPrefix, classItemSets, classTidSets)
             self._save(prefix, list(set(itemSetX)), tidSetI)
-
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
@@ -354,6 +417,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._minSup = self._convert(self._userMinSup)
+        self._threshold = _ab._ExactMinSup(self._userMinSup, self._minSup, self._Database)
         self._finalPatterns = {}
         self._tidList = {}
         self._candidates = {}
@@ -369,7 +433,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemI, itemJ))
                 y1 = self._Intersection(tidSetI, tidSetJ)
-                if self._calculateExpSup(y1) >= self._minSup:
+                if self._calculateExpSup(y1) >= self._threshold.lower:
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             self._Generation(itemSetX, itemSets, tidSets)
@@ -383,92 +447,25 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
-
-            * ``Support`` (float) -- expected support of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, oFile, fileFormat="csv"):
+    @_renamedParameters('oFile')
+    def save(self, outFile, fileFormat="csv"):
         """Write the frequent patterns to a file.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = oFile
-        writer = open(self.oFile, 'w+')
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

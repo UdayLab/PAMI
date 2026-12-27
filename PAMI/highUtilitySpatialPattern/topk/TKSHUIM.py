@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -25,8 +25,8 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilitySpatialPattern.topk.abstract import *
 from functools import cmp_to_key
 import heapq
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 class Transaction:
     """
@@ -37,7 +37,7 @@ class Transaction:
         items: list
             A list of items in transaction 
         utilities: list
-            A list of utilites of items in transaction
+            A list of utilities of items in transaction
         transactionUtility: int
             represent total sum of all utilities in the database
         pmus: list
@@ -171,7 +171,6 @@ class Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
 
     
@@ -182,9 +181,14 @@ class Dataset:
         self.sep = sep
         self.transactions = []
         self.maxItem = 0
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up, and the PMUs may be left out
+        datasetpath = _dbIO.sectionColumns(datasetpath, 'TKSHUIM', 'utility', _dbIO.UTILITY, optional=('PMUs',),
+                                           note=", and may have a column 'PMUs'")
         with _dbIO.openDatabase(datasetpath, sep) as f:
-            lines = f.readlines()
+            lines = _dbIO.utilityLines(f, sep)
             for line in lines:
+                if not line.strip():
+                    continue
                 self.transactions.append(self.createTransaction(line))
         f.close()
 
@@ -238,10 +242,15 @@ class Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
+@_deprecatedAttributes(Neighbours='_neighbours', candidateCount='_candidateCount', dataset='_dataset',
+                       heapList='_heapList', intTostr='_intToStr', maxMemory='_maxMemory', minUtil='_minUtil',
+                       newNamesToOldNames='_newNamesToOldNames', oldNamesToNewNames='_oldNamesToNewNames',
+                       strToint='_strToInt', temp='_temp', utilityBinArrayLU='_utilityBinArrayLU',
+                       utilityBinArraySU='_utilityBinArraySU')
+class TKSHUIM(utilityPatterns):
     r"""Top-k spatial high utility pattern mining with the TKSHUIM algorithm.
 
     TKSHUIM (Top-K Spatial High Utility Itemset Miner) [1]_ discovers the k spatial itemsets of highest utility in a
@@ -251,13 +260,15 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input spatiotemporal utility database: the name of a file. Each line of a text file is one transaction of
-        the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and ``pmus`` are
-        lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction and
-        ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
-        ``sep=' '``. The fourth section may be left out. Files in the parquet, feather, json, jsonl and xlsx formats
-        are converted to lines of this form, and the format is detected from the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input spatiotemporal utility database: the name of a file, or a pandas DataFrame. Each line of a text file is
+        one transaction of the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and
+        ``pmus`` are lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction
+        and ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
+        ``sep=' '``. The fourth section may be left out. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. The columns ``Transactions``,
+        ``UtilitySum`` and ``Utilities``, and optionally ``PMUs``, of a DataFrame are looked up by their names, whereas
+        a DataFrame whose value columns have other names is read by position, in the order of the sections of a line.
     nFile : str or os.PathLike
         Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
         milk butter jam``. An item without a line has no neighbours.
@@ -270,6 +281,41 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("TKSHUIM", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``k``: an int of at least 1 (the number of patterns to find).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -300,11 +346,6 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
     miners and is a tighter bound.
 
     The top-k SHUIs are the k spatial itemsets of highest utility; ties at the k-th utility may be broken arbitrarily.
-    The internal minUtil starts at 0. The first scan computes the PMU of every item from the neighbourhood file and the
-    utility of every single item and of every pair of neighbouring items, and inserts them into the priority queue, which
-    raises minUtil before the search starts. The search is the projection-based search of SHUIM, and every SHUI found is
-    inserted into the queue.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -327,6 +368,50 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
     For k = 4 the top-k SHUIs are {bread, milk} (21), {bread, butter} (21), {butter} (16) and {milk} (14).
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern joined by a space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
+
+    How it works
+    ------------
+    TKSHUIM runs the projection-based depth-first search of SHUIM with an internal minimum utility that starts at
+    0 and is raised, while the search proceeds, to the utility of the k-th best spatial itemset found so far. The
+    algorithm has the following steps.
+
+    1. *First scan and threshold raising.* One scan of the database computes the PMU of every item from the
+       utilities and the neighbourhood file (the ``pmus`` section of the input is ignored) and, in a utility
+       matrix, the utility of every item and of every pair of neighbouring items. The singletons and pairs whose
+       utility exceeds the internal minUtil are inserted into a min-heap of capacity k; whenever the heap holds
+       more than k itemsets, the smallest are removed and minUtil becomes the smallest utility left in it.
+    2. *Pruning of the items.* The items whose PMU is below the raised minUtil are removed, the remaining items
+       are renamed in ascending order of PMU and the transactions are sorted, as in SHUIM. The heap is then
+       emptied, whereas minUtil keeps its value; the search refills the heap.
+    3. *Depth-first search.* For every itemset :math:`P \cup \{e\}`, the :math:`(P \cup \{e\})`-projected database
+       is built and its utility is the sum of the prefix utilities; it is a candidate, and it is inserted into the
+       heap if its utility is at least minUtil, which may raise minUtil again.
+    4. *Pruning of the extensions.* The extensions are the later items in the common neighbourhood of the itemset;
+       those whose local utility is below the current minUtil are discarded and those whose subtree utility is
+       below it are not explored, as in SHUIM. An item whose bound is 0 does not occur in the projected database
+       and is discarded as well, so that an itemset that does not occur in the database is never reported, even
+       while fewer than k itemsets have been found and minUtil is still 0.
+    5. *Termination.* The search ends when no primary item remains, and the at most k itemsets of the heap, their
+       items separated by a tab, are returned by :meth:`getPatterns` with their utilities.
+
+    *Correctness of the raised threshold.* When minUtil is set to the smallest utility of a full heap, the database
+    contains k distinct spatial itemsets whose utility is at least minUtil, so that the utility of the k-th
+    spatial itemset of highest utility is at least minUtil. Pruning with it therefore removes only itemsets that
+    cannot belong to the top k, and since the threshold never decreases, every itemset of the top k is reached and
+    re-inserted by the search after the heap is emptied in step 2.
+
+    *Running example* (k = 4). The first scan inserts {bread} (9), {bread, milk} (21), {bread, butter} (21),
+    {bread, jam} (11), {milk} (14), {milk, jam} (12) and {butter} (16), so that minUtil rises to 14 and the heap
+    holds {milk}, {butter}, {bread, butter} and {bread, milk}. Since PMU(jam) = 13 is below 14, jam is removed;
+    butter, milk and bread are renamed 1, 2 and 3. The search tests {butter} (16), {butter, bread} (21), {milk}
+    (14) and {milk, bread} (21), whereas bread, whose subtree utility is 9, is not explored, so that
+    :meth:`getNumberOfCandidates` returns 4 and these four itemsets are the result.
 
     References
     ----------
@@ -369,41 +454,25 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
 
        $ python -m PAMI.highUtilitySpatialPattern.topk.TKSHUIM inputFile outputFile neighbourFile k [sep]
     """
-    candidateCount = 0
-    utilityBinArrayLU = {}
-    utilityBinArraySU = {}
-    oldNamesToNewNames = {}
-    newNamesToOldNames = {}
-    strToint = {}
-    intTostr = {}
-    Neighbours = {}
-    temp = [0] * 5000
-    maxMemory = 0
-    startTime = float()
-    endTime = float()
-    finalPatterns = {}
-    iFile = " "
-    oFile = " "
-    nFile = " "
-    sep = "\t"
-    minUtil = 0
-    memoryUSS = float()
-    memoryRSS = float()
-    heapList = []
-    #dataset = None
+    _resultsTitle = 'Top K Spatial  High Utility Patterns'
+    _frameColumns = ('Patterns', 'Utility')
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
 
     def __init__(self, iFile, nFile, k, sep="\t"):
         super().__init__(iFile, nFile, k, sep)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of top-k spatial high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
+        self._candidateCount = 0
+        self._temp = [0] * 5000
+        self._maxMemory = 0
+        self._minUtil = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._neighbours = {}
+        self._heapList = []
 
     def mine(self):
         """Mine the complete set of top-k spatial high utility patterns from the input database.
@@ -420,73 +489,73 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self.startTime = time.time()
-        self.finalPatterns = {}
-        self.candidateCount = 0
-        self.utilityBinArrayLU = {}
-        self.utilityBinArraySU = {}
-        self.oldNamesToNewNames = {}
-        self.newNamesToOldNames = {}
-        self.Neighbours = {}
-        self.temp = [0] * 5000
-        self.maxMemory = 0
-        self.minUtil = 0
-        self.heapList = []
-        self.dataset = Dataset(self.iFile, self.sep)
-        with _dbIO.openDatabase(self.nFile, self.sep) as o:
+        self._startTime = time.time()
+        self._finalPatterns = {}
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._neighbours = {}
+        self._temp = [0] * 5000
+        self._maxMemory = 0
+        self._minUtil = 0
+        self._heapList = []
+        self._dataset = Dataset(self._iFile, self._sep)
+        with _dbIO.openDatabase(self._nFile, self._sep) as o:
             lines = o.readlines()
             for line in lines:
                 line = line.split("\n")[0]
-                line_split = line.split(self.sep)
-                item = self.dataset.strToint.get(line_split[0])
+                line_split = line.split(self._sep)
+                item = self._dataset.strToint.get(line_split[0])
                 lst = []
                 for i in range(1, len(line_split)):
-                    lst.append(self.dataset.strToint.get(line_split[i]))
-                self.Neighbours[item] = lst
+                    lst.append(self._dataset.strToint.get(line_split[i]))
+                self._neighbours[item] = lst
         o.close()
         InitialMemory = psutil.virtual_memory()[3]
-        self.useUtilityBinArrayToCalculateLocalUtilityFirstTime(self.dataset)
+        self.useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
         itemsToKeep = []
-        for key in self.utilityBinArrayLU.keys():
-            if self.utilityBinArrayLU[key] >= self.minUtil:
+        for key in self._utilityBinArrayLU.keys():
+            if self._utilityBinArrayLU[key] >= self._minUtil:
                 itemsToKeep.append(key)
-        itemsToKeep = sorted(itemsToKeep, key=lambda x: self.utilityBinArrayLU[x])
+        itemsToKeep = sorted(itemsToKeep, key=lambda x: self._utilityBinArrayLU[x])
         currentName = 1
         for idx, item in enumerate(itemsToKeep):
-            self.oldNamesToNewNames[item] = currentName
-            self.newNamesToOldNames[currentName] = item
+            self._oldNamesToNewNames[item] = currentName
+            self._newNamesToOldNames[currentName] = item
             itemsToKeep[idx] = currentName
             currentName += 1
-        for transaction in self.dataset.getTransactions():
-            transaction.removeUnpromisingItems(self.oldNamesToNewNames)
-        self.sortDatabase(self.dataset.getTransactions())
+        for transaction in self._dataset.getTransactions():
+            transaction.removeUnpromisingItems(self._oldNamesToNewNames)
+        self.sortDatabase(self._dataset.getTransactions())
         emptyTransactionCount = 0
-        for transaction in self.dataset.getTransactions():
+        for transaction in self._dataset.getTransactions():
             if len(transaction.getItems()) == 0:
                 emptyTransactionCount += 1
-        self.dataset.transactions = self.dataset.transactions[emptyTransactionCount:]
-        self.useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(self.dataset)
-        self.heapList = []
+        self._dataset.transactions = self._dataset.transactions[emptyTransactionCount:]
+        self.useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(self._dataset)
+        self._heapList = []
         itemsToExplore = []
         for item in itemsToKeep:
-            if self.utilityBinArraySU[item] >= self.minUtil:
+            if self._utilityBinArraySU[item] >= self._minUtil:
                 itemsToExplore.append(item)
         commonitems = []
-        for i in range(self.dataset.maxItem):
+        for i in range(self._dataset.maxItem):
             commonitems.append(i)
-        self.backtrackingEFIM(self.dataset.getTransactions(), itemsToKeep, itemsToExplore, 0)
+        self.backtrackingEFIM(self._dataset.getTransactions(), itemsToKeep, itemsToExplore, 0)
         finalMemory = psutil.virtual_memory()[3]
         memory = (finalMemory - InitialMemory) / 10000
-        if memory > self.maxMemory:
-            self.maxMemory = memory
-        self.endTime = time.time()
+        if memory > self._maxMemory:
+            self._maxMemory = memory
+        self._endTime = time.time()
         process = psutil.Process(os.getpid())
-        self.memoryUSS = float()
-        self.memoryRSS = float()
-        self.memoryUSS = process.memory_full_info().uss
-        self.memoryRSS = process.memory_info().rss
-        for item in self.heapList:
-            self.finalPatterns[item[1]] = item[0]
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
+        for item in self._heapList:
+            self._finalPatterns[item[1]] = item[0]
         print('TOP-K mining process is completed by TKSHUIM')
 
     def backtrackingEFIM(self, transactionsOfP, itemsToKeep, itemsToExplore, prefixLength):
@@ -502,7 +571,7 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         :param prefixLength: current prefixLength
         :type prefixLength: int
         """
-        self.candidateCount += len(itemsToExplore)
+        self._candidateCount += len(itemsToExplore)
         for idx, e in enumerate(itemsToExplore):
             initialMemory = psutil.virtual_memory()[3]
             transactionsPe = []
@@ -522,7 +591,7 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                         utilityPe += projectedTransaction.prefixUtility
                         if previousTransaction == transactionsOfP[0]:
                             previousTransaction = projectedTransaction
-                        elif self.is_equal(projectedTransaction, previousTransaction):
+                        elif self._isEqual(projectedTransaction, previousTransaction):
                             if consecutiveMergeCount == 0:
                                 items = previousTransaction.items[previousTransaction.offset:]
                                 utilities = previousTransaction.utilities[previousTransaction.offset:]
@@ -556,9 +625,9 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                     transaction.offset = positionE
             if previousTransaction != transactionsOfP[0]:
                 transactionsPe.append(previousTransaction)
-            self.temp[prefixLength] = self.newNamesToOldNames[e]
-            self._recordCandidate(tuple(self.dataset.intTostr[item] for item in self.temp[:prefixLength + 1]))
-            if utilityPe >= self.minUtil:
+            self._temp[prefixLength] = self._newNamesToOldNames[e]
+            self._recordCandidate(tuple(self._dataset.intTostr[item] for item in self._temp[:prefixLength + 1]))
+            if utilityPe >= self._minUtil:
                 self.output(prefixLength, utilityPe)
             neighbourhoodList = self.calculateNeighbourIntersection(prefixLength)
             self.useUtilityBinArraysToCalculateUpperBounds(transactionsPe, idx, itemsToKeep, neighbourhoodList)
@@ -566,18 +635,20 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             newItemsToExplore = []
             for l in range(idx + 1, len(itemsToKeep)):
                 itemK = itemsToKeep[l]
-                if self.utilityBinArraySU[itemK] >= self.minUtil:
+                # a bound of 0 means that the item does not occur in the projected database, so that no itemset of
+                # the database extends P U {e} with it; it is discarded even while minUtil is still 0
+                if self._utilityBinArraySU[itemK] >= self._minUtil and self._utilityBinArraySU[itemK] > 0:
                     if itemK in neighbourhoodList:
                         newItemsToExplore.append(itemK)
                         newItemsToKeep.append(itemK)
-                elif self.utilityBinArrayLU[itemK] >= self.minUtil:
+                elif self._utilityBinArrayLU[itemK] >= self._minUtil and self._utilityBinArrayLU[itemK] > 0:
                     if itemK in neighbourhoodList:
                         newItemsToKeep.append(itemK)
             self.backtrackingEFIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1)
             finalMemory = psutil.virtual_memory()[3]
             memory = (finalMemory - initialMemory) / 10000
-            if self.maxMemory < memory:
-                self.maxMemory = memory
+            if self._maxMemory < memory:
+                self._maxMemory = memory
 
     def useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe, j, itemsToKeep, neighbourhoodList):
         """Compute the subtree and local utilities of the items that can extend the current itemset.
@@ -595,8 +666,8 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         """
         for i in range(j + 1, len(itemsToKeep)):
             item = itemsToKeep[i]
-            self.utilityBinArrayLU[item] = 0
-            self.utilityBinArraySU[item] = 0
+            self._utilityBinArrayLU[item] = 0
+            self._utilityBinArraySU[item] = 0
         for transaction in transactionsPe:
             length = len(transaction.getItems())
             i = length - 1
@@ -604,16 +675,17 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                 item = transaction.getItems()[i]
                 if item in itemsToKeep:
                     remainingUtility = 0
-                    if self.newNamesToOldNames[item] in self.Neighbours:
-                        item_neighbours = self.Neighbours[self.newNamesToOldNames[item]]
+                    if self._newNamesToOldNames[item] in self._neighbours:
+                        item_neighbours = self._neighbours[self._newNamesToOldNames[item]]
                         for k in range(i, length):
                             transaction_item = transaction.getItems()[k]
-                            if self.newNamesToOldNames[transaction_item] in item_neighbours and transaction_item in neighbourhoodList:
+                            if self._newNamesToOldNames[transaction_item] in item_neighbours \
+                                    and transaction_item in neighbourhoodList:
                                 remainingUtility += transaction.getUtilities()[k]
 
                     remainingUtility += transaction.getUtilities()[i]
-                    self.utilityBinArraySU[item] += remainingUtility + transaction.prefixUtility
-                    self.utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility
+                    self._utilityBinArraySU[item] += remainingUtility + transaction.prefixUtility
+                    self._utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility
                 i -= 1
 
     def calculateNeighbourIntersection(self, prefixLength):
@@ -629,15 +701,15 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         list of int
             The renamed items that are neighbours of every item of the itemset.
         """
-        intersectionList = self.Neighbours.get(self.temp[0])
+        intersectionList = self._neighbours.get(self._temp[0])
         for i in range(1, prefixLength+1):
-            intersectionList = self.intersection(self.Neighbours[self.temp[i]], intersectionList)
+            intersectionList = self.intersection(self._neighbours[self._temp[i]], intersectionList)
         finalIntersectionList = []
         if intersectionList is None:
             return finalIntersectionList
         for item in intersectionList:
-            if item in self.oldNamesToNewNames:
-                finalIntersectionList.append(self.oldNamesToNewNames[item])
+            if item in self._oldNamesToNewNames:
+                finalIntersectionList.append(self._oldNamesToNewNames[item])
         return finalIntersectionList
     
     def output(self, tempPosition, utility):
@@ -652,12 +724,12 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         """
         s1 = str()
         for i in range(0, tempPosition+1):
-            s1 += self.dataset.intTostr.get((self.temp[i]))
+            s1 += self._dataset.intTostr.get((self._temp[i]))
             if i != tempPosition:
                 s1 += "\t"
         self.additemset(s1, utility)
 
-    def is_equal(self, transaction1, transaction2):
+    def _isEqual(self, transaction1, transaction2):
         """Return whether two projected transactions hold the same items after their offsets.
 
         Parameters
@@ -683,6 +755,8 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             position1 += 1
             position2 += 1
         return True
+
+    is_equal = _deprecatedMethod('_isEqual', 'is_equal')
     
     def intersection(self, lst1, lst2):
         """Return the items of ``lst1`` that also occur in ``lst2``.
@@ -712,18 +786,18 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             items = transaction.getItems()
             utilities = transaction.getUtilities()
             for idx, item in enumerate(items):
-                if item not in self.utilityBinArraySU:
-                    self.utilityBinArraySU[item] = 0
-                if self.newNamesToOldNames[item] not in self.Neighbours:
-                    self.utilityBinArraySU[item] += utilities[idx]
+                if item not in self._utilityBinArraySU:
+                    self._utilityBinArraySU[item] = 0
+                if self._newNamesToOldNames[item] not in self._neighbours:
+                    self._utilityBinArraySU[item] += utilities[idx]
                     continue
                 i = idx + 1
                 sumSu = utilities[idx]
                 while i < len(items):
-                    if self.newNamesToOldNames[items[i]] in self.Neighbours[self.newNamesToOldNames[item]]:
+                    if self._newNamesToOldNames[items[i]] in self._neighbours[self._newNamesToOldNames[item]]:
                         sumSu += utilities[i]
                     i += 1
-                self.utilityBinArraySU[item] += sumSu
+                self._utilityBinArraySU[item] += sumSu
 
     def sortDatabase(self, transactions):
         """
@@ -734,10 +808,10 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         :return: sorted transaction
         :rtype: Transaction
         """
-        cmp_items = cmp_to_key(self.sort_transaction)
+        cmp_items = cmp_to_key(self._sortTransaction)
         transactions.sort(key=cmp_items)
 
-    def sort_transaction(self, trans1, trans2):
+    def _sortTransaction(self, trans1, trans2):
         """Compare two transactions for sorting, by their items from the last to the first.
 
         Parameters
@@ -779,6 +853,8 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                 pos2 -= 1
             return 0
 
+    sort_transaction = _deprecatedMethod('_sortTransaction', 'sort_transaction')
+
     def useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset):
         """
         A method to scan the database using utility bin array to calculate the pmus
@@ -790,20 +866,20 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         for transaction in dataset.getTransactions():
             for idx, item in enumerate(transaction.getItems()):
                 pmu = transaction.getUtilities()[idx]
-                if item in self.Neighbours:
-                    neighbors = self.Neighbours[item]
+                if item in self._neighbours:
+                    neighbors = self._neighbours[item]
                     for idn, item1 in enumerate(transaction.getItems()):
                         if item1 in neighbors:
                             pmu += transaction.getUtilities()[idn]
-                if item in self.utilityBinArrayLU:
-                    # self.utilityBinArrayLU[item] += transaction.getPmus()[idx]
-                    self.utilityBinArrayLU[item] += pmu
+                if item in self._utilityBinArrayLU:
+                    # self._utilityBinArrayLU[item] += transaction.getPmus()[idx]
+                    self._utilityBinArrayLU[item] += pmu
                 else:
-                    # self.utilityBinArrayLU[item] = transaction.getPmus()[idx]
-                    self.utilityBinArrayLU[item] = pmu
+                    # self._utilityBinArrayLU[item] = transaction.getPmus()[idx]
+                    self._utilityBinArrayLU[item] = pmu
                 utilityMatrix[item][item] += transaction.getUtilities()[idx]
-                if item in self.Neighbours:
-                    neighbors = self.Neighbours[item]
+                if item in self._neighbours:
+                    neighbors = self._neighbours[item]
                     utility = transaction.getUtilities()[idx]
                     for i, itemj in enumerate(transaction.getItems()):
                         if (itemj != item) and (itemj in neighbors):
@@ -813,11 +889,11 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             for itemj in utilityMatrix[item].keys():
                 if itemj >= item:
                     val = utilityMatrix[item][itemj]
-                    if val != 0 and val > self.minUtil:
+                    if val != 0 and val > self._minUtil:
                         if itemj == item:
-                            itemset = self.dataset.intTostr[item]
+                            itemset = self._dataset.intTostr[item]
                         else:
-                            itemset = self.dataset.intTostr[item] + "\t" + self.dataset.intTostr[itemj]
+                            itemset = self._dataset.intTostr[item] + "\t" + self._dataset.intTostr[itemj]
                         self.additemset(itemset, val)
 
     def additemset(self, itemset, utility):
@@ -832,98 +908,13 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
 
         :type utility: numpy.array
         """
-        heapq.heappush(self.heapList, (utility, itemset))
-        if len(self.heapList) > self.k:
-            while len(self.heapList) > self.k:
-                heapq.heappop(self.heapList)
-                if len(self.heapList) == 0:
+        heapq.heappush(self._heapList, (utility, itemset))
+        if len(self._heapList) > self._k:
+            while len(self._heapList) > self._k:
+                heapq.heappop(self._heapList)
+                if len(self._heapList) == 0:
                     break
-            self.minUtil = heapq.nsmallest(1, self.heapList)[0][0]
-
-    def getPatternsAsDataFrame(self):
-        """Return the top-k spatial high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (int) -- utility of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self.finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-        return dataFrame
-    
-    def getPatterns(self):
-        """Return the top-k spatial high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
-        """
-        return self.finalPatterns
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the top-k spatial high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self.finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self.endTime-self.startTime
-
-    def printResults(self):
-        """Print the number of top-k spatial high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Top K Spatial  High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+            self._minUtil = heapq.nsmallest(1, self._heapList)[0][0]
 
 if __name__ == '__main__':
     _ap = str()

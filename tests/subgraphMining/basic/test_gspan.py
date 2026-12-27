@@ -48,12 +48,12 @@ class TestGSpan(unittest.TestCase):
 
     @patch("builtins.open", new_callable=mock_open, read_data="t # 0\nv 0 1\nv 1 2\ne 0 1 0\n")
     def test_initialization(self, mock_file):
-        gspan = GSpan(iFile=self.input_file, minSupport=0.3)
-        self.assertEqual(gspan.inPath, self.input_file)
-        self.assertEqual(gspan.minSup, 0.3)
+        gspan = GSpan(iFile=self.input_file, minSup=0.3)
+        self.assertEqual(gspan._inPath, self.input_file)
+        self.assertEqual(gspan._minSup, 0.3)
 
     def test_mine(self):
-        gspan = GSpan(iFile=self.input_file, minSupport=0.3)
+        gspan = GSpan(iFile=self.input_file, minSup=0.3)
         gspan.mine()
 
         num_patterns = gspan.getFrequentSubgraphs()
@@ -63,7 +63,7 @@ class TestGSpan(unittest.TestCase):
 
     def test_save(self):
         # mine before open() is replaced, since psutil reads /proc with open() while mining
-        gspan = GSpan(iFile=self.input_file, minSupport=0.3)
+        gspan = GSpan(iFile=self.input_file, minSup=0.3)
         gspan.mine()
         with patch("builtins.open", new_callable=mock_open) as mock_file:
             gspan.save(self.output_file)
@@ -72,19 +72,19 @@ class TestGSpan(unittest.TestCase):
         mock_file.assert_called_with(self.output_file, 'w')
 
     def test_get_memory_uss(self):
-        gspan = GSpan(iFile=self.input_file, minSupport=0.3)
+        gspan = GSpan(iFile=self.input_file, minSup=0.3)
         gspan.mine()
         mem_uss = gspan.getMemoryUSS()
         self.assertGreater(mem_uss, 0)
 
     def test_get_memory_rss(self):
-        gspan = GSpan(iFile=self.input_file, minSupport=0.3)
+        gspan = GSpan(iFile=self.input_file, minSup=0.3)
         gspan.mine()
         mem_rss = gspan.getMemoryRSS()
         self.assertGreater(mem_rss, 0)
 
     def test_edge_only_output(self):
-        gspan = GSpan(iFile=self.input_file, minSupport=0.3, outputSingleVertices=False)
+        gspan = GSpan(iFile=self.input_file, minSup=0.3, outputSingleVertices=False)
         gspan.mine()
         num_patterns = gspan.getFrequentSubgraphs()
         self.assertGreater(num_patterns.count('#'), 0)
@@ -92,12 +92,13 @@ class TestGSpan(unittest.TestCase):
         self.assertEqual(num_patterns.count('#'), 1)
 
     def test_max_number_of_edges(self):
-        gspan = GSpan(iFile=self.input_file, minSupport=0.3, outputSingleVertices=True, maxNumberOfEdges=1)
+        gspan = GSpan(iFile=self.input_file, minSup=0.3, outputSingleVertices=True, maxNumberOfEdges=1)
         gspan.mine()
         num_patterns = gspan.getFrequentSubgraphs()
         self.assertGreater(num_patterns.count('#'), 0)
-        # Expected number of subgraphs is 3 given max uses less than
-        self.assertEqual(num_patterns.count('#'), 3)
+        # minSup = ceil(0.3 * 5) = 2: the vertices 1, 2 and 3 and the edge 1-2 (in graphs 0 and 1); every subgraph
+        # has at most maxNumberOfEdges = 1 edge
+        self.assertEqual(num_patterns.count('#'), 4)
 
 
 

@@ -2,23 +2,21 @@
 #
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _fp
-from deprecated import deprecated
 
 _fp._sys.setrecursionlimit(20000)
-MIS = {}
 
 class _Node:
     """
@@ -85,10 +83,12 @@ class _Tree:
             generating the patterns from fp-tree
     """
 
-    def __init__(self):
+    def __init__(self, minMIS=0):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the smallest minimum item support, which a pattern must reach to be reported
+        self._minMIS = minMIS
 
     def addTransaction(self, transaction, count):
         """
@@ -150,7 +150,6 @@ class _Tree:
         :param support: support value
         :return: conditional patterns and frequency of each item in transactions
         """
-        #global _minSup
         pat = []
         freq = []
         data1 = {}
@@ -180,14 +179,13 @@ class _Tree:
         :return: Frequent patterns that are extracted from fp-tree
 
         """
-        global minMIS
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
-            if self.info[i] >= minMIS:
+            if self.info[i] >= self._minMIS:
               yield pattern, self.info[i]
             patterns, freq, info = self.getFinalConditionalPatterns(i, self.info[i])
-            conditionalTree = _Tree()
+            conditionalTree = _Tree(self._minMIS)
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], freq[pat])
@@ -195,12 +193,8 @@ class _Tree:
                 for q in conditionalTree.generatePatterns(pattern):
                     yield q
 
-minMIS = 0
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
+class CFPGrowthPlus(_fp._frequentPatterns):
     """
 
     :Description:
@@ -215,7 +209,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
     :param  minSup: str:
                    minimum support thresholds were tuned to find the appropriate ranges in the limited memory
     :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
 
 
@@ -324,23 +318,23 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
     """
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _MIS = str
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
-    __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
 
     def __init__(self, iFile, MIS, sep='\t'):
+        self._finalPatterns = {}
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
+        self.__rank = {}
+        self.__rankDup = {}
         super().__init__(iFile, MIS, sep)
 
     def __creatingItemSets(self):
@@ -374,9 +368,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _getMISValues(self):
         """
@@ -413,9 +406,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._MISValues[temp[0]] = int(temp[1])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def __convert(self, value):
         """
@@ -440,7 +432,6 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         Generating One frequent items sets
         """
-        global minMIS
         self.__mapSupport = {}
         for tr in self.__Database:
             for i in range(1, len(tr)):
@@ -449,7 +440,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                 else:
                     self.__mapSupport[tr[i]] += 1
         self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= min(self._MISValues.values())}
-        minMIS = min(self._MISValues.values())
+        self.__minMIS = min(self._MISValues.values())
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.__rank = dict([(index, item) for (item, index) in enumerate(genList)])
         return genList
@@ -475,8 +466,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                 list1.append(list2)
         return list1
 
-    @staticmethod
-    def __buildTree(transactions, info):
+    def __buildTree(self, transactions, info):
         """
         Builds the tree with updated transactions
 
@@ -484,7 +474,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         :param info: support details of each item in transactions.
         :return: transactions compressed in fp-tree
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self.__minMIS)
         rootNode.info = info.copy()
         for i in range(len(transactions)):
             rootNode.addTransaction(transactions[i], 1)
@@ -503,23 +493,13 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             temp = temp + self.__rankDup[i] + " "
         return temp
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """
-        main program to start the operation
-
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """
         main program to start the operation
 
         """
         self._resetCandidatePatterns()
-        global MIS
-        self.__startTime = _fp._time.time()
+        self._startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self.__creatingItemSets()
@@ -527,65 +507,22 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         itemSet = self.__frequentOneItem()
         updatedTransactions = self.__updateTransactions(itemSet)
         for x, y in self.__rank.items():
-            MIS[y] = self._MISValues[x]
             self.__rankDup[y] = x
         info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
         __Tree = self.__buildTree(updatedTransactions, info)
         patterns = __Tree.generatePatterns([])
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         for k in patterns:
             s = self.__savePeriodic(k[0])
-            self.__finalPatterns[str(s)] = k[1]
+            self._finalPatterns[str(s)] = k[1]
         print("Frequent patterns were generated successfully using frequentPatternGrowth algorithm")
-        self.__endTime = _fp._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _fp._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _fp._psutil.Process(_fp._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
-
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
-
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
-        """
-
-        return self.__endTime - self.__startTime
-
-    def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
-
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self.__finalPatterns.items():
-            data.append([a, b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
 
     def save(self, outFile):
         """Complete set of frequent patterns will be loaded in to a output file
@@ -594,28 +531,10 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         :type outFile: file
         """
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self.__finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
-        """
-        return self.__finalPatterns
-
-    def printResults(self) -> None:
-        """
-        this function is used to print the results
-        :return: None
-        """
-        print("Total number of  Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x + ":" + str(y)
+                writer.write("%s \n" % s1)
 
 
 if __name__ == "__main__":

@@ -156,12 +156,12 @@ iFile = 'sampleFuzzyTemporal.txt'  # specify the input utility database <br>
 minSup = 0.8  # specify the minSupvalue <br>
 maxPer = 4
 separator = ' '
-oFile = 'fuzzySpatialPeriodicFrequentPatterns.txt'  # specify the output file name<br>
+outFile = 'fuzzySpatialPeriodicFrequentPatterns.txt'  # specify the output file name<br>
 nFile = 'sampleNeighbourFile.txt'  # specify the neighbour file of database <br>
 
 obj = alg.FGPFPMiner(iFile, nFile, minSup, maxPer, separator)  # initialize the algorithm <br>
 obj.mine()  # start the mining process <br>
-obj.save(oFile)  # store the patterns in file <br>
+obj.save(outFile)  # store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe <br>
 obj.printResults()  # Print the stats of mining process
 ```

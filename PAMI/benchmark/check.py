@@ -1,7 +1,7 @@
 """Check PAMI algorithms against the expected results of the correctness benchmark.
 
 Usage
-  python -m PAMI.benchmark.check PAMI.frequentPattern.basic.FPGrowth [more algorithms or .py files]
+  python -m PAMI.benchmark.check PAMI.frequentPattern.basic.FPGrowth.FPGrowth [more classes or .py files]
   python -m PAMI.benchmark.check --all                 every algorithm of every registered pattern type
   python -m PAMI.benchmark.check --changed origin/main  the algorithms that a change (git diff BASE...HEAD) can affect
 

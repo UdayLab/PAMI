@@ -7,30 +7,28 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
 """
 
 from PAMI.georeferencedFrequentPattern.basic import abstract as _ab
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
+class SpatialECLAT(_ab._spatialFrequentPatterns):
     r"""Geo-referenced frequent pattern mining with the Spatial ECLAT algorithm.
 
     Spatial ECLAT discovers the complete set of geo-referenced frequent patterns (GFPs) [1]_, the sets of pairwise
@@ -52,7 +50,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row).
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -61,6 +59,38 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SpatialECLAT", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -78,14 +108,49 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The database is scanned once to build the tid-set of every item. The frequent items, sorted by name, form the
-    first equivalence class. A pattern :math:`X` of a class is joined with a later member :math:`Y` only if the last
-    item of :math:`Y` belongs to :math:`\bigcap_{i \in X} (N(i) \cup \{i\})`, the common neighbours of the items of
-    :math:`X`; the support of the join is the size of the intersection of the two tid-sets, and only the frequent
-    joins form the next class. Two items are neighbours only if each lists the other (mutual rule), as the
-    definition requires, so that the patterns equal those of FSPGrowth also for an asymmetric neighbourhood file.
+    The tid-set of a pattern :math:`X`, :math:`T(X)`, is the set of the identifiers of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |T(X)|` and :math:`T(X \cup Y) = T(X) \cap T(Y)`. The common neighbours of
+    :math:`X` are :math:`C(X) = \bigcap_{i \in X} (N(i) \cup \{i\})`. An equivalence class is a list of patterns
+    that share all items but the last. A candidate is a pattern whose support the algorithm computes and compares
+    with minSup. Two items are neighbours only if each lists the other (mutual rule), as the definition requires,
+    so that the patterns equal those of FSPGrowth also for an asymmetric neighbourhood file.
 
     The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the support of the
+    pattern (int).
+
+    How it works
+    ------------
+    Spatial ECLAT searches the itemset lattice depth-first over tid-sets and restricts every extension to the
+    common neighbours of the pattern being extended. The algorithm has the following steps.
+
+    1. *Input.* The transactions are read, and the neighbourhood file is reduced to the pairs of mutual neighbours;
+       every item is its own neighbour.
+    2. *Tid-sets of the items.* One scan builds the tid-set of every item as a Python set. Every item is a
+       candidate; the frequent items, sorted by name, are output and form the first equivalence class.
+    3. *Depth-first search.* For every member :math:`X` of a class, :math:`C(X)` is computed, and :math:`X` is
+       joined with every later member :math:`Y` of the class whose last item :math:`y` belongs to :math:`C(X)`. The
+       join :math:`X \cup \{y\}` is a candidate whose tid-set is :math:`T(X) \cap T(Y)`; if its size reaches minSup,
+       it is output and added to the class of :math:`X`, which is searched recursively before the next member.
+    4. *Termination.* A branch ends when a class is empty; :meth:`getPatterns` returns the patterns as tuples of
+       item names with their supports.
+
+    *Pruning.* A join below minSup is not extended, which is safe since :math:`T(X \cup \{y, z\}) \subseteq
+    T(X \cup \{y\})` implies that every superset of an infrequent pattern is infrequent. A later member whose last
+    item is outside :math:`C(X)` is skipped, since a pattern with two items that are not neighbours is not a GFP.
+
+    *Invariant.* Every member of a class is a GFP, and the members of a class share all items but the last, which
+    are in increasing order of name; every GFP is therefore generated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, transactions :math:`t_1, \dots, t_7`). The five
+    items are frequent and form the first class in the order Point(0 0), Point(0 1), Point(1 0), Point(2 0),
+    Point(5 5). Since :math:`C(\{\text{Point(0 0)}\}) = \{\text{Point(0 0), Point(0 1), Point(1 0)}\}`, Point(0 0)
+    is joined with Point(0 1) and Point(1 0) only, both with support 4, and their class gives
+    {Point(0 0), Point(0 1), Point(1 0)} with :math:`T = \{t_1, t_2, t_7\}` and support 3. Point(0 1) gives
+    {Point(0 1), Point(1 0)} with support 4, and the candidate {Point(1 0), Point(2 0)} has
+    :math:`T = \{t_1, t_4\}` and is pruned. With the five items, ten candidates are tested, which
+    :meth:`getNumberOfCandidates` returns, and nine GFPs are found.
 
     References
     ----------
@@ -143,16 +208,15 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
     _sep = "\t"
 
     def __init__(self, iFile, nFile, minSup, sep="\t"):
+        self._Database = []
         super().__init__(iFile, nFile, minSup, sep)
         self._NeighboursMap = {}
         self._finalPatterns = {}
@@ -163,6 +227,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'SpatialECLAT', 'transactional', columns=(('Transactions', 'Patterns'),))
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -170,6 +235,8 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 self._Database = self._iFile['Transactions'].tolist()
             if 'Patterns' in i:
                 self._Database = self._iFile['Patterns'].tolist()
+            self._Database = [[item.strip() for item in cell.split(self._sep) if item.strip()]
+                              if isinstance(cell, str) else cell for cell in self._Database]
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
@@ -226,6 +293,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         """
         self._NeighboursMap = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, 'SpatialECLAT', 'neighbourhood', argument='nFile')
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")
@@ -284,18 +352,6 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             if not common:
                 break
         return common
-
-    @deprecated(
-        "It is recommended to use 'mine()' instead of 'startMine()' for the mining process. "
-        "Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of geo-referenced frequent patterns from the input database.
@@ -373,36 +429,6 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             if children:
                 self._dfs(children)
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self):
         """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
 
@@ -447,23 +473,6 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 else:
                     pat = str(x)
                 writer.write("%s:%s \n" % (pat.strip(), str(y)))
-
-    def getPatterns(self):
-        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

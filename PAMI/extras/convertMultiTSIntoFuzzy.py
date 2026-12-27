@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import time
@@ -51,10 +51,11 @@ class convertMultipleTSIntoFuzzy:
     Notes
     -----
     For the regions :math:`[l_1, u_1], \ldots, [l_m, u_m]` of the fuzzy file, a value :math:`q` with
-    :math:`l_1 < q \leq u_1` belongs to the first label and a value :math:`q \geq l_m` to the last label with
-    membership 1. For a middle region with :math:`l_j < q \leq u_j`, the lower-case label has membership
-    :math:`(u_j - q)/(u_j - l_j)` and the other label :math:`(q - l_j)/(u_j - l_j)`. Every output line is
-    ``t<TAB>...:item.Label<TAB>...:membership<TAB>...``, with one time point and one rounded membership per fuzzy item.
+    :math:`l_1 < q \leq u_1` belongs to the lower label of the first region and a value :math:`q \geq l_m` to the
+    upper label of the last region, with membership 1. For a middle region with :math:`l_j < q \leq u_j`, the
+    lower-case label has membership :math:`(u_j - q)/(u_j - l_j)` and the other label
+    :math:`(q - l_j)/(u_j - l_j)`. Every output line is ``t<TAB>...:item.Label<TAB>...:membership<TAB>...``, with one
+    time point and one rounded membership per fuzzy item.
 
     Examples
     --------
@@ -110,9 +111,8 @@ class convertMultipleTSIntoFuzzy:
                             self._LabelKey[ub_Label.capitalize()] = count
                             count += 1
             self._LabelKeyOne = {v:k for k,v in self._LabelKey.items()}
-        except IOError:
-            print("File Not Found")
-            quit()
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _creatingItemSets(self) -> None:
         self._transactionsDB, self._fuzzyValuesDB, self._timeEvents = [], [], []
@@ -133,9 +133,8 @@ class convertMultipleTSIntoFuzzy:
                     self._timeEvents.append([x for x in times if x])
                     self._transactionsDB.append([x for x in items if x])
                     self._fuzzyValuesDB.append([x for x in quantities if x])
-        except IOError:
-            print("File Not Found")
-            quit()
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _Regions(self, quantity: float) -> None:
 
@@ -144,7 +143,7 @@ class convertMultipleTSIntoFuzzy:
             self.list[0] = 1
             return
         elif quantity >= self._RegionsCal[-1][0]:
-            self.list[-1] = 1
+            self.list[self._LabelKey[self._RegionsLabel[-1][1].capitalize()]] = 1
             return
         else:
             for i in range(1, len(self._RegionsCal) - 1):
@@ -203,7 +202,7 @@ class convertMultipleTSIntoFuzzy:
             # break
             writer.write("%s\n" %s2)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Read the input database and the fuzzy file.
 

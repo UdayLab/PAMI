@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -26,7 +26,6 @@ __copyright__ = """
 from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _fp
 from typing import List, Dict, Tuple, Generator
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 _fp._sys.setrecursionlimit(20000)
@@ -250,10 +249,7 @@ class _Tree:
                     yield q
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
+class CFPGrowthPlus(_fp._frequentPatterns):
     r"""Frequent pattern mining under multiple minimum supports with the CFP-growth++ algorithm.
 
     CFPGrowthPlus discovers the complete set of frequent patterns in a transactional database in which every item
@@ -282,6 +278,39 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CFPGrowthPlus", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``MIS``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -298,16 +327,10 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
     generating too many patterns of frequent items (the rare item problem); item-specific thresholds avoid it. Since
     :math:`minSup(X)` decreases as items are added, the measure is not anti-monotone over the whole search space.
 
-    CFP-growth++ restores the pruning with the following observations. (i) If :math:`X` is frequent and :math:`k` is the
-    item of :math:`X` with the least MIS, then :math:`sup(\{k\}) \geq sup(X) \geq MIS(k)`, so :math:`k` is a frequent
-    item and :math:`sup(X)` reaches the least MIS of the frequent items (LMS); the items with a support below the LMS are
-    removed. (ii) The items of each transaction are inserted into a frequent-pattern tree (FP-tree) in descending order
-    of MIS, so that every item of the conditional tree of an item :math:`i` has an MIS of at least :math:`MIS(i)`, and
-    every pattern grown from :math:`i` has the minimum support :math:`MIS(i)`. Within the conditional trees of
-    :math:`i` the support is therefore anti-monotone, and they are pruned with the conditional minimum support
-    :math:`MIS(i)`. (iii) An item whose support is below its own MIS is the suffix of no frequent pattern and is not
-    grown, although it stays in the paths of the items of lower MIS. The items of a pattern key appear in the order of
-    the growth, i.e., the suffix item first. The items of the database without an MIS value are ignored.
+    An item :math:`i` is a frequent item if :math:`sup(\{i\}) \geq MIS(i)`, and the least minimum support (LMS) is the
+    least MIS of the frequent items. The conditional minimum support of the conditional tree of an item :math:`i` is
+    :math:`MIS(i)`. The items of a pattern key appear in the order of the growth, i.e., the suffix item first. The
+    items of the database without an MIS value are ignored.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -316,6 +339,51 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern, separated by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    CFP-growth++ grows the patterns from a frequent-pattern tree (FP-tree) ordered by MIS, so that every conditional
+    tree has a single threshold below which its items are pruned. The algorithm has the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item, an item repeated in a
+       transaction being counted once. The items without an MIS value are ignored, the LMS is computed from the
+       frequent items, and the items whose support is below the LMS are removed. The remaining items are ranked in
+       descending order of MIS, ties in descending order of support.
+    2. *Construction of the FP-tree.* Every transaction, reduced to the remaining items and sorted by rank, is
+       inserted as a path from the root of the FP-tree, whose header table lists the nodes of every item.
+    3. *Items of the FP-tree.* An item :math:`i` with :math:`sup(\{i\}) < MIS(i)` is skipped, so that no conditional
+       tree is built for it, although it stays in the paths of the items of lower MIS. Otherwise :math:`\{i\}` is
+       output, and the prefix paths of its nodes, from which the items whose local support is below :math:`MIS(i)`
+       are removed, form its conditional FP-tree.
+    4. *Conditional trees.* In the conditional tree of a pattern whose first (suffix) item is :math:`i`, every item
+       :math:`x` whose local support reaches :math:`MIS(i)` yields a pattern that is output, and the prefix paths of
+       its nodes, pruned again with :math:`MIS(i)`, form the next conditional tree, which is mined recursively.
+    5. *Termination.* A branch ends when a conditional pattern base is empty; the patterns are decoded into item
+       names and returned by :meth:`getPatterns`.
+
+    *Pruning.* If :math:`X` is frequent and :math:`k` is its item with the least MIS, then
+    :math:`sup(\{k\}) \geq sup(X) \geq MIS(k)`, so that :math:`k` is a frequent item and :math:`sup(X) \geq LMS`;
+    hence an item below the LMS belongs to no frequent pattern. Since the prefix paths of :math:`i` contain only
+    items that precede :math:`i` in the order of MIS, every pattern grown from :math:`i` has the minimum support
+    :math:`MIS(i)`, and within its conditional trees the support is anti-monotone, so that the pruning with
+    :math:`MIS(i)` is safe. For the same reason an item below its own MIS is the suffix of no frequent pattern.
+
+    *Invariant.* Every pattern generated in the conditional trees of :math:`i` has the minimum support
+    :math:`MIS(i)` and its support reaches it, so that every generated pattern is output without a further check.
+
+    *Running example* (the database and MIS values of the Examples). The frequent items are bread (5, MIS 4), milk
+    (4, MIS 4) and butter (3, MIS 2), whereas jam (1, MIS 2) is not, so the LMS is 2 and jam is removed. The rank
+    order is bread, milk, butter, and the FP-tree has the paths bread:5, milk:4, butter:2 and bread:5, butter:1.
+    The conditional pattern base of butter, {(bread, milk):2, (bread):1}, is pruned with MIS(butter) = 2 and keeps
+    bread (3) and milk (2), which yields (butter, milk) 2, (butter, milk, bread) 2 and (butter, bread) 3. The
+    conditional pattern base of milk, {(bread):4}, is pruned with MIS(milk) = 4 and yields (milk, bread) 4; with
+    bread, seven patterns are found, the same as with CFPGrowth.
 
     References
     ----------
@@ -364,24 +432,25 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
        $ python -m PAMI.multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowthPlus inputFile outputFile MISFile [sep]
     """
+    _frameStyle = 'spacedStripped'
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _MIS = str
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
-    __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
 
     def __init__(self, iFile, MIS, sep='\t') -> None:
+        self._finalPatterns = {}
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
+        self.__rank = {}
+        self.__rankDup = {}
         super().__init__(iFile, MIS, sep)
 
     def __creatingItemSets(self) -> None:
@@ -392,7 +461,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         self.__Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
             # the shared reader accepts a column of item lists or of strings of items joined by sep
-            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -411,17 +480,17 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [x for x in temp if x]
                             # print(temp)
                             self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _getMISValues(self) -> None:
         """
         Storing the Minimum supports given by the user for each item in the database
-        :reurtn: None
+        :return: None
         """
         self._MISValues = {}
         if isinstance(self._MIS, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._MIS, 'CFPGrowthPlus', 'minimum support', columns=('items', 'MIS'), argument='MIS')
             items, MIS = [], []
             i = self._MIS.columns.values.tolist()
             if 'items' in i:
@@ -448,9 +517,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._MISValues[temp[0]] = temp[1]
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def __convert(self, value) -> float:
         """
@@ -555,16 +623,6 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             temp = temp + self.__rankDup[i] + "\t"
         return temp
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of frequent patterns from the input database.
 
@@ -580,14 +638,14 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self.__startTime = _fp._time.time()
+        self._startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self.__creatingItemSets()
         self._getMISValues()
         # an MIS is a number of transactions (int) or a proportion of the database (float)
         self._MISValues = {k: _fp._convertMIS(v, len(self.__Database)) for k, v in self._MISValues.items()}
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__rankDup = {}
         # an empty database (or MIS file) has no patterns; min() below would fail on it
         if self.__Database and self._MISValues:
@@ -605,101 +663,14 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             patterns = __Tree.generatePatterns([])
             for k in patterns:
                 s = self.__savePeriodic(k[0])
-                self.__finalPatterns[str(s)] = k[1]
+                self._finalPatterns[str(s)] = k[1]
         print("Frequent patterns were generated successfully using CFPGrowthPlus algorithm")
-        self.__endTime = _fp._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _fp._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _fp._psutil.Process(_fp._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self.__finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
-                s1 = x.strip() + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (int).
-        """
-        return self.__finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
 
 if __name__ == "__main__":

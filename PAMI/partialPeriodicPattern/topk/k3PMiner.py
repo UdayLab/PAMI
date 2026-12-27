@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -28,13 +28,12 @@ from urllib.request import urlopen as _urlopen
 import sys as _sys
 import heapq as _heapq
 import pandas as pd
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
+class k3PMiner(_abstract.partialPeriodicPatterns):
     r"""Top-k partial periodic pattern mining with the k3PMiner algorithm.
 
     k3PMiner [1]_ discovers the k partial periodic patterns of a temporal database with the highest periodic
@@ -53,7 +52,7 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     k : int, float or str
         Number of patterns to find. A float, or a str with a decimal point, is multiplied by the number of
         transactions and truncated to an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
@@ -65,6 +64,42 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("k3PMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``k``: an int of at least 1 (the number of patterns to find).
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``period`` (use ``maxPer``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -77,22 +112,63 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    The k patterns kept are stored in a min-heap of periodic supports. A pattern qualifies if its periodic support
-    is positive and, once k patterns are kept, larger than the smallest of them; because the periodic support is
-    anti-monotone, a pattern that does not qualify is not extended. When several patterns share the k-th periodic
-    support, the first ones found are kept. The patterns are returned in descending order of periodic support.
+    The top-k partial periodic patterns are k patterns with a positive periodic support such that no other pattern
+    has a larger periodic support than the smallest of them; this smallest value plays the role of minPS, which is
+    therefore not specified by the user. When several patterns share the k-th periodic support, the first ones found
+    are kept. The tid-set of a pattern is the set of the row numbers of the transactions that contain it, and a
+    candidate is a pattern whose periodic support the algorithm computes and compares with the current k-th value.
 
     The program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the periodic
+    support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the key of
+    :meth:`getPatterns` with the tabs replaced by spaces) and ``periodicSupport``:
+
+    * ``periodicSupport`` (int) -- periodic support of the pattern
+
+    How it works
+    ------------
+    k3PMiner is a depth-first search over tid-sets in which the k best patterns found so far raise the pruning
+    threshold as the search proceeds. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database stores the tid-set of every item and the timestamp of every
+       row, so that two rows with the same timestamp give an inter-arrival time of 0. Every item is a candidate, and
+       the items are sorted in descending order of periodic support (ties by name).
+    2. *Initial top-k list.* The top-k list is a min-heap of capacity k on the periodic support. A pattern qualifies
+       if its periodic support is positive and, once the heap holds k patterns, larger than the smallest of them,
+       the current k-th value. The items are offered first, in their order, so that the k-th value is raised before
+       any longer pattern is evaluated.
+    3. *Depth-first search.* Every pattern :math:`P \cup \{x_i\}` of a class that still qualifies is joined with
+       every later item :math:`x_j` of the class that still qualifies, by intersecting the two tid-sets. An
+       extension whose periodic support qualifies is pushed into the heap, which then drops its smallest pattern if
+       it holds more than k, and joins the class of :math:`P \cup \{x_i\}`, which is searched recursively.
+    4. *Output.* When the search ends, the patterns of the heap are returned in descending order of periodic
+       support (ties in the order in which they were found).
+
+    *Pruning.* The k-th value never decreases during the search, and the periodic support is anti-monotone, since
+    removing timestamps either drops an end gap or merges two gaps. A pattern whose periodic support does not exceed
+    the current k-th value therefore has no superset that can enter the heap, and its subtree is pruned without
+    losing a top-k pattern.
+
+    *Invariant.* The heap always holds the k patterns of highest periodic support among those evaluated so far, and
+    every pattern of a class is stored with its own tid-set.
+
+    *Running example* (the database of the Examples, k = 3, maxPer = 2). The items have the periodic supports bread 4,
+    milk 3, butter 1 and jam 0, so the heap receives bread, milk and butter (jam has periodic support 0 and does not
+    qualify), and the k-th value is 1. The join of bread with milk has the timestamps 1, 2, 4 and 6 and
+    :math:`PS = 3`, so {bread, milk} replaces butter and the k-th value becomes 3. Butter and jam no longer qualify
+    and are not joined, and milk, with :math:`PS = 3`, does not exceed the k-th value, so the search stops. The
+    candidates are the four items and {bread, milk}, so :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------
@@ -106,7 +182,7 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.topk.k3PMiner import k3PMiner
-    >>> miner = k3PMiner(db, k=3, period=2)
+    >>> miner = k3PMiner(db, k=3, maxPer=2)
     >>> miner.mine()
     TopK partial periodic patterns were generated successfully
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -126,22 +202,30 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
 
        $ python -m PAMI.partialPeriodicPattern.topk.k3PMiner inputFile outputFile k period [sep]
     """
+    _resultsTitle = 'Top K Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
 
     _startTime = float()
     _endTime = float()
     _k = int()
     _period = " "
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _tidList = {}
     _lno = int()
     _minimum = int()
-    _mapSupport = {}
+
+    @_renamedParameters('period')
+    def __init__(self, iFile, k, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._tidList = {}
+        self._mapSupport = {}
+        super().__init__(iFile, k, maxPer, sep)
 
     def _creatingItemSets(self):
         """
@@ -161,6 +245,7 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
                         self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             self._lno += 1
@@ -168,9 +253,8 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value, size=None):
         """
@@ -273,16 +357,6 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
             if classItemSets:
                 self._Generation(pattern, classItemSets, classTidSets, classValues)
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of top-k partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of top-k partial periodic patterns from the input database.
 
@@ -322,94 +396,6 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the top-k partial periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns` with the tabs replaced by spaces) and
-            ``periodicSupport``:
-
-            * ``periodicSupport`` (int) -- periodic support of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the top-k partial periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self):
-        """Return the top-k partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the periodic support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of top-k partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Top K Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

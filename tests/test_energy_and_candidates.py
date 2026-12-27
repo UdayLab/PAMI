@@ -120,13 +120,12 @@ def test_measured_with_rapl_counters_including_wrap_around(tmp_path, monkeypatch
     dram = zone("intel-rapl:0:1", "dram", 9_900_000, 10_000_000)
     zone("intel-rapl:0:0", "core", 5, 10_000_000)       # part of the package: not added again
     monkeypatch.setattr(_energy, "_POWERCAP", str(tmp_path))
-    monkeypatch.setattr(_energy, "_domains", None)
+    monkeypatch.setattr(_energy, "_settings", _energy._Settings())      # the domains are looked up again
     meter = _energy.EnergyMeter().start()
     package.write_text("3500000\n")                     # +2.5 J
     dram.write_text("400000\n")                         # wrapped around: +0.5 J
     joules, method = meter.stop()
     assert method == "measured" and joules == pytest.approx(3.0)
-    monkeypatch.setattr(_energy, "_domains", None)
 
 
 def test_every_public_miner_offers_the_two_apis():

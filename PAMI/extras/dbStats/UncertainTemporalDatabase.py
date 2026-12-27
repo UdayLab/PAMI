@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import sys
@@ -25,6 +25,7 @@ import pandas as pd
 import validators
 import numpy as np
 from urllib.request import urlopen
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 from PAMI.extras.dbStats._temporalStats import readTemporalDatabase as _readTemporalDatabase, \
     interArrivalPeriods as _interArrivalPeriods, itemPeriodicities as _itemPeriodicities, \
@@ -242,14 +243,8 @@ class UncertainTemporalDatabase:
         float
             Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
-        # big_array = self.convertDataIntoMatrix()
-        # n_zeros = np.count_nonzero(big_array == 0)
-        # return n_zeros / big_array.size
-
-        totalCells = self.getDatabaseSize() * self.getTotalNumberOfItems()
-        totalNonZeroCells = sum(self.lengthList)
-
-        return (totalCells - totalNonZeroCells) / totalCells
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getDensity(self) -> float:
         """Return the density of the database.
@@ -259,9 +254,8 @@ class UncertainTemporalDatabase:
         float
             Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
-        big_array = self.convertDataIntoMatrix()
-        n_ones = np.count_nonzero(big_array == 1)
-        return n_ones / big_array.size
+        filledCells, totalCells = _matrixCells(self.database)
+        return filledCells / totalCells
 
     def getTotalNumberOfItems(self) -> int:
         """Return the number of distinct items.
@@ -283,7 +277,7 @@ class UncertainTemporalDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}

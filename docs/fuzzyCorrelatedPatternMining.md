@@ -113,11 +113,11 @@ iFile = 'sampleUtility.txt'  #specify the input temporal database <br>
 minSup = 4  #specify the minSupvalue <br>    #specify the maxPerAllConfValue <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
 minAllConf = 0.5
-oFile = 'FuzzyCorrelatedPatterns.txt'   #specify the output file name<br>
+outFile = 'FuzzyCorrelatedPatterns.txt'   #specify the output file name<br>
 
 obj = alg.FCPGrowth(iFile, minSup, minAllConf, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.save(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printResults()                      #Print the stats of mining process
 ```

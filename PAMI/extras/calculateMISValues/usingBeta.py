@@ -7,19 +7,20 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import os
 import sys
 import math
 #import sys as _sys
@@ -101,7 +102,7 @@ class usingBeta:
     _LS: int = int()
 
     def __init__(self, iFile: Union[str, _pd.DataFrame], beta: int, LS: int, sep: str="\t"):
-        self._iFile = iFile
+        self._iFile = os.fspath(iFile) if isinstance(iFile, os.PathLike) else iFile
         self._beta = beta
         self._LS = LS
         self._sep = sep
@@ -111,14 +112,16 @@ class usingBeta:
 
     def _creatingItemSets(self) -> None:
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the complete transactions of the database/input file in a database variable; a data frame without the
+        column ``Transactions`` raises ``ValueError``
         """
         self._Database = []
         self._mapSupport = {}
         if isinstance(self._iFile, _pd.DataFrame):
             i = self._iFile.columns.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
+            if 'Transactions' not in i:
+                raise ValueError("the data frame needs the column 'Transactions'; found " + str(i))
+            self._Database = self._iFile['Transactions'].tolist()
 
         if isinstance(self._iFile, str):
             if _validators.url(self._iFile):
@@ -137,8 +140,8 @@ class usingBeta:
                             splitter = [i.rstrip() for i in line.split(self._sep)]
                             splitter = [x for x in splitter if x]
                             self._Database.append(splitter)
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _creatingFrequentItems(self):
         """
@@ -149,7 +152,7 @@ class usingBeta:
         self._lno = 0
         for transaction in self._Database:
             self._lno = self._lno + 1
-            for item in transaction:
+            for item in dict.fromkeys(transaction):
                     if item not in tidData:
                         tidData[item] = [self._lno]
                     else:

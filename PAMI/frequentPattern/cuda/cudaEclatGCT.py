@@ -7,20 +7,19 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from deprecated import deprecated
 from PAMI.frequentPattern.basic import abstract as _ab
 
 #minSup = str()
@@ -35,11 +34,13 @@ import pycuda.autoinit
 import psutil
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
-class cudaEclatGCT(CandidatePatternsMixin):
+class cudaEclatGCT(_TabularPatternMiner):
     r"""Frequent pattern mining with ECLAT-style prefix joins over a vertical bit matrix on a CUDA GPU (cudaEclatGCT).
 
     cudaEclatGCT discovers the complete set of frequent patterns in a transactional database with the vertical
@@ -49,7 +50,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
     Parameters
     ----------
-    filePath : str or pandas.DataFrame
+    iFile : str or pandas.DataFrame
         Input transactional database: the name or URL of a text file with one transaction per line and the items
         separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items.
     minSup : int, float or str
@@ -63,6 +64,39 @@ class cudaEclatGCT(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cudaEclatGCT", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``filePath`` (use ``iFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -77,14 +111,17 @@ class cudaEclatGCT(CandidatePatternsMixin):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The items of a pattern are kept sorted as strings (so that ``'10'`` precedes ``'2'``), and the prefix joins
-    proceed level by level by recursion, which is breadth-first rather than the depth-first search of ECLAT.
-    The supports are summed in 32-bit integers.
+    The vertical matrix of the database has one row per item and one 16-bit cell per transaction, equal to 1 if
+    the transaction contains the item and 0 otherwise. The element-wise product of the rows of the items of a
+    pattern :math:`X` is therefore the indicator vector of the transactions that contain :math:`X`, and
+    :math:`sup(X)` is its sum. A candidate is a pattern whose support the algorithm computes and compares with
+    minSup.
 
-    The keys of :meth:`getPatterns` are strings of the items in ascending string order separated by a space,
-    and the values are the supports (int).
-    The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
-    with the module, so that the module cannot be imported without a GPU).
+    An equivalence class is the set of the patterns of a level that share all items but the last. The items of a
+    pattern are kept sorted as strings (so that ``'10'`` precedes ``'2'``), the keys of :meth:`getPatterns` are
+    strings of the items in ascending string order separated by a space, and the values are the supports (int).
+    The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported with the
+    module, so that the module cannot be imported without a GPU).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -93,6 +130,49 @@ class cudaEclatGCT(CandidatePatternsMixin):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items in ascending string order, separated by a space)
+    to the support of the pattern (int).
+
+    How it works
+    ------------
+    cudaEclatGCT combines the vertical matrix of :class:`cudaAprioriGCT` with the joins of patterns of the same
+    equivalence class. The joins proceed level by level, one recursive call per level, which deviates from the
+    depth-first search of one class after another in ECLAT [1]_.
+    Since the joins of a class depend only on the patterns of that class, the level-wise order tests the same
+    candidates and finds the same patterns as the depth-first order, at the cost of keeping a whole level in
+    memory. The algorithm has the following steps.
+
+    1. *Vertical matrix.* One pass over the database numbers the items in the order of their first occurrence and
+       builds the vertical matrix, which is copied to the GPU with ``pycuda.gpuarray``.
+    2. *Support of the items.* The support of every item is the sum of its row, summed in 32-bit integers. Every
+       item is a candidate, and the frequent items form the first level, in the order of their rows.
+    3. *Candidate generation and counting.* Every pair :math:`(P_i, P_j)`, :math:`i < j`, of patterns of a level
+       whose items, in string order, agree in all positions but the last, yields the candidate
+       :math:`P_i \cup P_j`; all pairs of the level are examined. The rows of the items of the candidate are
+       multiplied element-wise on the GPU, and the product is summed.
+    4. *Selection and recursion.* The candidates with support at least minSup form the next level, which is mined
+       by a recursive call; the depth of the recursion is therefore the length of the longest frequent pattern.
+    5. *Termination.* The recursion stops when a level is empty, and the frequent patterns are returned by
+       :meth:`getPatterns`; :meth:`getGPUMemory` returns the size of the vertical matrix in bytes.
+
+    *Pruning and completeness.* Since :math:`sup(X \cup Y) \leq \min(sup(X), sup(Y))`, an infrequent pattern has no
+    frequent superset and is not extended. A frequent pattern :math:`p_1 \ldots p_{k+1}`, with its items in
+    ascending order, is the join of its two frequent subsets :math:`p_1 \ldots p_{k-1} p_k` and
+    :math:`p_1 \ldots p_{k-1} p_{k+1}`, which share all items but the last; it is therefore generated, and since no
+    other pair of patterns of the level has this union, it is generated exactly once.
+
+    *Invariant.* Every pattern of a level is frequent and has the same number of items as the other patterns of
+    the level.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    The database is coded with integers as in the Examples (bread = 1, milk = 2, butter = 3, jam = 4). The rows are 1, 2, 3 and 4, with the supports 5, 4, 3 and 1,
+    so that item 4 is removed. At the first level all patterns share the empty prefix, and the joins give
+    (1, 2) with support 4, (1, 3) with support 3 and (2, 3) with support 2, which is infrequent. At the second
+    level, (1, 2) and (1, 3) share the prefix 1, and their join (1, 2, 3) has support 2, so that the recursion
+    ends. :meth:`getNumberOfCandidates` returns 8 (the four items and four joins), and five frequent patterns are
+    found.
 
     References
     ----------
@@ -124,22 +204,24 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
        $ python -m PAMI.frequentPattern.cuda.cudaEclatGCT inputFile outputFile minSup [sep]
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     __time = 0
-    __memRSS = 0
-    __memUSS = 0
+    _memoryRSS = 0
+    _memoryUSS = 0
     __GPU_MEM = 0
     _minSup = 0
-    _finalPatterns = {}
 
-    def __init__(self, filePath, minSup, sep='\t'):
-        self._iFile = filePath
+    @_renamedParameters('filePath')
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
         self._minSupInput = minSup
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
 
     """def read_data(self, data_path, sep):
 
@@ -161,6 +243,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
         """
         self.__Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cudaEclatGCT', 'transactional')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -185,9 +268,8 @@ class cudaEclatGCT(CandidatePatternsMixin):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def __convert(self, value):
         """
@@ -213,7 +295,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
                 value = int(value)
         return value
 
-    def compute_vertical_bitvector_data(self):
+    def _computeVerticalBitvectorData(self):
         """
         Converting  database into bit vector
         """
@@ -234,6 +316,8 @@ class cudaEclatGCT(CandidatePatternsMixin):
         vb_data = _gpuarray.to_gpu(vb_data.astype(np.uint16))
         return vb_data, idx2item
 
+    compute_vertical_bitvector_data = _deprecatedMethod('_computeVerticalBitvectorData', 'compute_vertical_bitvector_data')
+
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
 
@@ -244,26 +328,6 @@ class cudaEclatGCT(CandidatePatternsMixin):
         """
         return self.__time
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
-
     def getGPUMemory(self):
         """
         To calculate the total memory consumed by GPU
@@ -273,20 +337,12 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
         return self.__GPU_MEM
 
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items in ascending string order, separated by a space) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def get_numberOfPatterns(self):
+    def getNumberOfPatterns(self):
 
         """Return the number of frequent patterns found by the last call of :meth:`mine`."""
         return len(self._finalPatterns)
+
+    get_numberOfPatterns = _deprecatedMethod('getNumberOfPatterns', 'get_numberOfPatterns')
 
     def getPatternsAsDataFrame(self):
         """Return the frequent patterns as a data frame, one row per pattern.
@@ -356,16 +412,6 @@ class cudaEclatGCT(CandidatePatternsMixin):
         if len(newBasePattern) > 0:
             self.eclat(newBasePattern, final, vb_data, idx2item, item2idx)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
 
@@ -387,7 +433,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
         self.__creatingItemSets()
         self._minSup = self.__convert(self._minSupInput)
-        vb_data, idx2item = self.compute_vertical_bitvector_data()
+        vb_data, idx2item = self._computeVerticalBitvectorData()
 
         self._recordCandidates((idx2item[j],) for j in range(len(vb_data)))
         for i in range(len(vb_data)):
@@ -400,8 +446,8 @@ class cudaEclatGCT(CandidatePatternsMixin):
         item2idx = {idx2item[i]: i for i in idx2item}
         self.eclat(basePattern, final, vb_data, idx2item, item2idx)
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
         self._finalPatterns = final
         self.__GPU_MEM = vb_data.nbytes
         print("Frequent patterns were generated successfully using cudaEclatGCT algorithm ")

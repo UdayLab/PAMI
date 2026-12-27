@@ -7,21 +7,20 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 
-from deprecated import deprecated
 from PAMI.frequentPattern.basic import abstract as _ab
 
 import os
@@ -61,8 +60,11 @@ deviceIntersection = SourceModule("""
                                   )
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 def _itemOrder(item):
@@ -73,13 +75,14 @@ def _itemOrder(item):
         return (1, 0, str(item))
 
 
-class cudaAprioriTID(CandidatePatternsMixin):
+@_deprecatedAttributes(Patterns='_patterns')
+class cudaAprioriTID(_TabularPatternMiner):
     r"""Frequent pattern mining with Apriori over tid-lists on a CUDA GPU (cudaAprioriTID).
 
     cudaAprioriTID discovers the complete set of frequent patterns in a transactional database by the level-wise
     search of Apriori [1]_, with every pattern stored as its tid-list (the numbers of the transactions that
     contain it, starting from 1). The tid-lists of a level are padded with zeros to a common length, and a
-    CUDA kernel written with ``pycuda`` intersects all pairs of tid-lists in one launch. Unlike
+    CUDA kernel written with ``pycuda`` intersects the tid-lists of all candidates of a level in one launch. Unlike
     :class:`cudaAprioriGCT`, the tid-list of a frequent pattern is kept for the next level.
 
     Parameters
@@ -98,6 +101,36 @@ class cudaAprioriTID(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cudaAprioriTID", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -112,14 +145,15 @@ class cudaAprioriTID(CandidatePatternsMixin):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    At every level the patterns are sorted by decreasing support, every pair of patterns is a candidate, and
-    the kernel writes the common transaction numbers of each pair. A frequent union is kept only if it was not
-    found before. Every frequent pattern of length *k* + 1 is the union of two of its frequent subsets of length
-    *k*, so that the result is complete.
+    The tid-list of a pattern :math:`X`, :math:`tid(X)`, is the increasing list of the numbers of the
+    transactions that contain :math:`X`, counted from 1, so that :math:`sup(X) = |tid(X)|` and
+    :math:`tid(X \cup Y) = tid(X) \cap tid(Y)`; the number 0 is reserved for padding. A candidate is a pattern
+    whose support the algorithm computes and compares with minSup.
 
     The keys of :meth:`getPatterns` are strings of the items separated by a space, the integer items first in
-    ascending numeric order and then the other items in ascending string order. The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
-    with the module, so that the module cannot be imported without a GPU).
+    ascending numeric order and then the other items in ascending string order. The class requires an NVIDIA GPU
+    with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported with the module, so that the module
+    cannot be imported without a GPU).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -128,6 +162,55 @@ class cudaAprioriTID(CandidatePatternsMixin):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    cudaAprioriTID performs the level-wise search of Apriori over tid-lists, and one kernel launch intersects the
+    tid-lists of all candidates of a level. The algorithm has the following steps.
+
+    1. *Tid-lists of the items.* One scan of the database builds a dictionary that maps every item to its
+       tid-list. Every item is a candidate, and the items with fewer than minSup transactions are removed.
+    2. *Candidate generation and layout of a level.* The patterns of a level, each a tuple of its items in the
+       order described in the Notes, are grouped by their first :math:`k - 1` items, and every pair of patterns
+       of a group yields the candidate formed by the first pattern and the last item of the second (the join step
+       of Apriori). A candidate is kept only if each of its subsets with :math:`k` items is a pattern of the level
+       (the prune step). Both steps run on the host, in the function ``aprioriJoin`` of ``PAMI._aprioriJoin``.
+       The patterns of the level are sorted by decreasing support, and every tid-list is padded with zeros to the
+       length :math:`L` of the longest one, so that the level is one matrix with one row per pattern. The matrix,
+       the row offsets of the two patterns of every candidate, and a zero result matrix with one row per
+       candidate are copied to the GPU.
+    3. *Intersection on the GPU.* The kernel ``intersection`` runs on a two-dimensional grid of 32 x 32 blocks:
+       the thread of candidate :math:`p` and position :math:`y` searches the tid-list of :math:`P_j` for entry
+       :math:`y` of :math:`P_i`, stopping at the first padding zero, and writes the entry into row :math:`p` of the
+       result if it is found. A pair therefore costs :math:`O(L^2)` comparisons, spread over :math:`L` threads.
+    4. *Selection.* On the host, the distinct non-zero entries of row :math:`p` are the tid-list of the candidate
+       :math:`P_i \cup P_j`. The candidate is kept for the next level if its support is at least minSup.
+    5. *Termination.* The search stops when a level has at most one pattern. The frequent patterns are returned by
+       :meth:`getPatterns`, and :meth:`getGPUMemory` returns the largest number of bytes allocated on the GPU for
+       one level.
+
+    *Pruning and completeness.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset
+    (the downward-closure property). The candidate generation of Apriori [1]_ uses this property twice: the join
+    step unites two patterns of level :math:`k` only if they share their first :math:`k - 1` items, and the prune
+    step discards, before its support is counted, every union with a subset of :math:`k` items that is not a
+    pattern of the level, since such a union cannot be frequent. Neither step loses a frequent pattern: a frequent
+    pattern :math:`p_1 \ldots p_{k+1}`, with its items in ascending order, is the join of its subsets
+    :math:`p_1 \ldots p_{k-1} p_k` and :math:`p_1 \ldots p_{k-1} p_{k+1}`, and all its subsets with :math:`k`
+    items are frequent, so that it is generated and survives the prune step; since no other pair of patterns of
+    the level has this union, it is generated exactly once.
+
+    *Invariant.* Every pattern of a level is frequent and is stored with its exact tid-list.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    The database is coded with integers as in the Examples (bread = 1, milk = 2, butter = 3, jam = 4). The tid-lists are 1: {1, 2, 3, 4, 5}, 2: {1, 2, 4, 5},
+    3: {2, 3, 5} and 4: {4}, so that item 4 is removed; padded to length 5, the list of item 3 is
+    (2, 3, 5, 0, 0). The first level gives (1, 2) with support 4, (1, 3) with support 3 and (2, 3) with support 2,
+    which is infrequent. At the second level, (1, 2) and (1, 3) share the item 1, but their union (1, 2, 3) is
+    pruned without being counted, since its subset (2, 3) is infrequent, so that no candidate remains.
+    :meth:`getNumberOfCandidates` returns 7 (the four items and three unions), and five frequent patterns are
+    found.
 
     References
     ----------
@@ -159,24 +242,25 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
        $ python -m PAMI.frequentPattern.cuda.cudaAprioriTID inputFile outputFile minSup [sep]
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     __time = 0
-    __memRSS = 0
-    __memUSS = 0
+    _memoryRSS = 0
+    _memoryUSS = 0
     __GPU_MEM = 0
     _iFile = " "
     _sep = ""
     _minSup = 0
-    Patterns = {}
 
     def __init__(self, iFile, minSup, sep='\t'):
+        self._patterns = {}
         self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
         self._minSupInput = minSup
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
 
     def _creatingItemSets(self):
         """
@@ -187,6 +271,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
         self._lno = 0
         transactions = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cudaAprioriTID', 'transactional')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -205,9 +290,8 @@ class cudaAprioriTID(CandidatePatternsMixin):
                         for line in f:
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             transactions.append([x for x in temp if x])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         for transaction in transactions:
             self._lno += 1
             for item in set(transaction):
@@ -277,26 +361,6 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
         return self.__time
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
-
     def getGPUMemory(self):
         """
         To calculate the total memory consumed by GPU
@@ -314,11 +378,13 @@ class cudaAprioriTID(CandidatePatternsMixin):
         dict
             Maps each pattern (str, the items separated by a space, integer items first in ascending numeric order) to the support of the pattern (int).
         """
-        return self.Patterns
+        return self._patterns
 
-    def get_numberOfPatterns(self):
+    def getNumberOfPatterns(self):
         """Return the number of frequent patterns found by the last call of :meth:`mine`."""
-        return len(self.Patterns)
+        return len(self._patterns)
+
+    get_numberOfPatterns = _deprecatedMethod('getNumberOfPatterns', 'get_numberOfPatterns')
 
     def getPatternsAsDataFrame(self):
         """Return the frequent patterns as a data frame, one row per pattern.
@@ -330,7 +396,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
-        data = [[pattern, int(support)] for pattern, support in self.Patterns.items()]
+        data = [[pattern, int(support)] for pattern, support in self._patterns.items()]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
@@ -347,18 +413,8 @@ class cudaAprioriTID(CandidatePatternsMixin):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         with open(outFile, 'w') as writer:
-            for pattern, support in self.Patterns.items():
+            for pattern, support in self._patterns.items():
                 writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
@@ -384,14 +440,23 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
 
         self._recordCandidates((key,) for key in self._Database)
-        data = dict(filter(lambda x: len(x[1]) >= self._minSup, self._Database.items()))
+        # every pattern is a tuple of its items (as strings) in the order of _itemOrder
+        data = {(str(key),): value for key, value in self._Database.items() if len(value) >= self._minSup}
         for key, value in data.items():
-            final[str(key)] = len(value)
+            final[key[0]] = len(value)
 
         while len(data) > 1:
             # sort data by size of values
             data = dict(
                 sorted(data.items(), key=lambda x: len(x[1]), reverse=True))
+            keys = list(data.keys())
+
+            # join the patterns that share all items but the last, and prune the unions with an
+            # infrequent subset (the candidate generation of Apriori)
+            candidates = _aprioriJoin(keys, key=_itemOrder)
+            self._recordCandidates(union for _, _, union in candidates)
+            if not candidates:
+                break
 
             values = list(data.values())
             maxLength = values[0]
@@ -400,20 +465,18 @@ class cudaAprioriTID(CandidatePatternsMixin):
                     values[i].append(0)
 
             values = np.array(values)
-            resultSize = 0
+            resultSize = len(candidates)
 
             compareThis = []
             compareThat = []
             resultStart = []
             counter = 0
 
-            for i in range(len(values)):
-                for j in range(i+1, len(values)):
-                    resultSize += 1
-                    compareThis.append(i*len(maxLength))
-                    compareThat.append(j*len(maxLength))
-                    resultStart.append(counter)
-                    counter += len(maxLength)
+            for i, j, _ in candidates:
+                compareThis.append(i*len(maxLength))
+                compareThat.append(j*len(maxLength))
+                resultStart.append(counter)
+                counter += len(maxLength)
             result = np.zeros((resultSize, len(maxLength)), dtype=np.int32)
 
             # convert all to uint32
@@ -461,31 +524,19 @@ class cudaAprioriTID(CandidatePatternsMixin):
             cuda.DeviceAllocation.free(values_gpu)
             cuda.DeviceAllocation.free(result_gpu)
 
-            keys = list(data.keys())
-            # convert all to string and add " "
-            for i in range(len(keys)):
-                keys[i] = str(keys[i]) + " "
             data = {}
-            index = 0
-            for i in range(len(keys)):
-                for j in range(i+1, len(keys)):
-                    self._recordCandidate(tuple(sorted(set(keys[i].split()) | set(keys[j].split()))))
-                    newResult = list(sorted(set(result[index])))
-                    newResult = list(filter(lambda x: x > 0, newResult))
-                    if len(newResult) >= self._minSup:
-                        keyI = keys[i].split()
-                        keyJ = keys[j].split()
-                        combinedKey = " ".join(sorted(set(keyI) | set(keyJ), key=_itemOrder))
-                        if combinedKey not in final:
-                            data[combinedKey] = newResult
-                            final[combinedKey] = len(newResult)
-                    index += 1
+            for index, (_, _, union) in enumerate(candidates):
+                newResult = list(sorted(set(result[index])))
+                newResult = list(filter(lambda x: x > 0, newResult))
+                if len(newResult) >= self._minSup:
+                    data[union] = newResult
+                    final[" ".join(union)] = len(newResult)
 
 
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
-        self.Patterns = final
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._patterns = final
         print("Frequent patterns were generated successfully using cudaAprioriTID algorithm ")
 
 

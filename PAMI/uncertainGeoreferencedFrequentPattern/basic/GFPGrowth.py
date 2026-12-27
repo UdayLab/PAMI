@@ -7,22 +7,21 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 from PAMI.uncertainGeoreferencedFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI.uncertainFrequentPattern.basic import abstract as _uncertain
 
@@ -295,10 +294,11 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
+@_deprecatedAttributes(Database1='_database1', memoryRSS='_memoryRSS', oFile='_oFile', rank='_itemRank')
+class GFPGrowth(_ab._frequentPatterns):
     r"""Geo-referenced frequent pattern mining in uncertain transactional databases with the GFP-growth algorithm.
 
     GFP-growth [1]_ discovers the frequent patterns of an uncertain geo-referenced transactional database whose
@@ -309,7 +309,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
@@ -332,6 +332,42 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GFPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -352,17 +388,64 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`X` is a frequent pattern if :math:`expSup(X) \geq minSup`. Since :math:`P(X \cup \{i\}, t_k) \leq P(X, t_k)`,
     the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
 
-    Let :math:`N(i) \subseteq I` be the neighbours of item :math:`i`. A geo-referenced frequent pattern is a
-    frequent pattern whose items are pairwise neighbours. The conditional pattern base of an item keeps only the
-    items of the prefix paths that are neighbours of the item, so that every candidate consists of pairwise
-    neighbours, and the cap of a node uses only the earlier items of the path that are neighbours of its item. The
-    candidates are verified by an exact count of their expected support, and a final check keeps only the patterns
-    whose items are pairwise neighbours. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    Let :math:`N(i) \subseteq I` be the neighbours of item :math:`i`, two items being neighbours only if each lists
+    the other. A geo-referenced frequent pattern is a frequent pattern whose items are pairwise neighbours. A
+    candidate is a pattern whose expected support is computed exactly and compared with minSup.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first;
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, suffix first;
     in :meth:`getPatternsAsDataFrame` they are separated by a space.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (float). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    separated by a space) and ``Support``:
+
+    * ``Support`` (float) -- expected support of the pattern
+
+    How it works
+    ------------
+    GFP-growth generates candidates from a prefix-capped tree whose node values are upper bounds of the expected
+    supports, restricts every conditional pattern base to the neighbours of its item, and verifies the candidates by
+    an exact count. The algorithm has the following steps.
+
+    1. *Expected support of the items.* One scan of the database sums the probabilities of every item; the items
+       whose expected support is below minSup are removed, and the remaining items are ranked in descending order of
+       expected support. Every remaining item is recorded as a candidate with its exact expected support.
+    2. *Construction of the tree.* Every transaction with at least two remaining items, sorted by rank, is inserted
+       as a path of a prefix tree with a header table. A node of item :math:`i` accumulates, over the transactions
+       that pass through it, the cap :math:`p(i, t_k) \cdot \max_j p(j, t_k)`, where :math:`j` ranges over the earlier
+       items of the path, or :math:`p(i, t_k)` if there is none. When a transaction creates the node, only the
+       earlier items that are neighbours of :math:`i` are considered, whereas when it passes through an existing node
+       all earlier items are considered; the second rule yields a cap that is never smaller, so that both remain
+       upper bounds.
+    3. *Pattern growth.* The items of a tree are visited in ascending order of their (capped) support. For an item
+       :math:`x` and a suffix :math:`S`, the pattern :math:`\{x\} \cup S` is recorded as a candidate. If the sum of
+       the caps of the nodes of :math:`x` reaches minSup, the prefix paths of these nodes, restricted to the
+       neighbours of :math:`x`, form its conditional pattern base; the items whose capped local support is below
+       minSup are removed, and the remaining paths form the conditional tree, which is mined recursively. The nodes
+       of :math:`x` are then removed from the tree.
+    4. *Verification.* A further scan computes the exact expected support of every candidate of two or more items.
+       A candidate is output if its items are pairwise neighbours and its expected support reaches minSup, and the
+       result is returned by :meth:`getPatterns`.
+
+    *Pruning.* Since :math:`P(X, t_k) \leq p(x, t_k) \cdot \max_j p(j, t_k)` for every pattern :math:`X` of two or
+    more items whose last item in the path is :math:`x`, the capped support of a pattern is not below its expected
+    support; an item whose capped local support is below minSup therefore extends to no frequent pattern, and its
+    removal is safe. The restriction to neighbours is safe because a pattern containing two items that are not
+    neighbours is not a geo-referenced pattern.
+
+    *Exactness.* Since the caps only bound the expected supports and a conditional pattern base checks the
+    neighbourhood of its own item only, the candidates may contain false positives and items that are not pairwise
+    neighbours; both are removed in step 4, so that the output is exact.
+
+    *Running example* (the database of the Examples, minSup = 0.25 · 6 = 1.5). The expected supports of the items
+    are a 4.3, b 4.1 and c 3.0, and the mutual neighbours are a and b, b and c. The tree has the nodes a (4.3), a-b
+    (2.77), a-b-c (1.2), a-c (0.7), b (0.8) and b-c (0.72). The conditional pattern base of c keeps only b, its
+    neighbour, with capped support 1.2 + 0.72 = 1.92, which gives the candidate (c, b); a is dropped, so that (c, a),
+    whose expected support is 1.73, is never generated. The conditional pattern base of b gives (b, a) with capped
+    support 2.77. The exact count confirms 1.92 and 2.77, so that the five candidates give five patterns, and
+    :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------
@@ -381,11 +464,11 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     Geo-Referenced Frequent patterns were generated from uncertain databases successfully using GFP algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
-    'a\t' 4.3
-    'b\t' 4.1
-    'b\ta\t' 2.77
-    'c\t' 3.0
-    'c\tb\t' 1.92
+    'a' 4.3
+    'b' 4.1
+    'b\ta' 2.77
+    'c' 3.0
+    'c\tb' 1.92
 
     The pattern ``ac`` has expected support 1.73 but is not reported, since a and c are not neighbours.
 
@@ -398,23 +481,23 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth inputFile outputFile neighbourFile minSup [sep]
     """
+    _frameStyle = 'spacedStripped'
 
 
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
     #Database1 = None
 
 
     def __init__(self, iFile, nFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
         super().__init__(iFile, nFile, minSup, sep)
 
     def _creatingItemSets(self):
@@ -422,7 +505,8 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Scans the uncertain transactional dataset
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep,
+                                                                               algorithm=type(self).__name__)]
 
     def _creatingNeighbours(self):
         """
@@ -430,6 +514,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         listed = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, 'GFPGrowth', 'neighbourhood', argument='nFile')
             columns = self._nFile.columns.values.tolist()
             if 'items' in columns and 'Neighbours' in columns:
                 for item, neighbours in zip(self._nFile['items'].tolist(), self._nFile['Neighbours'].tolist()):
@@ -441,9 +526,8 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                 try:
                     with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         lines = list(f)
-                except IOError:
-                    print("File Not Found")
-                    lines = []
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
             for line in lines:
                 temp = [i.strip() for i in line.split(self._sep)]
                 temp = [x for x in temp if x]
@@ -468,9 +552,9 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     mapSupport[j.item] = j.probability
                 else:
                     mapSupport[j.item] += j.probability
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
+        self._itemRank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
     def _buildTree(self, data, info):
@@ -483,7 +567,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         :type info : dictionary
         """
 
-        rootNode = _Tree(self._minSup, self._candidates, self._neighbourList)
+        rootNode = _Tree(self._threshold.lower, self._candidates, self._neighbourList)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -505,7 +589,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     list2.append(tr[i])
             if len(list2) >= 2:
                 basket = list2
-                basket.sort(key=lambda val: self.rank[val.item])
+                basket.sort(key=lambda val: self._itemRank[val.item])
                 list2 = basket
                 list1.append(list2)
         return list1
@@ -560,22 +644,10 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             # the items of a pattern must be pairwise neighbours
             if len(x) > 1 and any(b not in self._neighbourList.get(a, ()) for a, b in _ab._c(x, 2)):
                 continue
-            if y >= self._minSup:
-                sample = str()
-                for i in x:
-                    sample = sample + i + "\t"
+            y, reached = self._threshold.reaches(y, x)
+            if reached:
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
-
-    @deprecated(
-        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of geo-referenced frequent patterns from the input database.
@@ -596,112 +668,23 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._creatingItemSets()
         self._creatingNeighbours()
         self._minSup = self._convert(self._userMinSup)
+        self._threshold = _uncertain._ExactMinSup(self._userMinSup, self._minSup, self._Database)
         self._finalPatterns = {}
         mapSupport, plist = self._frequentOneItem()
         # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them
         self._candidates = {(item,): support for item, support in mapSupport.items()}
-        self.Database1 = self._updateTransactions(mapSupport)
+        self._database1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
-        Tree1 = self._buildTree(self.Database1, info)
+        Tree1 = self._buildTree(self._database1, info)
         Tree1.generatePatterns([])
         self._removeFalsePositives()
         print("Geo-Referenced Frequent patterns were generated from uncertain databases successfully using GFP algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
-        self.memoryRSS = float()
+        self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
-        self.memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
-
-            * ``Support`` (float) -- expected support of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the geo-referenced frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-    
-    def printResults(self):
-        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Patterns:", len(self.getPatterns()))
-        memUSS = self.getMemoryUSS()
-        print("Total Memory in USS:", memUSS)
-        memRSS = self.getMemoryRSS()
-        print("Total Memory in RSS", memRSS)
-        run = self.getRuntime()
-        print("Total ExecutionTime in seconds:", run)
+        self._memoryRSS = process.memory_info().rss
 
 
 if __name__ == "__main__":

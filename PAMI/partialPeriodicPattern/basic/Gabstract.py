@@ -1,4 +1,3 @@
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import math as _math
 import csv as _csv
@@ -12,8 +11,10 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 from typing import Union
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
-class _partialPeriodicPatterns(_ABC):
+class _partialPeriodicPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
                     employ in PAMI
@@ -31,7 +32,7 @@ class _partialPeriodicPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -56,7 +57,8 @@ class _partialPeriodicPatterns(_ABC):
             Total amount of runtime taken by the program will be retrieved from this function
     """
 
-    def __init__(self, iFile: str, minPS: Union[int, float, str], period: Union[int, float, str], relativePS: float, sep: str='\t') -> None:
+    @_renamedParameters('period')
+    def __init__(self, iFile: str, minPS: Union[int, float, str], maxPer: Union[int, float, str], relativePS: float, sep: str='\t') -> None:
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
@@ -67,7 +69,7 @@ class _partialPeriodicPatterns(_ABC):
 
         self._iFile = iFile
         self._minPS = minPS
-        self._period = period
+        self._period = maxPer
         self._relativePS = relativePS
         self._sep = sep
         self._finalPatterns = {}
@@ -76,48 +78,3 @@ class _partialPeriodicPatterns(_ABC):
         self._endTime = float()
         self._memoryUSS = float()
         self._memoryRSS = float()
-
-    @_abstractmethod
-    def startMine(self) -> None:
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self) -> dict:
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv") -> None:
-        """Complete set of frequent patterns will be saved in to an output file from this function
-
-        :param oFile: Name of the output csvFile
-        :type oFile: file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self) -> _pd.DataFrame:
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self) -> float:
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self) -> float:
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @_abstractmethod
-    def getRuntime(self) -> float:
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass

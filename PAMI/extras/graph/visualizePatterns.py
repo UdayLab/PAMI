@@ -7,20 +7,21 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 import plotly.express as px
+from PAMI.extras.neighbours._points import parsePoint as _parsePoint
 import pandas as pd
 import sys
 
@@ -130,11 +131,12 @@ class visualizePatterns:
             print(str(start) + "\t" + line[0])
             points = line[0].split("\t")
             points = [x for x in points if x != ""]
-            points = [x.strip("Point()") for x in points]
             for i in range(len(points)):
-                temp = points[i].split()
-                long.append(float(temp[0]))
-                lat.append(float(temp[1]))
+                xy = _parsePoint(points[i])
+                if xy is None:
+                    continue
+                long.append(xy[0])
+                lat.append(xy[1])
                 name.append(freq)
                 color.append("#" + RHex + GHex + BHex)
         df = pd.DataFrame({"lon": long, "lat": lat, "freq": name, "col": color})

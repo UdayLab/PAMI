@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,17 +24,15 @@ __copyright__ = """
 
 
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.sequentialPattern.basic import abstract as _ab
 
 _ab._sys.setrecursionlimit(10000)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
-class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
+class bitSPADE(_ab._sequentialPatterns):
     r"""Sequential pattern mining with SPADE over bit-vector id-lists.
 
     bitSPADE discovers the sequential patterns of a sequence database with the vertical search of SPADE [1]_, but
@@ -54,7 +52,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         above, a list of itemsets, or a list of items and ``sepSeq`` tokens), and with a column ``tid`` every row is
         one itemset and the consecutive rows with the same tid form one sequence.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1] is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items of an itemset in a line of a text file; white space (the default tab) splits on any
@@ -66,6 +64,40 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("bitSPADE", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``sepSeq``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -98,11 +130,59 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The bit vector of a pattern :math:`\alpha` in a sequence :math:`s` is an integer whose bit :math:`k` (bit 0 for
+    the first itemset) is set if an occurrence of :math:`\alpha` in :math:`s` ends at the :math:`k`-th itemset of
+    :math:`s`; the id-list of :math:`\alpha` maps every sequence that contains :math:`\alpha` to its non-zero bit
+    vector, and the support of :math:`\alpha` is the number of sequences in its id-list. Two patterns are in the same
+    equivalence class if they share the prefix obtained by removing their last item. A candidate is a pattern whose
+    support the algorithm computes and compares with minSup.
 
     The keys of :meth:`getPatterns` are str: a pattern of one item is the item itself, and a longer pattern is the ``str`` of a tuple in which every itemset is followed by ``'-1'``, e.g. ``"('a', 'b', '-1', 'c', '-1')"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, a single item, or the ``str`` of a tuple of items and
+    ``'-1'`` separators) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
+
+    How it works
+    ------------
+    bitSPADE follows the search of :class:`SPADE` (temporal joins of id-lists within equivalence classes), with the
+    positions of every sequence encoded as the bits of one integer, so that a join is a constant number of integer
+    operations per sequence. The algorithm has the following steps.
+
+    1. *Vertical database.* One scan builds a dictionary that maps every item to its id-list of bit vectors; the
+       items whose id-list has fewer than minSup sequences are removed, since every supersequence of an infrequent
+       item is infrequent.
+    2. *S-step transformation.* The S-step of a bit vector :math:`v` clears its lowest set bit and sets every higher
+       bit up to the length :math:`L` of the longest sequence, :math:`T(v) = (2^L - 1) \wedge \neg(2\,(v \wedge -v) - 1)`,
+       so that :math:`T(v)` marks exactly the itemsets after the first end of an occurrence.
+    3. *Joins.* The S-step join of :math:`\langle P\, x \rangle` and :math:`\langle P\, y \rangle` (giving
+       :math:`\langle P\, x\, y \rangle`) is :math:`T(v_{Px}) \wedge v_{Py}` in every sequence of both id-lists,
+       and the I-step join (giving :math:`\langle P\, (x y) \rangle`) is :math:`v_{Px} \wedge v_{Py}`; sequences
+       whose result is 0 are dropped. As in SPADE, the 2-patterns are formed from all pairs of frequent items,
+       including :math:`\langle x\, x \rangle`, and the longer patterns are formed within the classes.
+    4. *Pruning and recursion.* A joined pattern whose id-list has at least minSup sequences, and which has not
+       been recorded yet, is recorded and extended depth-first within its new class; any other is discarded, which
+       is safe since a bitwise AND never sets a bit that is clear in its operands, so that the id-list of an
+       extension has no more sequences than that of its prefix.
+    5. *Termination.* The search ends when no class has two members left to join, and the patterns are returned by
+       :meth:`getPatterns`.
+
+    *Deviation from [1]_.* SPADE stores (sequence id, itemset id) pairs; the bit-vector id-lists of the code follow
+    the bitmap representation of SPAM. As in :class:`SPADE`, a candidate formed by two different joins is tested
+    again, but it is counted once by :meth:`getNumberOfCandidates`, as it is listed once by
+    :meth:`getCandidatePatterns`.
+
+    *Running example* (the database of the Examples, minSup = 2, :math:`L = 3`). The bit vectors are a
+    {1: 001, 2: 001, 3: 001}, c {1: 010, 2: 010, 3: 010, 4: 010} and d {1: 100, 2: 100, 4: 100} (sequence ids of the
+    table, bits written with bit 0 on the right). The S-step of a gives 110 in sequences 1 to 3, and its AND with
+    the bits of c gives 010 in these sequences, so that :math:`\langle a c \rangle` has support 3. The S-step of
+    :math:`\langle a c \rangle` gives 100, whose AND with :math:`\langle a d \rangle` (100 in sequences 1 and 2)
+    yields :math:`\langle a c d \rangle` with support 2. :meth:`getNumberOfCandidates` returns 42, as for SPADE, and
+    13 sequential patterns are found.
 
     References
     ----------
@@ -145,23 +225,27 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _sepSeq = "-1"
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _xLenDatabase={}
-    _xLenDatabaseSame = {}
+
+    def __init__(self, iFile, minSup, sep='\t', sepSeq='-1'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._xLenDatabase = {}
+        self._xLenDatabaseSame = {}
+        super().__init__(iFile, minSup, sep, sepSeq)
+
     def _creatingItemSets(self):
         """
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
         # a sequence is stored as the list of its itemsets, each a sorted list of items
-        for sequence in _ab._readSequences(self._iFile, self._sep, self._sepSeq):
+        for sequence in _ab._readSequences(self._iFile, self._sep, self._sepSeq, algorithm=type(self).__name__):
             self._Database.append(sequence)
 
     def _convert(self, value):
@@ -222,7 +306,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._Database={i :idDatabase[i] for i in idDatabase.keys() if len(idDatabase[i]) >=self._minSup}
         
         self._finalPatterns={key:len(idDatabase[key]) for key in self._Database.keys()}
-    def transform_binary(self,n):
+    def _transformBinary(self,n):
         """Do the S-step on the bits of the itemsets of one sequence.
 
         Bit k stands for the k-th itemset of the sequence (bit 0 for the first), so that the S-step keeps every
@@ -239,6 +323,8 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         lowest = n & -n
         return self._fullMask & ~((lowest << 1) - 1)
 
+    transform_binary = _deprecatedMethod('_transformBinary', 'transform_binary')
+
     def sStep(self,database):
         """Make new database by sStep.
 
@@ -252,7 +338,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         object
             SStepDatabase: dict database converted by sStep.
         """
-        sStepDatabase={k:self.transform_binary(v) for k,v in database.items() if self.transform_binary(v)!=0}
+        sStepDatabase={k:self._transformBinary(v) for k,v in database.items() if self._transformBinary(v)!=0}
         
         return sStepDatabase
 
@@ -389,7 +475,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                         nextSame=self.combSamePatterns(self._xLenDatabase[rowLen][bs][latestWord],self._xLenDatabase[rowLen][bs][latestWord2])
 
                         
-                        self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord, latestWord2)[0])
                         if len(next1)>=self._minSup:
                             nextRow,nextbs= self.makeNextRow(bs,latestWord,latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -398,7 +484,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                     self._xLenDatabase[rowLen + 1][nextbs]={}
                                 self._xLenDatabase[rowLen+1][nextbs][latestWord2]={i:next1[i] for i in next1}
                                 self.makexLenDatabase(rowLen+1,nextbs,latestWord2)
-                        self._recordCandidate(self.makeNextRow(bs, latestWord2, latestWord)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord2, latestWord)[0])
                         if len(next2)>=self._minSup:
                             nextRow,nextbs = self.makeNextRow(bs, latestWord2, latestWord)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -407,7 +493,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                 self._finalPatterns[str(nextRow)] = len(next2)
                                 self._xLenDatabase[rowLen+1][nextbs][latestWord] = {i:next2[i] for i in next2 }
                                 self.makexLenDatabase(rowLen+1, nextbs, latestWord)
-                        self._recordCandidate(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
                         if len(nextSame) >= self._minSup:
                             nextRow,nextbs ,nextlste= self.makeNextRowSame3(bs, latestWord, latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -422,7 +508,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                 else:
                     next1= self.combDifPatterns(self._xLenDatabase[rowLen][bs][latestWord], self._xLenDatabase[rowLen][bs][latestWord2])
                     
-                    self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
+                    self._recordJoin(self.makeNextRow(bs, latestWord, latestWord2)[0])
                     if len(next1) >= self._minSup:
                         nextRow, nextbs= self.makeNextRow(bs,latestWord,latestWord2)
                         if str(nextRow) not in self._finalPatterns.keys():
@@ -438,7 +524,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                             next1 = self.combDifPatterns(self._xLenDatabaseSame[rowLen][bs][latestWord2], self._xLenDatabase[rowLen][bs][latestWord])
 
                             
-                            self._recordCandidate(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
+                            self._recordJoin(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
                             if len(next1) >= self._minSup:
 
                                 nextRow ,nextbs= self.makeNextRowSame(bs, latestWord2, latestWord)
@@ -469,7 +555,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         if bs in self._xLenDatabase[rowLen]:
             for latestWord2 in self._xLenDatabase[rowLen][bs]:
                     next1 =self.combDifPatterns(self._xLenDatabaseSame[rowLen][bs][latestWord], self._xLenDatabase[rowLen][bs][latestWord2])
-                    self._recordCandidate(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
+                    self._recordJoin(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
                     if len(next1) >= self._minSup:
                         nextRow ,nextbs= self.makeNextRowSame(bs, latestWord, latestWord2)
                         if str(nextRow) not in self._finalPatterns.keys():
@@ -485,7 +571,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                 if latestWord2!=latestWord:
                         next1= self.combSamePatterns(self._xLenDatabaseSame[rowLen][bs][latestWord], self._xLenDatabaseSame[rowLen][bs][latestWord2])
 
-                        self._recordCandidate(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
                         if len(next1) >= self._minSup:
 
                                 nextRow, nextbs,nextLate= self.makeNextRowSame2(bs, latestWord, latestWord2)
@@ -582,15 +668,17 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         bs2 = bs + (x2,)
         return  bs2,bs,x2
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of sequential patterns.
+    def _recordJoin(self, pattern):
+        """Record a joined candidate the first time its support is computed.
 
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        The same candidate can be joined from two pairs of patterns (both orders of a pair, or a pattern reached
+        again), so that its support is computed more than once; it is one candidate and is counted once.
+
+        :param pattern: the candidate, a tuple of items and ``sepSeq`` tokens
         """
-        self._resetCandidatePatterns()
-        self.mine()
+        if pattern not in self._joinedCandidates:
+            self._joinedCandidates.add(pattern)
+            self._recordCandidate(pattern)
 
     def mine(self):
         """Mine the complete set of sequential patterns from the input database.
@@ -607,6 +695,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
+        self._joinedCandidates = set()
         self._Database = []
         self._startTime = _ab._time.time()
         self._creatingItemSets()
@@ -625,93 +714,6 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Sequential Frequent patterns were generated successfully using bitSPADE algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the sequential patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
-
-            * ``Support`` (int) -- number of sequences that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the sequential patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the sequential patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, a single item, or the ``str`` of a tuple of items and ``'-1'`` separators) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

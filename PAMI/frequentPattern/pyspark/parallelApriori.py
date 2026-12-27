@@ -7,29 +7,27 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 from PAMI.frequentPattern.pyspark import abstract as _ab
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
 
 
-class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
+class parallelApriori(_ab._frequentPatterns):
     r"""Frequent pattern mining with MapReduce Apriori on Apache Spark (parallelApriori).
 
     parallelApriori discovers the complete set of frequent patterns in a transactional database by the level-
@@ -58,6 +56,37 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("parallelApriori", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``numWorkers``: an int of at least 1 (workers).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -73,10 +102,9 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The frequent items are counted with ``flatMap`` and ``reduceByKey``. The candidates of length 2 are the pairs
-    of frequent items; the candidates of length *k* > 2 are the unions of length *k* of two frequent patterns of
-    length *k* - 1 whose subsets of length *k* - 1 are all frequent (the subset pruning of Apriori). The supports of all candidates of a level are counted
-    in one pass over the database.
+    A candidate of length :math:`k` (a *k*-candidate) is a pattern of :math:`k` items whose support the algorithm
+    counts and compares with minSup; :math:`L_k` denotes the set of the frequent patterns of length :math:`k` and
+    :math:`C_k` the set of the *k*-candidates.
 
     The keys of :meth:`getPatterns` have two types: a single item is stored as a str, and a longer pattern as a
     tuple of its items in ascending order. The values are int supports.
@@ -94,6 +122,52 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str or tuple of str, the item for a single item, and a tuple of
+    the items for a longer pattern) to the support of the pattern (int).
+
+    How it works
+    ------------
+    parallelApriori performs the breadth-first, level-wise search of Apriori, in which the candidates of one level
+    are generated on the driver and their supports are counted on the executors in one map-reduce job over the
+    distributed database. The algorithm has the following steps.
+
+    1. *Reading.* The transactions are distributed as an RDD of item sets, read with ``SparkContext.textFile`` or
+       distributed with ``SparkContext.parallelize``, in at least ``numWorkers`` partitions; their number gives the
+       absolute value of minSup.
+    2. *Frequent items.* ``flatMap`` emits ``(item, 1)`` for every item of every transaction, ``reduceByKey`` adds
+       the counts, and the items whose support reaches minSup form :math:`L_1`. Every distinct item is a
+       1-candidate.
+    3. *Candidates of length 2.* :math:`C_2` is the set of all pairs of frequent items, each sorted.
+    4. *Support counting.* The list :math:`C_k` is shipped with the closure of the map function; every transaction
+       emits ``(X, 1)`` for each candidate :math:`X \in C_k` that it contains, ``reduceByKey`` adds the counts, and
+       the candidates whose support reaches minSup, collected on the driver, form :math:`L_k`.
+    5. *Candidate generation.* The patterns of :math:`L_k`, each a tuple of its items in ascending order, are sorted
+       lexicographically, so that the patterns with a common prefix of length :math:`k - 1` are consecutive. Every
+       two patterns :math:`P \cup \{a\}` and :math:`P \cup \{b\}`, :math:`a < b`, with a common prefix
+       :math:`P` are joined into the candidate :math:`P \cup \{a, b\}` (the Apriori join), and a candidate is
+       removed when one of its other subsets of length :math:`k` is not in :math:`L_k`; the result,
+       :math:`C_{k+1}`, is in lexicographic order.
+    6. *Termination.* Steps 4 and 5 are repeated until :math:`C_{k+1}` is empty. The union of the :math:`L_k` is
+       returned by :meth:`getPatterns`, and a SparkContext that :meth:`mine` started is stopped.
+
+    *Pruning.* Since every subset of a frequent pattern is frequent (the downward-closure property), a candidate
+    :math:`X` with :math:`X \setminus \{x\} \notin L_k` for some :math:`x \in X` satisfies :math:`sup(X) \leq
+    sup(X \setminus \{x\}) < minSup`; its removal before counting loses no frequent pattern.
+
+    *Invariant.* At the start of level :math:`k + 1`, :math:`L_k` holds exactly the frequent patterns of length
+    :math:`k`, and :math:`C_{k+1}` contains every frequent pattern of length :math:`k + 1`: such a pattern, with its
+    items :math:`x_1 < \dots < x_{k+1}`, is the join of its two frequent subsets that omit :math:`x_k` and
+    :math:`x_{k+1}`, which share the prefix :math:`x_1, \dots, x_{k-1}`, and none of its subsets is infrequent.
+    Hence :math:`C_{k+1}` is the set of the patterns of length :math:`k + 1` all of whose subsets of length
+    :math:`k` are frequent, the same set as the one obtained by joining every pair of patterns of :math:`L_k`.
+
+    *Running example* (the database of the Examples, minSup = 3). The first job gives the supports bread 5, milk 4,
+    butter 3 and jam 1, so :math:`L_1` = {bread, milk, butter}, and the four distinct items are counted as
+    candidates. :math:`C_2` = {(bread, butter), (bread, milk), (butter, milk)}, whose supports are 3, 4 and 2, so
+    that :math:`L_2` = {(bread, butter), (bread, milk)}. The two patterns share the prefix bread, and their join
+    (bread, butter, milk) has the infrequent subset (butter, milk) and is removed, so :math:`C_3` is empty and the
+    search ends with five frequent patterns; :meth:`getNumberOfCandidates` returns 7.
 
     References
     ----------
@@ -122,11 +196,11 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.frequentPattern.pyspark.parallelApriori inputFile outputFile minSup numWorkers [sep]
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
@@ -136,6 +210,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     _lno = int()
 
     def __init__(self, iFile, minSup, numWorkers, sep='\t'):
+        self._finalPatterns = {}
         super().__init__(iFile, minSup, int(numWorkers), sep)
         self._minSupInput = minSup
 
@@ -145,6 +220,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'parallelApriori', 'transactional')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -168,42 +244,8 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                             temp = [x for x in temp if x]
                             #print(line)
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     def getPatternsAsDataFrame(self):
         """Return the frequent patterns as a data frame, one row per pattern.
 
@@ -239,27 +281,10 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = str(x) + " : " + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str or tuple of str, the item for a single item, and a tuple of the items for a longer pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-    
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = str(x) + " : " + str(y)
+                writer.write("%s \n" % s1)
 
     @staticmethod
     def _Mapper(transaction, candidateItemsets):
@@ -292,14 +317,27 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         :return: list of candidate patterns
         :rtype: list
         """
-        candidates = list(_ab._c(frequentPatterns, 2))
-        # sorted, so that an itemset obtained from different pairs is one candidate (the order of the items of a set
-        # differs between the sets, and one itemset was counted and reported twice)
-        candidates = set([tuple(sorted(set(item[0]).union(set(item[1])))) for item in [x for x in candidates]])
-        # Apriori pruning: a candidate with an infrequent subset of length - 1 cannot be frequent
-        frequent = {tuple(sorted(p)) for p in frequentPatterns}
-        candidates = sorted(item for item in candidates if len(item) == length
-                            and all(sub in frequent for sub in _ab._c(item, length - 1)))
+        # the patterns as tuples of their items in ascending order, in lexicographic order, so that the patterns
+        # with a common prefix of length - 2 items are consecutive
+        level = sorted({tuple(sorted(p)) for p in frequentPatterns if len(p) == length - 1})
+        frequent = set(level)
+        candidates = []
+        start, n = 0, len(level)
+        while start < n:
+            prefix = level[start][:-1]
+            end = start + 1
+            while end < n and level[end][:-1] == prefix:
+                end += 1
+            # Apriori join: two patterns with the common prefix give the candidate prefix + (a, b), a < b
+            for i in range(start, end - 1):
+                head = level[i]
+                for j in range(i + 1, end):
+                    item = head + (level[j][-1],)
+                    # Apriori pruning: a candidate with an infrequent subset of length - 1 cannot be frequent; the
+                    # two subsets that were joined are frequent, so only the others are looked up
+                    if all(item[:m] + item[m + 1:] in frequent for m in range(length - 2)):
+                        candidates.append(item)
+            start = end
         return candidates
 
     def _genFrequentItems(self, database):
@@ -359,16 +397,6 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
 
@@ -399,6 +427,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         sep = self._sep
         # items are kept as strings (as by the other miners), so that items that are not integers can be mined
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'parallelApriori', 'transactional')
             # a column Transactions of lists of items, or of strings of items separated by sep
             rows = self._iFile['Transactions'].tolist() if 'Transactions' in self._iFile.columns else []
             rows = [{str(y) for y in (x if isinstance(x, (list, tuple, set, frozenset)) else str(x).split(sep))

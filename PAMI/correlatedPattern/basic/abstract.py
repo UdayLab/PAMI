@@ -1,19 +1,18 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import csv as _csv
 import pandas as _pd
@@ -26,9 +25,10 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 import sys as _sys
 import math as _math
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
-class _correlatedPatterns(_ABC):
+class _correlatedPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every correlated pattern mining algorithm must
                     employ in PAMI
@@ -45,7 +45,7 @@ class _correlatedPatterns(_ABC):
         minAllConf: float
             The user given minimum all confidence Ratio(should be in range of 0 to 1)
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime:float
             To record the start time of the algorithm
@@ -53,7 +53,7 @@ class _correlatedPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of correlated patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -78,6 +78,10 @@ class _correlatedPatterns(_ABC):
             This function outputs the total runtime of a mining algorithm
 
     """
+    _resultsTitle = 'Total number of Correlated Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Confidence')
+    _frameStyle = 'spaceJoinedStripped'
+    _textStyle = 'tabJoinedStripped'
 
     def __init__(self, iFile, minSup, minAllConf, sep="\t"):
         """
@@ -106,71 +110,3 @@ class _correlatedPatterns(_ABC):
         self._memoryUSS = float()
         self._startTime = float()
         self._endTime = float()
-
-
-    @_abstractmethod
-    def startMine(self):
-        """
-        Code for the mining process will start from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """
-        Complete set of correlated patterns generated will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """
-        Complete set of correlated patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """
-        Complete set of correlated patterns will be loaded in to data frame from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the program will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the program will be retrieved from this function
-        """
-
-        pass
-
-
-    @_abstractmethod
-    def getRuntime(self):
-        """
-        Total amount of runtime taken by the program will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """
-        To print the results of execution.
-        """
-
-        pass

@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
     This program is free software: you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
+    it under the terms of the GNU Affero General Public License as published by
     the Free Software Foundation, either version 3 of the License, or
     (at your option) any later version.
 
     This program is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
+    GNU Affero General Public License for more details.
 
-    You should have received a copy of the GNU General Public License
+    You should have received a copy of the GNU Affero General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
     Copyright (C)  2021 Rage Uday Kiran
 
@@ -26,19 +26,23 @@ __copyright__ = """
 # the cuda abstract module provides _cp (CuPy), which the basic one does not
 from PAMI.periodicFrequentPattern.cuda import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
+from PAMI import _transactionBits as _tb
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
-class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+@_deprecatedAttributes(arraySize='_arraySize', supportAndPeriod='_supportAndPeriod')
+class cuGPFMiner(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining on a GPU with cuGPFMiner (CuPy).
 
     cuGPFMiner [1]_ discovers the periodic-frequent patterns of a temporal database with an ECLAT-style level-wise
-    search whose supports and periodicities are computed on an NVIDIA GPU with CuPy. The timestamps of every
-    periodic-frequent item are stored as a bit vector of 32-bit words, and a CUDA kernel computes the support and
-    the periodicity of all candidates of a level in parallel from the bitwise AND of their vectors.
+    search whose supports and periodicities are computed on an NVIDIA GPU with CuPy. The transactions of every
+    periodic-frequent item are stored as a bit vector of 32-bit words, one bit per transaction in the order of
+    timestamps, and a CUDA kernel computes the support and the periodicity of all candidates of a level in parallel
+    from the bitwise AND of their vectors and the timestamps of the transactions.
 
     Parameters
     ----------
@@ -63,6 +67,42 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cuGPFMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -84,14 +124,63 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    Bit :math:`31 - t \bmod 32` of word :math:`\lfloor t / 32 \rfloor` of the vector of an item is set if the item
-    occurs at timestamp :math:`t`. Two patterns of a level are joined if they share all items but the last; one CUDA
-    thread computes the support and the periodicity of one candidate, and stops as soon as a period exceeds maxPer.
-    The class needs an NVIDIA GPU and CuPy (``cupy``); its module cannot be imported without it. The example below
-    was not run on a GPU; it shows the calls only. By the definition, the result on the running example with
-    minSup = 3 and maxPer = 2 is {bread} (support 5, periodicity 2), {milk} (4, 2) and {bread, milk} (4, 2).
+    The transactions are ordered by timestamp, stably, so that transactions with one timestamp keep their input order,
+    and bit :math:`31 - r \bmod 32` of word :math:`\lfloor r / 32 \rfloor` of the vector of an item is set if the item
+    occurs in the :math:`r`-th transaction of that order; the kernel reads the timestamp of that transaction from an
+    array of the ordered timestamps. The bitwise AND of the vectors of the items of a pattern therefore marks exactly
+    the transactions that contain the pattern, so that its popcount is the support and transactions that share a
+    timestamp count separately, with a period of 0 between them, as in PF-ECLAT. The class needs an NVIDIA GPU and CuPy
+    (``cupy``); its module cannot be imported without it. The example below was not run on a GPU; it shows the calls
+    only. By the definition, the result on the running example with minSup = 3 and maxPer = 2 is {bread} (support 5,
+    periodicity 2), {milk} (4, 2) and {bread, milk} (4, 2).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodicity]`` of the pattern (numpy integers). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    cuGPFMiner enumerates the candidates level by level, as PF-ECLAT does, and evaluates all candidates of a level
+    in one kernel launch, one CUDA thread per candidate. The algorithm has the following steps.
+
+    1. *Items.* One scan orders the transactions by timestamp (stably) and collects, for every item, the positions
+       of its transactions in that order; every item is a candidate. The items with support at least minSup and
+       periodicity at most maxPer, in the order of their first occurrence, are output, numbered and stored on the
+       GPU as bit vectors of :math:`\lceil |TDB| / 32 \rceil` words of 32 bits, one bit per transaction; the
+       ordered timestamps are copied to the GPU once.
+    2. *Join and prune of a level.* Two patterns of a level whose items agree except for the last are joined into
+       a candidate of the next length (the join step of Apriori), and a candidate is discarded before it is counted
+       unless every subset with one item less is a pattern of the level (the prune step); the candidates are copied to the GPU as an array of item numbers.
+    3. *Support and periodicity on the GPU.* The thread of a candidate forms, word by word, the bitwise AND of
+       the vectors of all its items, adds its popcount to the support, and visits its set bits in increasing order;
+       the period of a set bit is the difference between the timestamp of its transaction and that of the previous
+       set bit (timestamp 0 for the first one), and the last period runs to :math:`ts_{fin}`. The periodicity is the
+       largest period. The scan stops after a word in which the periodicity exceeds maxPer, since it can then only
+       exceed maxPer.
+    4. *Next level.* The candidates with support at least minSup and periodicity at most maxPer are output and
+       form the next level; since the support is anti-monotone and the periodicity is monotone, no superset of a
+       rejected candidate is periodic-frequent, so that it is not joined again and the prune step loses no pattern.
+       Every periodic-frequent pattern with :math:`k + 1` items is the join of its two subsets that omit one of
+       its last two items, so that the search is complete. The search stops when a level produces no candidate.
+
+    Since a bit stands for a transaction and not for a timestamp, a candidate occurs only in the transactions that
+    contain all its items, and transactions that share a timestamp are counted separately, with a period of 0
+    between them; the support and the periodicity are those of PF-ECLAT also when timestamps repeat or the input is
+    not sorted by timestamp.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The five transactions, with the
+    timestamps 1, 2, 3, 4 and 6, take the bit positions 0 to 4 of one word. Bread (support 5, periodicity 2) and
+    milk (4, 2) receive the numbers 0 and 1 and the vectors with the bits {0, 1, 2, 3, 4} and {0, 1, 3, 4}; butter
+    fails maxPer and jam fails minSup. The only candidate of the second level is (bread, milk), whose AND has the
+    bits {0, 1, 3, 4}, that is, the timestamps 1, 2, 4 and 6, so that its support is 4 and its periods are 1, 1, 2,
+    2 and 0 (periodicity 2); the third level is empty. :meth:`getNumberOfCandidates` returns 5. This trace was
+    reproduced by compiling the CUDA C source of the kernel with g++ and running it on the CPU, since no GPU is
+    available in the test environment.
 
     References
     ----------
@@ -116,6 +205,9 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.cuda.cuGPFMiner inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _textStyle = 'tabbed'
     
     _iFile = " "
     _oFile = " "
@@ -124,92 +216,71 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _Database = None
     _minSup = str()
     _maxPer = str()
-    _tidSet = set()
-    _finalPatterns = {}
     _startTime = None
     _endTime = None
     _memoryUSS = float()
     _memoryRSS = float()
 
 
-    supportAndPeriod = _ab._cp.RawKernel('''
-                  
+    _supportAndPeriod = _ab._cp.RawKernel('''
     #define uint32_t unsigned int
-    
+
     extern "C" __global__
     void supportAndPeriod(
         uint32_t *bitValues, uint32_t arraySize,
         uint32_t *candidates, uint32_t numberOfKeys, uint32_t keySize,
         uint32_t *support, uint32_t *period,
-        uint32_t maxPeriod, uint32_t maxTimeStamp
+        uint32_t maxPeriod, uint32_t maxTimeStamp,
+        uint32_t *timeStamps
         )
     {
+        // bit 31 - r % 32 of word r / 32 stands for the r-th transaction in the order of timestamps, and
+        // timeStamps[r] is its timestamp; the AND of the vectors of the items of a candidate marks exactly the
+        // transactions that contain the candidate
         uint32_t tid = threadIdx.x + blockIdx.x * blockDim.x;
         if (tid >= numberOfKeys) return;
 
-        uint32_t intersection = 0;
-
         uint32_t supportCount = 0;
-        uint32_t periodCount = 0;
-        uint32_t traversed = 0;
-        uint32_t bitRepr[32];
-        // bit 0 of the first word stands for timestamp 0, so that the first period is counted from ts_ini = 0
-        uint32_t bitRepIndex = 0;
-
+        uint32_t periodicity = 0;
+        uint32_t previous = 0;          // ts_ini = 0, so that the first period is ts_1 - 0
 
         for (uint32_t i = 0; i < arraySize; i++)
         {
-            intersection = 0xFFFFFFFF;
+            uint32_t intersection = 0xFFFFFFFF;
             for (uint32_t j = tid * keySize; j < (tid + 1) * keySize; j++)
-            { 
+            {
                 intersection = intersection & bitValues[candidates[j] * arraySize + i];
             }
-
-            // reset bitRepr
-            for (uint32_t j = 0; j < 32; j++)
+            if (intersection == 0) continue;
+            supportCount += __popc(intersection);
+            for (uint32_t b = 0; b < 32; b++)
             {
-                bitRepr[j] = 0;
+                if ((intersection >> (31 - b)) & 1u)
+                {
+                    // two transactions with one timestamp give a period of 0
+                    uint32_t ts = timeStamps[i * 32 + b];
+                    if (ts - previous > periodicity) periodicity = ts - previous;
+                    previous = ts;
+                }
             }
-
-            // convert intersection to bitRepr
-            bitRepIndex = 31;
-            while (intersection > 0)
+            if (periodicity > maxPeriod)
             {
-                bitRepr[bitRepIndex] = intersection % 2;
-                intersection = intersection / 2;
-                bitRepIndex--;   
-            }
-
-            for (uint32_t j = 0; j < 32; j++)
-            {
-                if (traversed > 0) periodCount++;
-                traversed++;
-                if (periodCount > maxPeriod)
-                {
-                    period[tid] = periodCount;
-                    support[tid] = supportCount;
-                    return;
-                }
-                if (bitRepr[j] == 1)
-                {
-                    supportCount++;
-                    if (periodCount > period[tid]) period[tid] = periodCount;
-                    periodCount = 0;
-                }
-                if (traversed == maxTimeStamp + 1)
-                {
-                    support[tid] = supportCount;
-                    if (periodCount > period[tid]) period[tid] = periodCount;
-                    return;
-                }
+                // the periodicity can only grow: the candidate is aperiodic, and its support is not needed
+                support[tid] = supportCount;
+                period[tid] = periodicity;
+                return;
             }
         }
-
+        // the last period, ts_fin - ts_m
+        if (maxTimeStamp - previous > periodicity) periodicity = maxTimeStamp - previous;
+        support[tid] = supportCount;
+        period[tid] = periodicity;
     }
-    
     ''', 'supportAndPeriod')
 
     def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._tidSet = set()
+        self._finalPatterns = {}
         super().__init__(iFile, minSup, maxPer, sep)
         # the thresholds as the user gave them; mine() converts them anew on every call
         self._minSupInput = minSup
@@ -238,6 +309,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         #plist = []
         Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuGPFMiner', 'temporal', columns=('TS', 'Transactions'))
             ts, data = [], []
             if self._iFile.empty:
                 print("its empty..")
@@ -270,73 +342,36 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-        ArraysAndItems = {}
-
-        maxTID = 0
-        for i in range(len(Database)):
-            tid = int(Database[i][0])
-            for j in Database[i][1:]:
-                j = tuple([j])
-                if j not in ArraysAndItems:
-                    ArraysAndItems[j] = [tid]
-                else:
-                    ArraysAndItems[j].append(tid)
-                maxTID = max(maxTID, tid)
-        
+        # one bit per transaction, in the order of timestamps: transactions with one timestamp stay distinct
+        timeStamps, ArraysAndItems, maxTID = _tb.orderTransactions(Database)
         self._maxTS = maxTID
         # minSup is a count or a proportion of the number of transactions; maxPer is in timestamp units, so that a
         # proportion is one of the largest timestamp
         self._minSup = self._convert(self._minSupInput, len(Database))
         self._maxPer = self._convert(self._maxPerInput, maxTID)
         newArraysAndItems = {}
-        # bit t stands for timestamp t, so that timestamp maxTID needs the word maxTID // 32 also when it is a
-        # multiple of 32
-        arraySize = maxTID // 32 + 1
-        self.arraySize = arraySize
-
+        arraySize = _tb.numberOfWords(len(Database), 32)
+        self._arraySize = arraySize
+        self._timeStamps = _ab._cp.array(_tb.timestampArray(timeStamps, 32), dtype=_ab._np.uint32)
         self._rename = {}
         number = 0
-
-
-        self._recordCandidates(ArraysAndItems)
-        for k,v in ArraysAndItems.items():
+        self._recordCandidates((item,) for item in ArraysAndItems)
+        for k, rows in ArraysAndItems.items():
+            v = [timeStamps[r] for r in rows]
             if len(v) >= self._minSup:
-                nv = v.copy()
-                nv.append(maxTID)
-                nv.append(0)
-                nv = _ab._cp.array(nv, dtype=_ab._np.uint32)
-                nv = _ab._cp.sort(nv)
+                # the periods run from 0 to the first timestamp and from the last one to the largest timestamp
+                nv = _ab._cp.array([0] + v + [maxTID], dtype=_ab._np.int64)
                 differences = _ab._cp.diff(nv)
                 maxDiff = int(_ab._cp.max(differences))
                 if maxDiff <= self._maxPer:
-                    # print(k, len(v), v, nv, differences, maxDiff)
-                    self._finalPatterns["\t".join(k)] = [len(v), maxDiff]
-                    # newArraysAndItems[k] = _ab._np.array(v, dtype=_ab._np.uint32)
-                    bitRep = _ab._np.zeros(arraySize, dtype=_ab._np.uint32)
-                    for i in range(len(v)):
-                        bitRep[v[i] // 32] |= 1 << 31 - (v[i] % 32)
-                    # print(k,v, end = " ")
-                    # for i in range(len(bitRep)):
-                    #     print(_ab._np.binary_repr(bitRep[i], width=32), end = " ")
-                    # print()
-                    newArraysAndItems[tuple([number])] = bitRep
-                    self._rename[number] = str(k[0])
+                    self._finalPatterns[k] = [len(v), maxDiff]
+                    newArraysAndItems[tuple([number])] = _tb.packRows(rows, arraySize, 32)
+                    self._rename[number] = str(k)
                     number += 1
-
         return newArraysAndItems
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
 
     def mine(self):
             """Mine the complete set of periodic-frequent patterns from the input database.
@@ -366,13 +401,11 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             # print(type(candidates[0]))
 
             while len(candidates) > 0:
-                newKeys = []
-                for i in range(len(candidates)):
-                    for j in range(i + 1, len(candidates)):
-                        if candidates[i][:-1] == candidates[j][:-1] and candidates[i][-1] != candidates[j][-1]:
-                            newKeys.append(candidates[i] + candidates[j][-1:])
-                        else:
-                            break
+                # the join and prune steps of Apriori: two patterns of the level that share all items but the last
+                # are joined, and a union with a subset that is not a pattern of the level is discarded before it is
+                # counted
+                # (the support is anti-monotone and the periodicity is monotone)
+                newKeys = [list(union) for _, _, union in _aprioriJoin([tuple(int(x) for x in c) for c in candidates])]
 
                 if len(newKeys) == 0:
                     break
@@ -391,12 +424,13 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 support = _ab._cp.zeros(numberOfKeys, dtype=_ab._cp.uint32)
                 period = _ab._cp.zeros(numberOfKeys, dtype=_ab._cp.uint32)
 
-                self.supportAndPeriod((numberOfKeys // 32 + 1,), (32,),
+                self._supportAndPeriod((numberOfKeys // 32 + 1,), (32,),
                                       (
-                                          values, self.arraySize,
+                                          values, self._arraySize,
                                           newKeys, numberOfKeys, keySize,
                                           support, period,
-                                          _ab._np.uint32(int(self._maxPer)), _ab._np.uint32(self._maxTS)
+                                          _ab._np.uint32(int(self._maxPer)), _ab._np.uint32(self._maxTS),
+                                          self._timeStamps
                                       )
                                       )
 
@@ -429,95 +463,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             print("Periodic-Frequent patterns were generated successfully using cuGPFMiner algorithm ")
 
     # 'Mine' was the original name of this method; kept so that existing code keeps working.
-    Mine = mine
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.replace(' ', '\t') + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodicity]`` of the pattern (numpy integers).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+    Mine = _deprecatedMethod('mine', 'Mine')
                     
 
 if __name__ == "__main__":

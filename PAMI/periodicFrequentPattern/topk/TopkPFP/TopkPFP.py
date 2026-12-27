@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,14 +24,12 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.topk.TopkPFP import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class TopkPFPGrowth(_ab._periodicFrequentPatterns):
     r"""Top-k periodic-frequent pattern mining with the TopkPFPGrowth algorithm.
 
     TopkPFPGrowth discovers the k periodic patterns of a temporal database with the highest support, i.e., the k
@@ -63,6 +61,39 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("TopkPFPGrowth", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``k``: an int of at least 1 (the number of patterns to find).
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -80,13 +111,53 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
     periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-    Only the k periodic items of largest support are extended, since a pattern cannot have a larger support than
-    its items. A candidate is kept if its periodicity is at most maxPer and its support is at least the smallest
-    support among the k patterns kept; it replaces the weakest pattern only if its support is larger. The patterns
-    are returned in descending order of support. The module name is ``TopkPFP`` but the class is
-    ``TopkPFPGrowth``.
+    The result is a set of k periodic patterns (patterns with :math:`per(X) \leq maxPer`) of largest support;
+    when several patterns share the k-th support, the first one found is kept. The module name is ``TopkPFP`` but
+    the class is ``TopkPFPGrowth``.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern; the items of a longer pattern are
+    each followed by a space) to the list ``[support, periodicity]`` of the pattern (list of int).
+    :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the key of :meth:`getPatterns` without its
+    trailing space) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    TopkPFPGrowth is a depth-first search over tid-sets in which the smallest support among the k patterns held,
+    :math:`sup_k`, acts as a minimum support that rises as better patterns are found. The algorithm has the
+    following steps.
+
+    1. *Periodic items.* One scan builds the tid-set (the rows) of every item; every item is a candidate. The
+       items with periodicity at most maxPer are sorted in descending order of support (ties in descending order
+       of name), and the first k of them form the initial top-k list. Until the list holds k patterns,
+       :math:`sup_k = 1`.
+    2. *Pruning of the items.* Only the items of the initial list are extended. Since a pattern cannot have a
+       larger support than its items, an item outside the list can only form patterns whose support is at most
+       the k-th support, which cannot replace a pattern of the list.
+    3. *Equivalence classes.* For every item :math:`x`, the candidates :math:`\{x, y\}` with the later items
+       :math:`y` are formed by intersecting the tid-sets, and a candidate is kept in the class of :math:`x` only
+       if its support is at least :math:`sup_k` and its periodicity at most maxPer. Since support is
+       anti-monotone and periodicity monotone along an extension, a rejected candidate has no superset that can
+       enter the list.
+    4. *Recursion and saving.* Each class is searched recursively; a member is tested again before it is
+       extended, because :math:`sup_k` may have risen. After its class has been searched, a periodic member
+       whose support is at least :math:`sup_k` enters the list if the list is not full, and otherwise replaces
+       a pattern of the smallest support if its support is larger; :math:`sup_k` is then updated.
+    5. *Termination.* The search ends when every class has been processed, and the k patterns are returned in
+       descending order of support.
+
+    *Invariant.* The list holds at most k periodic patterns, and :math:`sup_k` never decreases once the list is
+    full, so that a branch pruned with an earlier bound would also be pruned with every later one.
+
+    *Running example* (the database of the Examples, k = 3, maxPer = 2). Bread (support 5, periodicity 2) and
+    milk (4, 2) are periodic, whereas butter (periodicity 3) and jam (periodicity 4) are not; the initial list is
+    {bread, milk}, which is not full, so that :math:`sup_k = 1`. The candidate (bread, milk) has the timestamps
+    {1, 2, 4, 6}, support 4 and periodicity 2; it fills the list, and :math:`sup_k` becomes 4.
+    :meth:`getNumberOfCandidates` returns 5 (four items and one pair).
 
     References
     ----------
@@ -119,24 +190,27 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.topk.TopkPFP.TopkPFP inputFile outputFile k maxPer [sep]
     """
+    _resultsTitle = 'Top K Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _frameStyle = 'withoutTrailingSpace'
 
     _startTime = float()
     _endTime = float()
     _k = int()
     _maxPer = " "
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _tidList = {}
     _lno = int()
     _minimum = int()
-    _mapSupport = {}
 
     def __init__(self, iFile, k, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._tidList = {}
+        self._mapSupport = {}
         super().__init__(iFile, k, maxPer, sep)
         self._kInput, self._maxPerInput = k, maxPer
 
@@ -158,6 +232,7 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
@@ -165,9 +240,10 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
+        # a pattern is a set of items, so an item repeated within a transaction counts once
+        self._Database = [[tr[0], *dict.fromkeys(tr[1:])] for tr in self._Database]
 
     def _convert(self, value, size=None):
         """
@@ -377,68 +453,6 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryUSS = _process.memory_full_info().uss
         self._memoryRSS = _process.memory_info().rss
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of top-k periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the top-k periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing space) and ``Support``,
-            ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.rstrip(' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataFrame
-
     def save(self, outFile, fileFormat="csv"):
         """Write the top-k periodic-frequent patterns to a file.
 
@@ -457,23 +471,6 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         for x, y in self._finalPatterns.items():
             patternsAndSupport = x.replace(' ', '\t') + ":" + f'{y[0]}:{y[1]}'
             writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self):
-        """Return the top-k periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern; the items of a longer pattern are each followed by a space) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of top-k periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Top K Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

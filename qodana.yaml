@@ -37,7 +37,6 @@ exclude:
       - docs
       - notebooks
       - images
-      - PAMI\fuzzyFrequentPattern\basic\FFIMiner_old.py
       - conf.py
   - name: PyTypeCheckerInspection
   - name: PyRedundantParenthesesInspection
@@ -67,7 +66,6 @@ exclude:
   - name: PyArgumentListInspection
     paths:
       - PAMI\extras\generateDatabase\_generateSpatioTemporalDatabase.py
-      - PAMI\fuzzyGeoreferencedPeriodicFrequentPattern\basic\FGPFPMiner_old.py
       - PAMI\periodicFrequentPattern\basic\parallelPFPGrowth.py
       - PAMI\periodicFrequentPattern\pyspark\parallelPFPGrowth_old.py
       - PAMI\periodicFrequentPattern\pyspark\parallelPFPGrowth.py

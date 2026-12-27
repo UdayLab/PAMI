@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from test_oop import _ancestorsStatically
 
 
 TRANSACTIONS = [('A', 'B'), ('A', 'B'), ('A', 'C'), ('B', 'C'), ('D',)]
@@ -30,7 +31,7 @@ MINERS = [
 def _keepCandidates(monkeypatch):
     """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
     from PAMI._candidatePatterns import CandidatePatternsMixin
-    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+    monkeypatch.setattr(CandidatePatternsMixin, '_keepCandidates', True)
 
 def miner_class(module, name):
     return getattr(importlib.import_module('PAMI.' + module), name)
@@ -167,16 +168,16 @@ def test_all_public_miners_expose_candidate_api():
         for cls in tree.body:
             if not isinstance(cls, ast.ClassDef) or cls.name.startswith('_'):
                 continue
-            methods = {node.name for node in cls.body if isinstance(node, ast.FunctionDef)}
-            # the frequent-pattern miners inherit getPatterns and the mixin from their shared base class
-            shared = any(isinstance(base, ast.Name) and base.id == 'FrequentPatternMiner' for base in cls.bases)
-            if not (methods & getters or shared or (path.name == 'muse.py' and cls.name == 'Muse')):
+            # most miners inherit the getters and the mixin from their base classes, which are read from the source
+            ancestors = [c for _, c in _ancestorsStatically(
+                '.'.join(path.relative_to(root.parent).with_suffix('').parts), cls.name)]
+            methods = {node.name for c in ancestors for node in c.body if isinstance(node, ast.FunctionDef)}
+            if not methods & getters:
                 continue
             # abstract bases defined inside a module (as in the self-contained ADFPGrowth) are skipped like abstract.py
             if any(isinstance(base, ast.Name) and base.id in ('ABC', '_ABC') for base in cls.bases):
                 continue
             # a self-contained module may define getCandidatePatterns itself instead of importing the mixin
-            assert shared or 'getCandidatePatterns' in methods or any(
-                isinstance(base, ast.Name) and base.id == 'CandidatePatternsMixin' for base in cls.bases), (path, cls.name)
+            assert 'getCandidatePatterns' in methods, (path, cls.name)
             checked += 1
     assert checked >= 140   # public miner classes (146 on 2026-12-25)

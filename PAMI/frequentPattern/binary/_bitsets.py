@@ -17,16 +17,16 @@ __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -108,8 +108,12 @@ def readTransactions(iFile, sep='\t'):
         if _peekHeader(iFile, sep):
             with _dbIO.openDatabase(iFile, sep) as f:
                 header = f.readline().strip()
-            names = header.split() if delimiter is None else header.split(delimiter)
             matrix = _np.loadtxt(iFile, delimiter=delimiter, skiprows=1, ndmin=2)
+            # the name of an item may hold a space if the names are separated by tabs
+            names = header.split('\t' if delimiter is None and '\t' in header else delimiter)
+            names = [name.strip() for name in names if name.strip()]
+            if matrix.size and len(names) != matrix.shape[1]:
+                raise ValueError(f"the header names {len(names)} items, but the matrix has {matrix.shape[1]} columns")
         else:
             matrix = _np.loadtxt(iFile, delimiter=delimiter, ndmin=2)
             names = ['item' + str(j + 1) for j in range(matrix.shape[1])]

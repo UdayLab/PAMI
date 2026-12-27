@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -98,8 +98,9 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     maxRefinements : int, default=8
         Largest number of passes of memory-aware planning.
     keepCandidates : bool, default=True
-        Keep the itemsets whose support was computed, for ``getCandidatePatterns()``. The candidates travel from the
-        executors to the driver, so turn it off for large runs; it is off when ``outputDir`` is used.
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case. The candidates travel from the executors
+        to the driver (also with ``outputDir``), so turn it off for large runs.
     stopContext : bool or None, default=None
         Whether :meth:`mine` stops the SparkContext at its end; None stops a context that :meth:`mine` started
         itself and keeps a context of the user.
@@ -113,6 +114,36 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the driver process during :meth:`mine`, in mebibytes; None disables the limit.
         It can also be passed to :meth:`mine` as ``mine(memoryLimitMB=...)``.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the driver process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("parallelECLAT", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``numWorkers``: an int of at least 1 (workers).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``numGroups``: None or an int of at least 1 (item groups; None means numWorkers).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+       - ``distribution``, ``heavyFactor``, ``maxSubSplits``, ``costSampleFraction``, ``scheduling``,
+         ``numPartitions``, ``seed``, ``aggregatePrefixes``, ``costFeedback``, ``pilotFraction``, ``pilotBudget``,
+         ``graphSample``, ``graphBalance``, ``outputDir``, ``unitVolumeBudget``, ``maxUnitNodes``, ``maxRetries``,
+         ``maxRefinements``, ``stopContext``, ``sparkConf``: see Parameters; these values are not checked.
 
     See Also
     --------
@@ -128,21 +159,18 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    A work unit stores its conditional database vertically (item to the local numbers of the transactions that
-    contain it) and finds the patterns by intersecting these tid-sets, as bit sets or as sets, whichever is
-    expected to be faster. A tid-set holds local transaction numbers of one item, so that it is never longer
-    than the support of that item.
+    The rank of a frequent item is its position in the list of the frequent items sorted by decreasing support
+    (ties in order of name), so that rank 0 is the most frequent item; a ranked transaction lists its frequent items
+    in increasing rank. The prefix of an item :math:`x` in a ranked transaction is the part of the transaction that
+    ends at :math:`x`. A work unit is an independent task of the mining stage that owns a set of items and finds
+    every frequent pattern whose least frequent item it owns. The tid-set of an item :math:`y` in a conditional
+    database, :math:`t(y)`, is the set of the local numbers of the records of that database that contain
+    :math:`y`, so that the support of a pattern extended by :math:`y` is the (weighted) size of the intersection of
+    tid-sets. A candidate is a pattern whose support the algorithm computes and compares with minSup.
 
-    The database is divided among the work units with the load-balanced and memory-aware techniques of
-    DPF-growth: a cost model estimates the work of every item from the size of its conditional database;
-    the items are distributed to ``numGroups`` groups (``distribution``); an item whose cost exceeds
-    ``heavyFactor`` average groups is split into at most ``maxSubSplits`` sub-units; the units are placed on
-    the ``numPartitions`` partitions by LPT (``scheduling``); units larger than ``unitVolumeBudget`` are refined
-    before mining; a unit that exceeds ``maxUnitNodes`` keeps its completed patterns and its remaining work is
-    planned again in up to ``maxRetries`` rounds; measured item times (``costFeedback``, ``pilotFraction``)
-    correct the cost model. The work units are independent, so that no pattern is found twice and no merge step
-    is needed. :meth:`getLoadStatistics` returns the replication factor, the partition imbalance and one row per
-    work unit.
+    :meth:`getLoadStatistics` returns the replication factor, the partition imbalance and one row per work unit,
+    and :meth:`getItemTimes` the measured seconds of every item, which can be passed to ``costFeedback`` in a later
+    run.
 
     The class requires ``pyspark`` (and Java). When no SparkContext is running, :meth:`mine` starts one
     in local mode, unless a master is configured (for example by ``spark-submit``). The Python of the Spark
@@ -159,6 +187,76 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    :meth:`getMemoryUSS` and :meth:`getMemoryRSS` measure the driver process only, not the executors.
+
+    How it works
+    ------------
+    parallelECLAT partitions the search space by the least frequent item of every pattern, so that each work unit
+    receives a conditional database in which it finds its patterns without communicating with the other units.
+    The planning follows DPF-growth and is shared with :class:`parallelFPGrowth`; only the local mining differs.
+    The algorithm has the following steps.
+
+    1. *Support of the items.* Every Spark partition counts the support of its items, and ``reduceByKey`` adds the
+       counts, so that at most one (item, count) pair per item and partition is shuffled. Since every superset of
+       an infrequent item is infrequent, the infrequent items are removed; the frequent items are ranked and the
+       ranks are broadcast to the executors.
+    2. *Cost model.* The estimated cost of the item of rank :math:`r` is
+       :math:`1 + \sum_{T \ni r} (pos_T(r) + 1)`, where :math:`pos_T(r)` is the position of :math:`r` in the ranked
+       transaction :math:`T`, i.e. one plus the size of its conditional database. The cost may be computed on a
+       sample (``costSampleFraction``) and corrected by measured times (``costFeedback``, ``pilotFraction``).
+    3. *Plan.* With the target :math:`\tau` equal to the total cost divided by ``numGroups``, an item whose cost
+       exceeds ``heavyFactor`` :math:`\cdot\,\tau` is split into :math:`S = \min(maxSubSplits, \lceil cost /
+       \tau \rceil, r)` sub-units, sub-unit :math:`s` owning the patterns of the item whose next least frequent
+       item :math:`y` satisfies :math:`y \bmod S = s`. The other items are assigned to groups by ``distribution``,
+       the units are placed on ``numPartitions`` partitions by LPT (``scheduling``), and units whose input exceeds
+       ``unitVolumeBudget`` are refined before mining.
+    4. *Work-unit records.* Every ranked transaction, read from its least frequent item, sends to each group at most
+       one record, the prefix of its last item of that group, and to each sub-unit of a split item the prefix of
+       the last item that the sub-unit owns; ``groupByKey`` delivers the records to the units, optionally merged
+       into weighted records beforehand (``aggregatePrefixes``).
+    5. *Local mining.* A unit stores every distinct prefix once, with the number of transactions that sent it, and
+       processes its own items in increasing order of support. The support of an item :math:`x` is the total count
+       of the prefixes that contain it; the parts of these prefixes before :math:`x` form the conditional database
+       of :math:`x`, which is stored vertically as tid-sets over the local numbers of the prefixes, as bit sets or
+       as sets, whichever is expected to be faster. Every item of this database is a candidate; the frequent ones
+       form an equivalence class that ECLAT mines depth-first, extending each member :math:`X` with every later
+       member :math:`Y` by :math:`t(X \cup Y) = t(X) \cap t(Y)`.
+    6. *Re-planning.* A unit that holds more than ``maxUnitNodes`` entries, or raises MemoryError, keeps the
+       patterns of its completed items, and its remaining work is planned again with finer units in at most
+       ``maxRetries`` rounds.
+    7. *Termination.* The search ends when no equivalence class has a frequent member left. The patterns are
+       collected on the driver (or written by the executors to ``outputDir``), decoded into item names, and
+       returned by :meth:`getPatterns`; the 1-patterns of split items are taken from the first step.
+
+    *Pruning and correctness.* Since :math:`t(X \cup Y) \subseteq t(X)`, the support does not increase when a
+    pattern is extended; a member whose support is below minSup is therefore discarded together with all its
+    supersets, and no frequent pattern is lost. The record that a transaction sends to the unit owning the least
+    frequent item :math:`x` of a pattern :math:`Z` contains every item of :math:`Z`, since all other items of
+    :math:`Z` have a lower rank than :math:`x`; the local support of :math:`Z` therefore equals its support in the
+    database, and :math:`Z` is found by exactly one unit, which implies that no merge step is needed.
+
+    *Candidates.* Every item of the database is a candidate of the item scan; every item :math:`y` of the
+    conditional database of an item :math:`x` gives the candidate :math:`\{x, y\}`, and every join of two members
+    of an equivalence class is a candidate. In a sub-unit of a split item :math:`x`, the pair :math:`\{x, y\}` of
+    every item :math:`y` that it owns is a candidate, and the items of the conditional database of
+    :math:`\{x, y\}` are candidates. Every unit returns the number of candidates of its completed items with its
+    statistics, so that :meth:`getNumberOfCandidates` does not depend on ``keepCandidates`` or on Spark's
+    scheduling. Since a conditional database holds only the items that occur together with :math:`x`, the count is
+    that of :class:`PAMI.frequentPattern.basic.ECLAT.ECLAT` minus the pairs of frequent items with support 0, which
+    ECLAT counts; splitting an item can change the count, but not the patterns.
+
+    *Running example* (the database of the Examples, minSup = 3, ``numWorkers=1``). The item scan gives bread 5,
+    milk 4, butter 3 and jam 1, so jam is removed and bread, milk and butter receive the ranks 0, 1 and 2. Their
+    costs are 6, 9 and 9, and the target is 24, so no item is split and the single group receives every ranked
+    transaction. The unit stores the prefixes (bread, milk) with count 2, (bread, milk, butter) with count 2 and
+    (bread, butter) with count 1. Butter occurs in the last two, so its support is 3, and its conditional database
+    holds the tid-sets of bread (both prefixes, weighted support 3) and milk (the first, weighted support 2); the
+    unit outputs (butter, bread) with support 3 and prunes (butter, milk). Milk occurs in the first two prefixes
+    (support 4) and yields (milk, bread) with support 4, and bread has an empty conditional database. Five frequent
+    patterns are found, and :meth:`getNumberOfCandidates` returns 7: the four items and (butter, bread),
+    (butter, milk) and (milk, bread). These numbers were obtained by running the item scan, the plan and the work
+    unit of this module on the database without Spark.
 
     References
     ----------

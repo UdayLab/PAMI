@@ -7,36 +7,34 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
 """
 
 from  PAMI.geoReferencedPeriodicFrequentPattern.basic import abstract as _ab
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatterns):
+class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
     r"""Geo-referenced periodic-frequent pattern mining with the GPFPMiner algorithm.
 
     GPFPMiner discovers the complete set of geo-referenced periodic-frequent patterns in a geo-referenced temporal
     database [1]_: the sets of pairwise neighbouring items that occur in at least minSup transactions and whose
     periodicity, the largest time between two consecutive occurrences, is at most maxPer. It extends ECLAT: the
-    items are stored with their lists of timestamps, and two members of an equivalence class are joined only if
+    items are stored with the lists of the transactions that contain them, and two members of an equivalence class are joined only if
     they are neighbours. Unlike the geo-referenced frequent-pattern miners, it also requires that a pattern
     occurs regularly in time.
 
@@ -47,16 +45,17 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         a transaction whose first value is an integer timestamp, followed by the items, all separated by ``sep``;
         the format (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data
         frame has the columns ``TS`` (integer timestamps; a list such as ``[1]`` is read as its first element) and
-        ``Transactions`` (lists of items).
+        ``Transactions`` (lists of items). The lines need not be sorted by timestamp, and several lines may share
+        a timestamp, since the transactions, not their timestamps, are intersected in the joins.
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
         separated by ``sep``, or a data frame with a column ``Neighbours`` whose rows are lists that start with the
         item and continue with its neighbours.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     maxPer : int, float or str
-        Maximum periodicity (maxPer), in units of the timestamps. A float in (0, 1) is a proportion of the number of
+        Maximum periodicity (maxPer), in units of the timestamps. A float in (0, 1] is a proportion of the number of
         transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -65,6 +64,41 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GPFPMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -75,9 +109,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     -----
     Let :math:`I` be a set of items (spatial objects), let a geo-referenced temporal database :math:`TDB` be a list of
     transactions :math:`(ts, Y)` with a timestamp :math:`ts` and an itemset :math:`Y \subseteq I`, and let
-    :math:`N(i)` be the neighbours of item :math:`i`. Let :math:`TS^X = \{ts_1 < ts_2 < \dots < ts_k\}` be the
-    timestamps of the transactions that contain a pattern :math:`X`. The support of :math:`X` is
-    :math:`sup(X) = k`, and its periodicity is
+    :math:`N(i)` be the neighbours of item :math:`i`. Let :math:`TS^X = \langle ts_1 \leq ts_2 \leq \dots \leq
+    ts_k \rangle` be the timestamps of the transactions that contain a pattern :math:`X`, one for each transaction,
+    so that a timestamp shared by two such transactions appears twice. The support of :math:`X` is
+    :math:`sup(X) = k`, the number of transactions that contain it, and its periodicity is
 
     .. math::
 
@@ -87,14 +122,62 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     periodic-frequent pattern if :math:`sup(X) \geq minSup`, :math:`per(X) \leq maxPer` and its items are pairwise
     neighbours.
 
-    The first scan computes the support and the timestamps of every item and keeps the items that satisfy minSup and
-    maxPer, in descending order of support. Every item :math:`x` forms an equivalence class with the later items that
-    are listed as its neighbours and whose joint support reaches minSup; within a class, two members are joined only if
-    the second is a neighbour of the first, so that the patterns are pairwise neighbouring. The timestamps of a join
-    are the intersection of the two lists, and minSup prunes the search; maxPer is checked when a pattern is stored.
-    Two items are neighbours only if each lists the other (mutual rule), as the definition requires.
+    Two items are neighbours only if each lists the other in the neighbourhood file (the mutual rule), as the
+    definition requires. Both measures are anti-monotone: for :math:`X \subseteq Y`, the transactions that
+    contain :math:`Y` are a subset of those that contain :math:`X`, so that :math:`sup(Y) \leq sup(X)` and :math:`per(Y) \geq per(X)`.
 
     The complete program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to a list ``[support,
+    periodicity]`` of the pattern (list of int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the
+    items of the pattern joined by a tab) and ``Support``, ``Period``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Period`` (int) -- periodicity of the pattern
+
+    How it works
+    ------------
+    GPFPMiner searches the itemset lattice depth-first over equivalence classes, as ECLAT does, with the list of
+    transactions of every pattern, and restricts every join to neighbouring items. The algorithm has the following
+    steps.
+
+    1. *Neighbourhood.* The neighbourhood file is read into a dictionary from every item to its neighbours, and a
+       neighbour is kept only if it lists the item as well (the mutual rule).
+    2. *Transactions of the items.* The transactions are numbered in the order of their timestamps (stably, so
+       that the transactions that share a timestamp keep the input order), and one scan records the list of the
+       transactions that contain every item and the last timestamp :math:`ts_{max}` of the database; the support
+       and the periodicity of every item are computed from the timestamps of its transactions. The items whose
+       support is below minSup or whose periodicity exceeds maxPer are removed, since no superset of such an item
+       satisfies the threshold, and the remaining items are sorted in descending order of support (ties in
+       descending order of name).
+    3. *First-level classes.* For every item :math:`x`, every later item :math:`y` that is a neighbour of
+       :math:`x` is joined with it: the transactions of :math:`\{x, y\}` are the intersection of the two lists, and
+       :math:`y` enters the class of :math:`x` only if the intersection holds at least minSup transactions and the
+       periodicity of :math:`\{x, y\}` is at most maxPer.
+    4. *Depth-first growth.* Within the class of a prefix :math:`P`, a member :math:`a` is joined with a later
+       member :math:`b` only if :math:`b` is a neighbour of :math:`a`; the join is kept only if the intersection of
+       their transaction lists reaches minSup and its periodicity is at most maxPer, and the class of
+       :math:`P \cup \{a\}` is searched recursively. Since support and periodicity are anti-monotone, a join that
+       fails either threshold is never extended.
+    5. *Periodicity test.* When the class of a pattern has been searched, the pattern itself is stored if its
+       support reaches minSup and its periodicity, computed from the timestamps of its transactions with the gaps
+       to 0 and to :math:`ts_{max}`, is at most maxPer. The computation stops at the first gap that exceeds maxPer.
+    6. *Termination.* The search ends when every class has been searched, and :meth:`getPatterns` maps every
+       pattern to its support and periodicity.
+
+    *Invariant.* Every member of the class of a prefix :math:`P` is a neighbour of every item of :math:`P`, since
+    it was a neighbour of the item added last and a member of every earlier class; the items of every reported
+    pattern are therefore pairwise neighbours.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 3, :math:`ts_{max} = 7`). Point(5 5) has
+    support 3 but first occurs at timestamp 4, so it is removed; the order of the other items is Point(0 0) (6),
+    Point(1 0) (5), Point(0 1) (5) and Point(2 0) (4). Point(1 0) joins the class of Point(0 0) with the timestamps
+    {1, 2, 4, 7} and the periodicity 3, whereas {Point(0 0), Point(0 1)}, with the timestamps {1, 2, 3, 7}, has the
+    periodicity 4 and is pruned by maxPer, so that the class holds one member and {Point(0 0), Point(1 0)} is
+    stored without a further join. In the class of Point(1 0), the join with Point(2 0) has the timestamps {1, 4} and
+    is pruned by minSup, whereas {Point(1 0), Point(0 1)}, with {1, 2, 5, 7}, has periodicity 3 and is stored.
+    Point(2 0) is not a neighbour of Point(0 1). :meth:`getNumberOfCandidates` returns 9 (the five items and four
+    joins), and six patterns are found.
 
     References
     ----------
@@ -149,22 +232,25 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
        $ python -m PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner inputFile outputFile neighbourFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Spatial Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Period')
+    _frameStyle = 'tabJoined'
 
     _minSup = " "
     _maxPer = " "
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
     _sep = "\t"
     _lno = 0
 
     def __init__(self, iFile, nFile, minSup, maxPer, sep="\t"):
+        self._finalPatterns = {}
+        self._Database = []
         super().__init__(iFile, nFile, minSup, maxPer, sep)
         self._NeighboursMap = {}
         # the user's thresholds, converted again at every call of mine()
@@ -181,11 +267,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             data, ts = [], []
             if self._iFile.empty:
                 print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
+            # the timestamp may be named as the other temporal miners read it: TS, Timestamp, ...
+            _dbIO.checkColumns(self._iFile, 'GPFPMiner', 'temporal', columns=(_dbIO.TIMESTAMP, 'Transactions'))
+            ts = self._iFile[_dbIO.findColumn(self._iFile, _dbIO.TIMESTAMP)].tolist()
+            data = self._iFile['Transactions'].tolist()
             for i in range(len(data)):
                 stamp = ts[i]
                 if isinstance(stamp, (list, tuple)) or (hasattr(stamp, '__len__') and hasattr(stamp, 'dtype')):
@@ -221,28 +306,29 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         Generating one frequent patterns
         """
 
+        # the transactions are numbered in the order of their timestamps (stably, so that the transactions that share a
+        # timestamp keep the input order); the lists of the patterns hold these numbers, which identify the
+        # transactions even when timestamps repeat, and the timestamps are kept for the periods
+        lines = [i for i in self._Database if i]
+        self._lno = len(lines)
+        lines.sort(key=lambda i: int(i[0]))
+        self._timestamps = [int(i[0]) for i in lines]
+        self._maxTS = max(self._timestamps, default=0)
         candidate = {}
-        self._maxTS = 0
-        for i in self._Database:
-            if not i:
-                continue
-            self._lno += 1
-            n = int(i[0])
-            self._maxTS = max(self._maxTS, n)
-            for j in i[1:]:
-                if j not in candidate:
-                    candidate[j] = [1, abs(0-n), n, [n]]
-                else:
-                    candidate[j][0] += 1
-                    candidate[j][1] = max(candidate[j][1], abs(n - candidate[j][2]))
-                    candidate[j][2] = n
-                    candidate[j][3].append(n)
+        for tid, i in enumerate(lines):
+            for j in dict.fromkeys(i[1:]):
+                candidate.setdefault(j, []).append(tid)
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
         self._recordCandidates((item,) for item in candidate)
-        self._tidList = {k: v[3] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
-        candidate = {k: [v[0], v[1]] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
-        plist = [key for key, value in sorted(candidate.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
+        # the support and the periodicity of every item, from the timestamps of its transactions with the gaps to 0
+        # and to the last timestamp; since both measures are anti-monotone, an item that fails either threshold is
+        # removed
+        measures = {k: self._getSupportAndPeriod(v) for k, v in candidate.items()}
+        self._tidList = {k: v for k, v in candidate.items()
+                         if measures[k][0] >= self._minSup and measures[k][1] <= self._maxPer}
+        plist = [key for key, value in sorted(((k, measures[k][0]) for k in self._tidList),
+                                              key=lambda x: (x[1], x[0]), reverse=True)]
         return plist
 
     def _convert(self, value):
@@ -271,20 +357,20 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
     def _getSupportAndPeriod(self, timeStamps):
         """
-        calculates the support and periodicity with list of timestamps
+        calculates the support and periodicity from the transactions that contain a pattern
 
-        :param timeStamps: timestamps of a pattern
+        :param timeStamps: the numbers of the transactions that contain a pattern, in increasing order
         :type timeStamps: list
         """
-        timeStamps.sort()
         cur = 0
         per = 0
         sup = 0
-        for j in range(len(timeStamps)):
-            per = max(per, timeStamps[j] - cur)
+        for tid in timeStamps:
+            ts = self._timestamps[tid]
+            per = max(per, ts - cur)
             if per > self._maxPer:
                 return [0, 0]
-            cur = timeStamps[j]
+            cur = ts
             sup += 1
         per = max(per, self._maxTS - cur)
         return [sup, per]
@@ -342,8 +428,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 tidSetJ = tidSets[j]
                 # the pattern that _Generation saves for this pair is newPrefix + [itemJ] (see below)
                 self._recordCandidate((itemX,) + tuple(prefix) + (itemJ,))
-                y = list(set(tidSetX).intersection(tidSetJ))
-                if len(y) >= self._minSup:
+                y = sorted(set(tidSetX).intersection(tidSetJ))
+                if self._getSupportAndPeriod(y)[0] >= self._minSup:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newPrefix = list(set(itemSetX)) + prefix
@@ -354,13 +440,13 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         """
         A function to get Neighbours of a item
 
-        :param keySet: itemSet
+        :param keySet: an item (a str) or an itemset
         :type keySet: str or tuple
         :return: set of common neighbours
         :rtype: set
         """
         itemNeighbours = self._NeighboursMap.keys()
-        if isinstance(keySet, str):
+        if not isinstance(keySet, tuple):
             if self._NeighboursMap.get(keySet) is None:
                 return []
             itemNeighbours = list(set(itemNeighbours).intersection(set(self._NeighboursMap.get(keySet))))
@@ -390,9 +476,11 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             data = []
             if self._nFile.empty:
                 print("its empty..")
-            i = self._nFile.columns.values.tolist()
-            if 'Neighbours' in i:
-                data = self._nFile['Neighbours'].tolist()
+            _dbIO.checkColumns(self._nFile, 'GPFPMiner', 'neighbourhood', columns=('Neighbours',), argument='nFile',
+                               note=', each cell a list of an item followed by its neighbours')
+            data = self._nFile['Neighbours'].tolist()
+            if 'items' in self._nFile.columns:      # the layout of the other miners: an item and its neighbours
+                data = [[item, *near] for item, near in zip(self._nFile['items'].tolist(), data)]
             for i in data:
                 i = list(i)
                 if i:
@@ -418,17 +506,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                             self._NeighboursMap[temp[0]] = temp[1:]
                 except IOError:
                     raise
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of geo-referenced periodic-frequent patterns from the input database.
@@ -470,8 +547,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 itemJ = plist[j]
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemX, itemJ))
-                y1 = list(set(tidSetX).intersection(tidSetJ))
-                if len(y1) >= self._minSup:
+                y1 = sorted(set(tidSetX).intersection(tidSetJ))
+                # the periodicity is anti-monotone, as the support is: a join that fails either threshold is not
+                # extended (_getSupportAndPeriod gives the support 0 when a gap exceeds maxPer)
+                if self._getSupportAndPeriod(y1)[0] >= self._minSup:
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             self._Generation(itemSetX, itemSets, tidSets)
@@ -483,59 +562,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Spatial Periodic Frequent patterns were generated successfully using GPFPMiner algorithm")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Period``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Period`` (int) -- periodicity of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            pat = "\t".join(str(i) for i in a)
-            data.append([pat, b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Period'])
-        return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
         """Write the geo-referenced periodic-frequent patterns to a file.
@@ -558,23 +584,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                     pat += str(i) + "\t"
                 patternsAndSupport = pat + ": " + str(y[0]) + ": " + str(y[1])
                 writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self):
-        """Return the geo-referenced periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to a list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-    
-    def printResults(self):
-        """Print the number of geo-referenced periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

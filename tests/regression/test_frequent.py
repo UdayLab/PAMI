@@ -311,10 +311,10 @@ def test_gpu3_one_key_type(gpu, name):
 
 @pytest.mark.parametrize("name", ["cuEclat", "cuEclatBit"])
 def test_gpu4_items_of_keys_in_ascending_order(gpu, name):
-    # 9 is inserted before 1 and both fall in the same slot of a small set, so that the set yields 9 first
+    # the items of a data frame are read as str
     miner = gpu[name](pd.DataFrame({"Transactions": [[9, 1], [9, 1], [9, 1, 17]]}), 2)
     _quiet(miner.mine)
-    assert miner.getPatterns()[(1, 9)] == 3
+    assert miner.getPatterns()[("1", "9")] == 3
     assert all(list(k) == sorted(k) for k in miner.getPatterns())
 
 
@@ -390,11 +390,10 @@ def test_gpu11_runtime_printed_in_seconds():
 # ----------------------------------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def spark():
+def spark(realPyspark):
     # the workers must run the interpreter of the tests, which has the dependencies of PAMI; the pyspark shim of
     # this machine sets its own PYSPARK_PYTHON when it is imported, so the variable is set after the import
     previous = os.environ.get("PYSPARK_PYTHON")
-    pytest.importorskip("pyspark")
     os.environ["PYSPARK_PYTHON"] = sys.executable
     from pyspark import SparkConf, SparkContext
     active = getattr(SparkContext, "_active_spark_context", None)
@@ -439,7 +438,7 @@ def test_spark15_parallelApriori_accepts_a_dataframe(spark):
 def test_spark16_parallelApriori_sorted_keys_and_subset_pruning(spark):
     from PAMI.frequentPattern.pyspark.parallelApriori import parallelApriori
     db = [["c", "b", "a"], ["c", "b", "a"], ["d", "c", "b"], ["d", "a"], ["d", "b"], ["d", "c"]]
-    miner = parallelApriori(pd.DataFrame({"Transactions": db}), 2, 1)
+    miner = parallelApriori(pd.DataFrame({"Transactions": db}), 2, 1, keepCandidates=True)
     _quiet(miner.mine)
     patterns = miner.getPatterns()
     assert {_norm(k): v for k, v in patterns.items()} == _frequent(db, 2)

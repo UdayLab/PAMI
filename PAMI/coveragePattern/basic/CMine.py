@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
      
@@ -27,15 +27,13 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.coveragePattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 
 
 import numbers as _numbers
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
+class CMine(_ab._coveragePatterns):
     r"""Coverage pattern mining with the CMine algorithm.
 
     CMine [1]_ discovers the complete set of coverage patterns in a transactional database. A coverage pattern is a set
@@ -53,13 +51,13 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         text.
     minRF : int, float or str
         Minimum relative frequency (minRF) of an item: an item is a coverage item if it occurs in at least minRF of
-        the transactions. An int is a number of transactions, and a float in [0, 1] is a proportion of the number of
+        the transactions. An int is a number of transactions, and a float in (0, 1] is a proportion of the number of
         transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minCS : int, float or str
         Minimum coverage support (minCS): a pattern is reported if at least minCS of the transactions contain at
         least one of its items. It is converted like minRF.
     maxOR : int, float or str
-        Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
+        Maximum overlap ratio (maxOR), a proportion in (0, 1]: a pattern is extended with an item only if at most
         maxOR of the transactions of the item are already covered by the pattern.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -68,6 +66,41 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CMine", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxOR``: a number in (0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -93,12 +126,49 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
     maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
     Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
 
-    This implementation keeps the coverage items sorted by decreasing support and stores the tid-set of each item as
-    an integer bit vector. A pattern is extended depth-first with every later item; the overlap is the number of set
-    bits of the bitwise AND of the coverage set of the pattern and the bit vector of the item, and the coverage set of
-    the extension is their bitwise OR.
-
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int). :meth:`getPatternsAsDataFrame`
+    returns the columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
+
+    How it works
+    ------------
+    CMine enumerates the sorted patterns of coverage items depth-first and represents every coverage set as a bit
+    vector, so that the overlap and the coverage of an extension are obtained by two bitwise operations. The algorithm
+    has the following steps.
+
+    1. *Coverage items.* One scan of the database builds the tid-set :math:`T^{i}` of every item. The items with
+       :math:`RF(i) < minRF` are removed, the remaining coverage items are sorted by decreasing :math:`|T^{i}|`, and
+       each is counted as a candidate. The coverage items with :math:`CS(\{i\}) \geq minCS` are reported.
+    2. *Bit vectors.* The tid-set of every coverage item is converted into an integer whose bit :math:`t` is set if
+       transaction :math:`t` contains the item.
+    3. *Depth-first extension.* Starting from every coverage item, a pattern :math:`X` with coverage set
+       :math:`CSet(X)` is extended by every later item :math:`j` in the order of step 1, and every such extension is a
+       candidate. The overlap :math:`|CSet(X) \cap T^{j}|` is the number of set bits of the bitwise AND of the two
+       vectors. If the overlap exceeds :math:`maxOR \cdot |T^{j}|`, the extension is discarded together with its
+       branch; otherwise the coverage set of :math:`X \cup \{j\}` is the bitwise OR of the two vectors, the extension
+       is reported if :math:`|CSet(X \cup \{j\})| \geq minCS \cdot |TDB|`, and it is extended recursively with the
+       items after :math:`j`.
+
+    *Pruning.* An extension that violates maxOR is discarded together with its branch, as the sorted closure property
+    of the overlap ratio [2]_ prescribes. Consequently, a reported pattern is one in which every sorted prefix of two
+    or more items, and the pattern itself, satisfies maxOR; the search visits exactly these patterns. The coverage
+    support, in contrast, does not decrease when items are added,
+    so that a pattern with :math:`CS(X) < minCS` is not reported but is still extended.
+
+    *Termination.* A branch ends when no later item remains or every extension violates maxOR. The reported patterns
+    are returned by :meth:`getPatterns` with the size of their coverage set.
+
+    *Running example* (the database of the Examples, minRF = 0.2, minCS = 0.8, maxOR = 0.5). All four items are
+    coverage items, in the order bread (5), milk (4), butter (3) and jam (1). Every extension of bread overlaps too much,
+    since bread occurs in all transactions; for instance, (bread, jam) has the overlap 1 and :math:`OR = 1 > 0.5`.
+    (milk, butter) has the overlap 2 > :math:`0.5 \cdot 3`, and (milk, jam) has the overlap 1 > :math:`0.5 \cdot 1`.
+    butter and jam share no transaction, so that (butter, jam) has :math:`OR = 0` and covers the transactions 2 to 5,
+    :math:`CS = 0.8`. The candidates are the four items and the six pairs, so :meth:`getNumberOfCandidates` returns 10,
+    and bread (CS = 1.0), milk (0.8) and (butter, jam) (0.8) are reported.
 
     References
     ----------
@@ -137,10 +207,10 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
 
        $ python -m PAMI.coveragePattern.basic.CMine inputFile outputFile minRF minCS maxOR [sep]
     """
+    _resultsTitle = 'Total number of Coverage Patterns'
 
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
@@ -149,10 +219,14 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
     _maxOR = str()
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
     _lno = 0
 
+
+    def __init__(self, iFile, minRF, minCS, maxOR, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
+        super().__init__(iFile, minRF, minCS, maxOR, sep)
 
     @staticmethod
     def _convert(value) -> Union[int, float]:
@@ -196,7 +270,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         self._mapSupport = {}
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # the shared reader accepts a column of item lists or of strings of items joined by sep
-            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -204,7 +278,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
+                    temp = list(dict.fromkeys(x for x in temp if x))
                     self._Database.append(temp)
             else:
                 try:
@@ -212,10 +286,10 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
                         for line in f:
                             self._lno += 1
                             splitter = [i.rstrip() for i in line.split(self._sep)]
-                            splitter = [x for x in splitter if x]
+                            splitter = list(dict.fromkeys(x for x in splitter if x))
                             self._Database.append(splitter)
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def creatingCoverageItems(self) -> Dict[str, List[str]]:
         """
@@ -299,17 +373,6 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
             #print(i,tidData[i][0])
             self.genPatterns(tidData[i],tidData,i+1)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of coverage patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of coverage patterns from the input database.
 
@@ -346,93 +409,6 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Coverage patterns were generated successfully using CMine algorithm")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the coverage patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the coverage patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                patternsAndSupport = x.strip() + ":" + str(y)
-                writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the coverage patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of coverage patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Coverage Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__=="__main__":

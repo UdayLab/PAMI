@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -25,8 +25,7 @@ import time
 
 import numpy as np
 
-from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.abstract import (
-    EPSILON, _fuzzyPartialPeriodicFrequentPatterns)
+from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.abstract import _fuzzyPartialPeriodicFrequentPatterns
 
 
 class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
@@ -67,6 +66,43 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FPPFPTwoPhase", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
+         timestamps should not decrease from one line to the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``termOrder``: a list of linguistic terms from the lowest to the highest.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxIAT`` (use ``maxPer``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -87,14 +123,58 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
 
     Every item is represented by one fuzzy term, its representative term: the term with the largest fuzzy support, ties
     being broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); only patterns of
-    representative terms are mined. Both measures are anti-monotone, and fuzzy supports are compared with minSup with a
-    tolerance of :math:`10^{-9}`.
+    representative terms are mined. Both measures are anti-monotone, and a fuzzy support that equals minSup by its
+    decimal values reaches it, whatever the rounding of the computed sum.
 
-    Phase 1 retains the representative terms with sup >= minSup (whatever their periodic-support), builds their fuzzy
-    lists as FPPFP-Miner does, and searches depth-first with the fuzzy support and the resting fuzzy values as the only
-    pruning; it records every fuzzy frequent pattern with its timestamps. Phase 2 computes the periodic-support of each
-    recorded pattern and keeps those with PS >= minPS. :meth:`getNumberOfFuzzyFrequentPatterns` returns the number of
-    patterns of phase 1.
+    The processing order is the ascending order of fuzzy support of the retained terms (ties by periodic-support,
+    then by name). The fuzzy list :math:`FL(P)` of a pattern :math:`P` holds one entry :math:`(ts, ifv, rfv)` per
+    timestamp of :math:`TS^P`: the internal fuzzy value :math:`ifv` is the degree of :math:`P` at :math:`ts`, and the
+    resting fuzzy value :math:`rfv` is the largest degree at :math:`ts` of a retained term that follows the last term
+    of :math:`P` in the processing order (0 if there is none). Hence :math:`sup(P) = \sum ifv`, and
+    :math:`\sum rfv` bounds the fuzzy support of every extension of :math:`P`.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the fuzzy terms of the pattern joined by a tab) to the list
+    ``[fuzzy support, periodic-support]`` of the pattern. :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the fuzzy terms of the pattern joined by a space), ``Support`` and ``PeriodicSupport``.
+
+    How it works
+    ------------
+    FPPFPTwoPhase separates the two thresholds: it first mines the complete set of fuzzy frequent patterns of the
+    representative terms with fuzzy lists and then filters them by periodic-support. The algorithm has the
+    following steps.
+
+    1. *First scan.* The transactions are sorted by timestamp (two transactions with the same timestamp raise
+       :class:`ValueError`), and one scan computes, for every fuzzy term, its fuzzy support and its
+       periodic-support, the latter incremented whenever the term recurs within maxIAT of its previous occurrence.
+       Every fuzzy term is a candidate.
+    2. *Representative terms.* For every item, the term with the largest fuzzy support is selected, ties being
+       broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); the selection
+       is stored in the private attribute ``_representativeTerms``.
+    3. *Retained terms.* The representative terms with :math:`sup \geq minSup` are retained, whatever their
+       periodic-support.
+    4. *Fuzzy lists.* The retained terms are sorted in the processing order, every transaction is restricted to
+       them, and the fuzzy list of every retained term is built as three parallel numpy arrays (timestamps,
+       internal and resting fuzzy values).
+    5. *Phase 1: fuzzy frequent patterns.* For a prefix :math:`P` and every later term :math:`x`, the candidate
+       :math:`Q = P \cup \{x\}` receives the fuzzy list obtained by joining :math:`FL(P)` and :math:`FL(\{x\})` on
+       their timestamps. :math:`Q` is recorded with its timestamps if :math:`sup(Q) \geq minSup`, and it is extended
+       only if, in addition, :math:`\sum rfv \geq minSup`. Both prunings are safe since fuzzy support is
+       anti-monotone and the resting sum bounds the fuzzy support of every extension. The periodic-support is not
+       used in this phase.
+    6. *Phase 2: periodic-support.* The periodic-support of every recorded pattern is computed from the differences
+       of its consecutive timestamps, and the patterns with :math:`PS \geq minPS` are kept;
+       :meth:`getNumberOfFuzzyFrequentPatterns` returns the number of patterns recorded in phase 1. Fuzzy supports
+       within the rounding error of minSup are compared with it exactly.
+
+    Since every FPPFP is a fuzzy frequent pattern, the two phases find the same patterns as :class:`FPPFPMiner`;
+    they test more candidates, however, because a frequent pattern whose periodic-support is below minPS is still
+    extended in phase 1.
+
+    *Running example* (the database of the Examples, minSup = 1, maxIAT = 1, minPS = 2). The representative terms are
+    a.L (2.6), b.M (2.2) and c.L (3.8), all retained, in the processing order b.M, a.L, c.L. Phase 1 finds seven fuzzy
+    frequent patterns: the three terms, (b.M, a.L) with support 1.2, (b.M, a.L, c.L) with 1.2, (b.M, c.L) with 2.0 and
+    (a.L, c.L) with 2.2; unlike FPPFP-Miner, it extends (b.M, a.L), whose periodic-support is 1. Phase 2 removes
+    (b.M, a.L) and (b.M, a.L, c.L), whose timestamps 1, 2 and 6 give the periodic-support 1, and five FPPFPs remain.
 
     References
     ----------
@@ -127,7 +207,7 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
     ['b.M'] 2.2 2
     ['b.M', 'c.L'] 2.0 2
     ['c.L'] 3.8 3
-    >>> miner.representativeTerms
+    >>> miner._representativeTerms
     {'a': 'a.L', 'b': 'b.M', 'c': 'c.L'}
     >>> miner.getNumberOfFuzzyFrequentPatterns()
     7
@@ -177,17 +257,17 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
         :param tail: list of (x, FL({x})) for the retained terms x that follow the last term of P
         :param out: list to which (pattern, fuzzy support, timestamps) is appended for every fuzzy frequent pattern
         """
-        minSup = self._minSup - EPSILON
+        threshold = self._threshold
         for k, (term, termList) in enumerate(tail):
             pattern = prefix + (term,)
             if prefixList is not None:          # a single term was counted already by the first scan (_prepare)
                 self._recordCandidate(pattern)
             fl = termList if prefixList is None else prefixList.join(termList)
-            support = fl.support()
-            if support < minSup:
+            support, reached = threshold.reaches(fl.support(), lambda: fl.ifv)
+            if not reached:
                 continue
             out.append((pattern, support, fl.ts))
-            if k + 1 < len(tail) and fl.restingSum() >= minSup:
+            if k + 1 < len(tail) and fl.restingSum() >= threshold.lower:
                 self._frequent(pattern, fl, tail[k + 1:], out)
 
     def getNumberOfFuzzyFrequentPatterns(self):

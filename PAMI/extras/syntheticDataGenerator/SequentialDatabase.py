@@ -59,7 +59,7 @@ class SequentialDatabase:
     3	1	5
     5	3	4	2
     3
-    4:5	3:2	5	1
+    4	-1	5	3	-1	2	5	1
     <BLANKLINE>
     >>> generator.getTransactions().columns.tolist()
     ['sequence']
@@ -76,7 +76,7 @@ class SequentialDatabase:
                  numItems: int,
                  avgItemsPerPatterns: int,
                  avgPatternsPerSequence: int,
-                 seqSep: str = ':',
+                 seqSep: str = '-1',
                  txnSep: str = '\t',
                  groupDist: str = 'poisson'  # 'poisson' or 'uniform'
                  ):
@@ -128,7 +128,7 @@ class SequentialDatabase:
         total_sequences = seq_id - 1
         for sid in range(1, total_sequences + 1):
             group = [txs[i] for i, s in enumerate(seq_ids) if s == sid]
-            seq_str = self.seqSep.join(
+            seq_str = f"{self.txnSep}{self.seqSep}{self.txnSep}".join(
                 self.txnSep.join(map(str, txn)) for txn in group
             )
             sequences.append(seq_str)

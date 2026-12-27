@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import statistics
@@ -26,6 +26,7 @@ import numpy as np
 from urllib.request import urlopen
 import sys
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 
 
@@ -147,9 +148,8 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
                         lines = f.readlines()
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
             for line in lines:
                 line = line.strip()
                 if not line:
@@ -284,14 +284,8 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         float
             Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
-        # big_array = self.convertDataIntoMatrix()
-        # n_zeros = np.count_nonzero(big_array == 0)
-        # return n_zeros / big_array.size
-
-        totalCells = self.getDatabaseSize() * self.getTotalNumberOfItems()
-        totalNonZeroCells = sum(self.lengthList)
-
-        return (totalCells - totalNonZeroCells) / totalCells
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getDensity(self) -> float:
         """Return the density of the database.
@@ -301,9 +295,8 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         float
             Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
-        big_array = self.convertDataIntoMatrix()
-        n_zeros = np.count_nonzero(big_array != 0)
-        return n_zeros / big_array.size
+        filledCells, totalCells = _matrixCells(self.database)
+        return filledCells / totalCells
 
     def getSortedListOfItemFrequencies(self) -> dict:
         """Return the fuzzy frequency of every item, largest first.
@@ -391,11 +384,7 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         print(f'Sparsity : {self.getSparsity()}')
   
     def plotGraphs(self, *, interactive=False) -> None:
-        # itemFrequencies = self.getFrequenciesInRange()
         """Plot the fuzzy item frequencies and the line-length distribution.
-
-        The item frequencies are those of the last call of :meth:`getSortedListOfItemFrequencies` (made, e.g., by
-        :meth:`printStats`).
 
         Parameters
         ----------
@@ -408,7 +397,8 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         None
         """
         transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(self.itemFrequencies, 100, 0, 'Frequency', 'No of items', 'frequency', interactive=interactive)
+        plt.plotLineGraphFromDictionary(self.getSortedListOfItemFrequencies(), 100, 0,
+                                        'Frequency', 'No of items', 'frequency', interactive=interactive)
         plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency', interactive=interactive)
 
 

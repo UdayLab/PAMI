@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -31,11 +31,12 @@ import psutil
 import validators
 
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import partialPeriodicPatterns
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 
 
-class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
+@_deprecatedAttributes(oFile='_oFile')
+class GPPF_DFS(partialPeriodicPatterns):
     r"""Partial periodic-frequent pattern mining with the generalized partial periodic-frequent depth-first search (GPPF-DFS) algorithm.
 
     GPPF-DFS [1]_ discovers the complete set of partial periodic-frequent patterns in a temporal database by a
@@ -68,6 +69,43 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GPPF_DFS", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``minPR``: a number in (0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -97,14 +135,57 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
     :math:`PR(butter) = 3/4 = 0.75`.
 
-    The database is read once into the tid-list of every item (the increasing list of the tids of the transactions
-    that contain it; an item repeated in a line is counted once), and the transactions are numbered in timestamp
-    order. The tid-list of an extension is the intersection of the tid-lists of two members of a class, computed by
-    binary search of the shorter list in the longer. Removing occurrences never increases the number of interesting
-    periods, so that the probable maximum periodic-ratio :math:`|IP^X| / (minSup + 1)` bounds the periodic-ratio of
-    every superset of :math:`X` that satisfies minSup. An extension is therefore explored only if
-    :math:`sup \geq minSup` and :math:`|IP^X| / (minSup + 1) \geq minPR`, and it is reported if, in addition,
-    :math:`PR \geq minPR`. The candidate items are processed in descending order of support (ties by name).
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodic-ratio]`` of the pattern (list of int and float). :meth:`getPatternsAsDataFrame` returns the
+    columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
+
+    How it works
+    ------------
+    GPPF-DFS explores the itemset lattice depth-first, one equivalence class (the extensions of a common prefix) at
+    a time, and computes the occurrences of every extension by intersecting the tid-lists of two members of its
+    class, so that the database is scanned only once. The algorithm has the following steps.
+
+    1. *Tid-lists of the items.* The transactions are sorted by timestamp (stably, so that transactions with the
+       same timestamp keep their order) and numbered from 0, and one scan builds the tid-list of every item, the
+       increasing list of the tids of the transactions that contain it; an item repeated in a line is counted
+       once. The timestamp of every tid is kept in an array, from which the periods of any tid-list are computed.
+       Every item is a candidate.
+    2. *First equivalence class.* An item is kept if :math:`sup \geq minSup` and
+       :math:`|IP| / (minSup + 1) \geq minPR`, and it is output if, in addition, :math:`PR \geq minPR`. The kept
+       items form the class of the empty prefix, in descending order of support (ties in ascending order of name).
+    3. *Depth-first search.* For every member :math:`B` of a class, in order, and every later member :math:`J`,
+       the candidate :math:`C = B \cup J` receives the tid-list :math:`TID^C = TID^B \cap TID^J`, computed by a
+       binary search of the shorter list in the longer one. :math:`C` is pruned if :math:`sup(C) < minSup` or
+       :math:`|IP^C| / (minSup + 1) < minPR`; otherwise it joins the class of :math:`B`, and it is output if
+       :math:`PR(C) = |IP^C| / (sup(C) + 1) \geq minPR`. The class of :math:`B` is then searched recursively.
+    4. *Pruning.* Both conditions are safe. Support is anti-monotone, so that no superset of a pattern with
+       :math:`sup < minSup` is frequent. Removing occurrences from a ts-list merges adjacent periods and therefore
+       never increases the number of interesting periods, which implies :math:`|IP^Y| \leq |IP^X|` for every
+       :math:`Y \supseteq X`; since every superset :math:`Y` of interest has :math:`sup(Y) \geq minSup`, its
+       periodic-ratio is bounded by the probable maximum periodic-ratio,
+
+       .. math:: PR(Y) = \frac{|IP^Y|}{sup(Y) + 1} \leq \frac{|IP^X|}{minSup + 1},
+
+       so that a pattern whose bound is below minPR has no superset in the output.
+    5. *Termination.* A branch ends when a class is empty. The patterns are returned by :meth:`getPatterns` with
+       their items joined by a tab, the items of length one first and the longer patterns in the order in which
+       the search finds them.
+
+    *Invariant.* Every member of the class of a prefix :math:`A` is a pattern :math:`A \cup \{i\}` with its exact
+    tid-list, its support at least minSup and its bound at least minPR; the members are in the order of their last
+    items in the first class, so that every pattern is generated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, minPR = 0.75, so that a pattern needs
+    :math:`|IP| \geq 3` to pass the bound). With :math:`ts_{final} = 6`, bread has the tids 0-4, support 5 and
+    :math:`|IP| = 6`, hence :math:`PR = 1.0`; milk has the tids 0, 1, 3, 4, support 4 and :math:`|IP| = 4`,
+    hence :math:`PR = 0.8`; butter has the tids 1, 2, 4, support 3 and :math:`|IP| = 3`, hence :math:`PR = 0.75`;
+    and jam, with support 1, is pruned. The class of bread yields (bread, milk), support 4 and :math:`PR = 0.8`,
+    and (bread, butter), support 3 and :math:`PR = 0.75`; within it, (bread, milk, butter) has the tids 1 and 4 and
+    is pruned by support, as is (milk, butter) in the class of milk. The candidates are the four items and these four
+    extensions, so that :meth:`getNumberOfCandidates` returns 8, and five patterns are found.
 
     References
     ----------
@@ -144,19 +225,7 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
        $ python -m PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS inputFile outputFile minSup maxPer minPR [sep]
     """
 
-    _partialPeriodicPatterns__iFile = ' '
-    _partialPeriodicPatterns__oFile = ' '
-    _partialPeriodicPatterns__sep = str()
-    _partialPeriodicPatterns__minSup = str()
-    _partialPeriodicPatterns__maxPer = str()
-    _partialPeriodicPatterns__minPR = str()
-    _partialPeriodicPatterns__finalPatterns = {}
-    _partialPeriodicPatterns__memoryUSS = float()
-    _partialPeriodicPatterns__memoryRSS = float()
-    _partialPeriodicPatterns__startTime = float()
-    _partialPeriodicPatterns__endTime = float()
-    __runTime = float()
-    oFile = None
+    _oFile = None
 
     # ------------------------------------------------------------------ input
 
@@ -174,18 +243,19 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Each line is one transaction; several lines may have the same timestamp.
         """
         self._Database = []
-        source = self._partialPeriodicPatterns__iFile
-        sep = self._partialPeriodicPatterns__sep
+        source = self._iFile
+        sep = self._sep
         if isinstance(source, str) and validators.url(source):
             with _dbIO.openUrl(source, sep) as response:
                 self._readLines(line.decode("utf-8") for line in response)
         else:
+            _dbIO.checkColumns(source, type(self).__name__, 'temporal', cells=True)
             with _dbIO.openDatabase(source, sep) as stream:
                 self._readLines(stream)
 
     def _readLines(self, lines):
         for line in lines:
-            fields = [field.strip() for field in line.split(self._partialPeriodicPatterns__sep)]
+            fields = [field.strip() for field in line.split(self._sep)]
             row = [field for field in fields if field]
             if row:
                 self._Database.append(row)
@@ -234,9 +304,9 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         ``(item, tids)`` pairs for the candidates :math:`A \cup \{i\}`, in the order of the candidate items.
         """
         minSup = self._minSupport
-        minPR = self._partialPeriodicPatterns__minPR
+        minPR = self._minPR
         bound = minSup + 1
-        final = self._partialPeriodicPatterns__finalPatterns
+        final = self._finalPatterns
         intersect = self._intersect
         for k in range(len(members)):
             item, tidsB = members[k]
@@ -260,14 +330,6 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             if classB:
                 self._search(patternB, classB)
 
-    def startMine(self):
-        """Mine the complete set of partial periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of partial periodic-frequent patterns from the input database.
 
@@ -283,9 +345,9 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self._partialPeriodicPatterns__startTime = time.time()
+        self._startTime = time.time()
         self._creatingItemSets()
-        self._partialPeriodicPatterns__finalPatterns = {}
+        self._finalPatterns = {}
 
         # Transactions in timestamp order; tids are assigned in this order (stable for equal timestamps).
         rows = [(self._parseTimestamp(line[0]), line[1:]) for line in self._Database]
@@ -297,20 +359,20 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         # convert from the user's inputs, so that a second mine() gives the same result; a float threshold is a
         # fraction of the number of transactions (rows), for minSup and maxPer alike
         if not hasattr(self, '_minSupInput'):
-            self._minSupInput = self._partialPeriodicPatterns__minSup
-            self._maxPerInput = self._partialPeriodicPatterns__maxPer
-            self._minPRInput = self._partialPeriodicPatterns__minPR
+            self._minSupInput = self._minSup
+            self._maxPerInput = self._maxPer
+            self._minPRInput = self._minPR
         self._minSupport = self._convert(self._minSupInput, n)
         self._maxPeriod = self._convert(self._maxPerInput, n)
-        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
+        self._minPR = float(self._minPRInput)
         minSup = self._minSupport
-        minPR = self._partialPeriodicPatterns__minPR
+        minPR = self._minPR
 
         # GPPF-list: item -> increasing tid list (thesis, Algorithm 3.1).
         self._tsArr = np.asarray(self._tsOf)
         tidList = {}
         for tid, (_, items) in enumerate(rows):
-            for item in set(items):                       # an item counts once per transaction
+            for item in dict.fromkeys(items):             # once per transaction, in the order of the line
                 tidList.setdefault(item, []).append(tid)
         self._recordCandidates([(item,) for item in tidList])
         dtype = np.int32 if n < 2**31 else np.int64
@@ -325,100 +387,18 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             members.append((item, tids))
             ratio = ip / (len(tids) + 1)
             if ratio >= minPR:
-                self._partialPeriodicPatterns__finalPatterns[(item,)] = [len(tids), ratio]
+                self._finalPatterns[(item,)] = [len(tids), ratio]
         del tidList
         members.sort(key=lambda m: (-len(m[1]), m[0]))   # descending support, ties by item name
         sys.setrecursionlimit(max(sys.getrecursionlimit(), len(members) + 100))
         self._search((), members)
-        self._partialPeriodicPatterns__finalPatterns = {
-            "\t".join(k): v for k, v in self._partialPeriodicPatterns__finalPatterns.items()}
+        self._finalPatterns = {
+            "\t".join(k): v for k, v in self._finalPatterns.items()}
 
-        self._partialPeriodicPatterns__endTime = time.time()
-        self.__runTime = self._partialPeriodicPatterns__endTime - self._partialPeriodicPatterns__startTime
+        self._endTime = time.time()
         process = psutil.Process(os.getpid())
-        self._partialPeriodicPatterns__memoryUSS = process.memory_full_info().uss
-        self._partialPeriodicPatterns__memoryRSS = process.memory_info().rss
-
-    # ---------------------------------------------------------------- output
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._partialPeriodicPatterns__memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._partialPeriodicPatterns__memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self.__runTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
-        """
-        data = [[a, b[0], b[1]] for a, b in self._partialPeriodicPatterns__finalPatterns.items()]
-        return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the partial periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        with open(self.oFile, 'w') as f:
-            for x, y in self._partialPeriodicPatterns__finalPatterns.items():
-                f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
-
-    def getPatterns(self):
-        """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
-        """
-        return self._partialPeriodicPatterns__finalPatterns
-
-    def printResults(self):
-        """Print the number of partial periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
 
 if __name__ == "__main__":

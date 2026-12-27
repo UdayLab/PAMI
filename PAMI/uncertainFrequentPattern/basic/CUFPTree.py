@@ -7,25 +7,23 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.uncertainFrequentPattern.basic import abstract as _ab
 from typing import List, Tuple
-from PAMI import _databaseIO as _dbIO
 
 
 
@@ -294,10 +292,12 @@ class _Tree(object):
                     conditionalTree.generatePatterns(pattern)
             self.removeNode(i)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
+@_deprecatedAttributes(Database1='_database1', memoryRSS='_memoryRSS', memoryUSS='_memoryUSS', oFile='_oFile',
+                       rank='_itemRank')
+class CUFPTree(_ab._frequentPatterns):
   
     r"""Frequent pattern mining in uncertain transactional databases with the CUFP-tree algorithm.
 
@@ -309,9 +309,10 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
-        transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
+        transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``, or
+        ``item<sep>item...:probability<sep>probability...``, e.g. ``a\tb:0.9\t0.8``. The format of a file
         (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
         is read as text. A data frame needs a column ``Transactions`` with the items of each transaction written
         ``item(probability)``, or a column ``Transactions`` with the items and a column ``uncertain`` with their
@@ -326,6 +327,40 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CUFPTree", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -365,21 +400,66 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
     that a, b, c and ab are frequent at minSup = 2.
 
-    The first scan computes the expected support of every item. The items whose expected support reaches minSup
-    are kept, and every transaction with at least two of them is sorted in descending order of expected support and
-    inserted into a prefix tree. A node of the tree accumulates, over the transactions that share its path, the cap
-    :math:`p(i, t_k) \cdot \max_{j < i} p(j, t_k)` of its item (the probability of the item times the largest
-    probability of an earlier item of the path), an upper bound of the probability of every pattern that ends at the
-    node. The patterns are grown from conditional trees as in FP-growth, and an item is extended only if the sum of
-    the bounds of its nodes reaches minSup. Since the bounds overestimate the expected support, every generated pattern
-    is a candidate: a final scan computes its exact expected support and keeps it if it reaches minSup. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
-
-    As implemented, the tree is the prefix-capped tree of :class:`PUFGrowth`; the CUFP-tree of [1]_, which
-    stores the probabilities of item combinations in each node, is not built. The keys of
-    :meth:`getPatterns` are the items of a pattern, each followed by a tab, in the order of the conditional
-    trees (suffix first).
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, in the order of the
+    conditional trees (suffix first).
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (float). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    separated by a space) and ``Support``:
+
+    * ``Support`` (float) -- expected support of the pattern
+
+    How it works
+    ------------
+    As implemented, CUFP-tree grows the patterns from a prefix tree whose nodes store upper bounds of the expected support, and verifies
+    every generated pattern by an exact count, so that the search is complete although the tree is not exact.
+    The implementation deviates from [1]_: the tree is the prefix-capped tree of :class:`PUFGrowth`, and the
+    CUFP-tree of [1]_, which stores the probabilities of the item combinations of a path in each node, is not built.
+    The algorithm has the following steps.
+
+    1. *Expected support of the items.* One scan of the database sums the probabilities of every item, which gives
+       :math:`expSup(i)`. Since the expected support is anti-monotone, the items with :math:`expSup(i) < minSup` are
+       removed, and the remaining items are ranked in decreasing order of expected support. Every frequent item is
+       recorded as a candidate with its exact expected support.
+    2. *Construction of the prefix-capped tree.* Every transaction with at least two frequent items, reduced to these
+       items and sorted by rank, is inserted as a path from the root. The node of the item at position :math:`m` of
+       the sorted transaction :math:`t_k` adds to its value the cap
+
+       .. math::
+
+          cap(i_m, t_k) = p(i_m, t_k) \cdot \max_{l < m} p(i_l, t_k),
+
+       and the first node of the path adds :math:`p(i_1, t_k)`. A header table lists the nodes of every item.
+    3. *Pattern growth.* The items of a (conditional) tree of a suffix :math:`S` are visited in increasing order of
+       their bound. For each item :math:`x`, the pattern :math:`\{x\} \cup S` is recorded as a candidate, and the
+       sum :math:`s(x)` of the values of the nodes of :math:`x` is computed. If :math:`s(x) \geq minSup`, the prefix
+       paths of these nodes, each weighted by the value of its node, form the conditional pattern base of :math:`x`;
+       the items whose summed weight in the base is below minSup are removed, and the remaining paths form the
+       conditional tree of :math:`\{x\} \cup S`, which is mined recursively. The nodes of :math:`x` are then
+       detached from the tree.
+    4. *Verification.* A final scan of the database computes the exact expected support of every candidate with at
+       least two items, and the candidates whose expected support reaches minSup are output.
+
+    *Pruning.* Since every pattern :math:`X` with two or more items that ends with :math:`i_m` in :math:`t_k` contains
+    some earlier item :math:`i_l`, :math:`P(X, t_k) \leq p(i_m, t_k) \cdot p(i_l, t_k) \leq cap(i_m, t_k)`. Hence the
+    summed weight of an item :math:`y` in the conditional pattern base of :math:`x` is an upper bound of
+    :math:`expSup(\{y, x\} \cup S)`, and removing the items whose bound is below minSup loses no frequent pattern.
+    The upper bound, however, admits false positives, which the verification of step 4 removes.
+
+    *Termination.* A branch ends when a conditional pattern base has no item whose bound reaches minSup; the search
+    ends when every item of the initial tree has been visited. :meth:`getNumberOfCandidates` counts the frequent items
+    and the generated patterns, that is, the patterns whose expected support is computed exactly.
+
+    *Running example* (the database of the Notes, minSup = 2). The first scan gives :math:`expSup(a) = 4.3`,
+    :math:`expSup(b) = 4.1` and :math:`expSup(c) = 3.0`, so that all three items are kept with the ranks a, b, c.
+    The tree has the path a:4.3, b:2.77, c:1.26, the branch a:4.3, c:0.63 (transaction 4, :math:`0.7 \cdot 0.9`) and
+    the path b:0.8, c:0.72 (transaction 5). The bound of c is :math:`1.26 + 0.63 + 0.72 = 2.61 \geq 2`, but in its
+    conditional pattern base {(a, b):1.26, (a):0.63, (b):0.72} the bounds of a and b are 1.89 and 1.98, so that no
+    pattern with c and another item is generated. The conditional pattern base of b is {(a):2.77}, which yields the
+    candidate (b, a). The candidates are a, b, c and (b, a), so :meth:`getNumberOfCandidates` returns 4; the
+    verification confirms :math:`expSup(ab) = 2.77`, and four frequent patterns are found.
 
     References
     ----------
@@ -397,10 +477,10 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
     Uncertain Frequent patterns were successfully generated using CUFPTree algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
-    'a\t' 4.3
-    'b\t' 4.1
-    'b\ta\t' 2.77
-    'c\t' 3.0
+    'a' 4.3
+    'b' 4.1
+    'b\ta' 2.77
+    'c' 3.0
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
     ``Support``:
@@ -415,21 +495,21 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.uncertainFrequentPattern.basic.CUFPTree inputFile outputFile minSup [sep]
     """
+    _frameStyle = 'spacedStripped'
 
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
-    oFile = " "
+    _oFile = " "
     _sep = " "
-    memoryUSS = float()
-    memoryRSS = float()
-    _Database = []
-    _rank = {}
-    Database1 = None
+    _memoryUSS = float()
+    _memoryRSS = float()
+    _database1 = None
 
     def __init__(self, iFile, minSup, sep='\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
         super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self) -> None:
@@ -439,7 +519,8 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         :return: None
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep, bracketFormat=True)]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep, bracketFormat=True,
+                                                                        algorithm=type(self).__name__)]
 
     def _frequentOneItem(self) -> Tuple[dict, List]:
         """
@@ -457,9 +538,9 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
                     mapSupport[j.item] = j.probability
                 else:
                     mapSupport[j.item] += j.probability
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
+        self._itemRank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
     def _buildTree(self, data, info) -> '_Tree':
@@ -473,7 +554,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         :return: Dictionary
         """
 
-        rootNode = _Tree(self._minSup, self._candidates)
+        rootNode = _Tree(self._threshold.lower, self._candidates)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -496,7 +577,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
                     list2.append(tr[i])
             if len(list2) >= 2:
                 basket = list2
-                basket.sort(key=lambda val: self.rank[val.item])
+                basket.sort(key=lambda val: self._itemRank[val.item])
                 list2 = basket
                 list1.append(list2)
         return list1
@@ -548,22 +629,10 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
                         else:
                             periods[x] = s
         for x, y in periods.items():
-            if y >= self._minSup:
-                sample = str()
-                for i in x:
-                    sample = sample + i + "\t"
+            y, reached = self._threshold.reaches(y, x)
+            if reached:
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
-
-    @deprecated(
-        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of frequent patterns from the input database.
@@ -584,110 +653,23 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._minSup = self._convert(self._userMinSup)
+        self._threshold = _ab._ExactMinSup(self._userMinSup, self._minSup, self._Database)
         self._finalPatterns = {}
         mapSupport, plist = self._frequentOneItem()
         # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them
         self._candidates = {(item,): support for item, support in mapSupport.items()}
-        self.Database1 = self._updateTransactions(mapSupport)
+        self._database1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
-        Tree1 = self._buildTree(self.Database1, info)
+        Tree1 = self._buildTree(self._database1, info)
         Tree1.generatePatterns([])
         self._removeFalsePositives()
         print("Uncertain Frequent patterns were successfully generated using CUFPTree algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
-        self.memoryRSS = float()
+        self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
-        self.memoryRSS = process.memory_info().rss
-
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
-
-            * ``Support`` (float) -- expected support of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> dict:
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        self._memoryRSS = process.memory_info().rss
 
 
 if __name__ == "__main__":

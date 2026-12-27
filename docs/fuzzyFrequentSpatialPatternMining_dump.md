@@ -156,17 +156,17 @@ __Example:__ python3 `FFSPMiner.py` `inputFile.txt` `outputFile.txt` `neighbourF
 * Run the below sample code by making necessary changes
 
 ```python
-import PAMI.fuzzyGeoreferencedFrequentPattern.basic.FFSPMiner_old as alg
+import PAMI.fuzzyGeoreferencedFrequentPattern.basic.FFSPMiner as alg
 
 iFile = 'fuzzyTransactionalDatabase.txt'  # specify the input fuzzy database 
 minSup = 4  # specify the minSup value 
 separator = ' '  # specify the separator of input file 
-oFile = 'fuzzySpatialPatterns.txt'  # specify the output file name
+outFile = 'fuzzySpatialPatterns.txt'  # specify the output file name
 nFile = 'sampleNeighbourFile.txt'  # specify the neighbour file of database
 
 obj = alg.FFSPMiner(iFile, nFile, minSup, separator)  # initialize the algorithm 
 obj.mine()  # start the mining process 
-obj.save(oFile)  # store the patterns in file 
+obj.save(outFile)  # store the patterns in file 
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe
 obj.printResults()  # Print the stats of mining process
 ```

@@ -1,29 +1,29 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # from abc import ABC as _ABC, abstractmethod as _abstractmethod
@@ -38,6 +38,7 @@ import os.path as _ospath
 import psutil as _psutil
 import sys as _sys
 import validators as _validators
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 
 
@@ -86,7 +87,7 @@ def _frameSequence(value, sep, sepSeq):
     return _parseSequence(' '.join(value) if not sep or sep.isspace() else sep.join(value), sep, sepSeq)
 
 
-def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None):
+def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None, algorithm='PAMI'):
     """
     Read a sequence database from a data frame, a URL or a file.
 
@@ -97,14 +98,15 @@ def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None):
 
     :param fallbackSepSeq: itemset separator used instead of sepSeq for a text file or URL in which sepSeq does
         not occur but fallbackSepSeq does (None for no fallback)
+    :param algorithm: the name of the miner, which begins the message of a missing column
     :return: list of sequences, each a list of itemsets, each a sorted list of distinct items
+    :raises ValueError: if a data frame has neither the column ``Transactions`` nor ``Sequences``
     """
     database = []
     if isinstance(iFile, _pd.DataFrame):
         columns = iFile.columns.values.tolist()
-        column = 'Transactions' if 'Transactions' in columns else 'Sequences' if 'Sequences' in columns else None
-        if column is None:
-            return database
+        _dbIO.checkColumns(iFile, algorithm, 'sequence', columns=(('Transactions', 'Sequences'),))
+        column = 'Transactions' if 'Transactions' in columns else 'Sequences'
         values = iFile[column].tolist()
         if 'tid' in columns:
             previous = object()
@@ -124,9 +126,8 @@ def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None):
         try:
             with _dbIO.openDatabase(iFile, sep) as f:
                 lines = list(f)
-        except IOError:
-            print("File Not Found")
-            lines = []
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     if fallbackSepSeq is not None and not any(sepSeq in line for line in lines) \
             and any(fallbackSepSeq in line for line in lines):
         sepSeq = fallbackSepSeq
@@ -139,7 +140,7 @@ from urllib.request import urlopen as _urlopen
 import functools as _functools
 
 
-class _sequentialPatterns(_ABC):
+class _sequentialPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm in sequential databases must
                     employ in PAMI
@@ -154,7 +155,7 @@ class _sequentialPatterns(_ABC):
             Otherwise, it will be treated as float.
             Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime : float
             To record the start time of the algorithm
@@ -162,7 +163,7 @@ class _sequentialPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -188,6 +189,7 @@ class _sequentialPatterns(_ABC):
         getRuntime()
             This function outputs the total runtime of a mining algorithm
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     def __init__(self, iFile, minSup, sep="\t",sepSeq="-1"):
         """
@@ -214,58 +216,6 @@ class _sequentialPatterns(_ABC):
         self._startTime = float()
         self._endTime = float()
         self._sepSeq=sepSeq
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print result of the execution"""
-
-        pass
 
 
 def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf"), store=None, marker=None):

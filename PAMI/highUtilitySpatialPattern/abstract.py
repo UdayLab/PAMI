@@ -1,32 +1,31 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC, abstractmethod
 import time
 import validators
 from urllib.request import urlopen
@@ -40,9 +39,14 @@ import psutil
 import sys
 import validators
 from urllib.request import urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
-class utilityPatterns(ABC):
+@_deprecatedAttributes(endTime='_endTime', finalPatterns='_finalPatterns', iFile='_iFile', memoryRSS='_memoryRSS',
+                       memoryUSS='_memoryUSS', minUtil='_minUtil', nFile='_nFile', oFile='_oFile', sep='_sep',
+                       startTime='_startTime')
+class utilityPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
         employ in PAMI
@@ -54,7 +58,7 @@ class utilityPatterns(ABC):
         minUtil: integer 
             The user can specify minUtil either in count
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime:float
             To record the start time of the algorithm
@@ -62,7 +66,7 @@ class utilityPatterns(ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -102,108 +106,13 @@ class utilityPatterns(ABC):
 
         """
 
-        self.iFile = iFile
-        self.sep = sep
-        self.nFile = nFile
-        self.minUtil = minUtil
-
-    @abstractmethod
-    def iFile(self):
-        """Variable to store the input file path/file name"""
-
-        pass
-
-    @abstractmethod
-    def nFile(self):
-        """Variable to store the neighbourhood file path/file name"""
-
-        pass
-
-    @abstractmethod
-    def minUtil(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @abstractmethod
-    def startTime(self):
-        """Variable to store the start time of the mining process"""
-
-        pass
-
-    @abstractmethod
-    def endTime(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def memoryUSS(self):
-        """Variable to store USS memory consumed by the program"""
-
-        pass
-
-    @abstractmethod
-    def memoryRSS(self):
-        """Variable to store RSS memory consumed by the program"""
-
-        pass
-
-    @abstractmethod
-    def finalPatterns(self):
-        """Variable to store the complete set of patterns in a dictionary"""
-
-        pass
-
-    @abstractmethod
-    def oFile(self):
-        """Variable to store the name of the output file to store the complete set of frequent patterns"""
-
-        pass
-
-    @abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-
-    @abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
+        self._iFile = iFile
+        self._sep = sep
+        self._nFile = nFile
+        self._minUtil = minUtil
+        self._oFile = " "
+        self._finalPatterns = {}
+        self._startTime = float()
+        self._endTime = float()
+        self._memoryUSS = float()
+        self._memoryRSS = float()

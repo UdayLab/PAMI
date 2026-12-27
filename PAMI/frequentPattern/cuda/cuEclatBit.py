@@ -7,22 +7,21 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 
 from PAMI.frequentPattern.cuda import abstract as _ab
-from deprecated import deprecated
 
 
 def _makeBatchedSupportKernel():
@@ -59,11 +58,10 @@ def _makeBatchedSupportKernel():
 
     ''', 'batchedSupport')
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
+class cuEclatBit(_ab._frequentPatterns):
     r"""Frequent pattern mining with ECLAT over bit vectors on a CUDA GPU (cuEclatBit).
 
     cuEclatBit discovers the complete set of frequent patterns in a transactional database by the prefix-based
@@ -89,6 +87,39 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cuEclatBit", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -104,14 +135,19 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Bit *t* of the vector of a pattern (32-bit words) is set if transaction *t* contains the pattern. Two patterns
-    of a level are joined if they share all items but the last; the search proceeds level by level. The frequent
-    items are taken in ascending order, so that the keys of :meth:`getPatterns` are tuples of the items of the
-    pattern in ascending order.
+    The bit vector of a pattern :math:`X` has one bit per transaction, set if the transaction contains :math:`X`;
+    it is stored in 32-bit words, and transaction :math:`t` (counted from 0) is bit :math:`31 - (t \bmod 32)` of
+    word :math:`\lfloor t / 32 \rfloor`. Hence :math:`sup(X)` is the number of set bits of the vector, and the
+    vector of :math:`X \cup Y` is the bitwise AND of the vectors of :math:`X` and :math:`Y`. A candidate is a
+    pattern whose support the algorithm computes and compares with minSup.
+
+    An equivalence class is the set of the patterns of a level that share all items but the last, in the order of
+    the items; ECLAT (Equivalence CLAss Transformation) joins only two patterns of the same class. The keys of
+    :meth:`getPatterns` are tuples of the items of the pattern in ascending order.
 
     The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
-    ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
-    that the module cannot be imported without a GPU.
+    ``PAMI.frequentPattern.cuda.abstract`` imports both and initialises CUDA through ``pycuda.autoinit``, so that
+    the module cannot be imported without a GPU.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -120,6 +156,52 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern in ascending order) to the
+    support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern separated by spaces) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    cuEclatBit joins the patterns of the same equivalence class, as :class:`cuEclat` does, but stores bit vectors
+    instead of tid-lists; the search proceeds level by level over all classes at once, which deviates from the
+    depth-first search of ECLAT [1]_.
+    Since the joins of a class depend only on the patterns of that class, the level-wise order tests the same
+    candidates and finds the same patterns as the depth-first order, at the cost of keeping a whole level in
+    memory, which is what allows one kernel launch per level. The algorithm has the following steps.
+
+    1. *Tid-lists and bit vectors of the items.* One scan of the database builds the tid-list of every item. Every
+       item is a candidate; the infrequent items are removed, and the tid-lists of the frequent items, in
+       ascending order of the items, are converted into bit vectors and copied to the GPU.
+    2. *Candidate generation.* Every pair :math:`(P_i, P_j)`, :math:`i < j`, of patterns of a level that share all
+       items but the last yields the candidate :math:`P_i \cup \{last(P_j)\}`; all pairs of the level are
+       examined.
+    3. *Support counting on the GPU.* The bit vectors of the level are stacked into one matrix, and the kernel
+       ``batchedSupport``, one thread per candidate, sums the population counts of the words of the AND of the
+       two rows; the supports are copied to the host in one transfer.
+    4. *Selection.* The candidates with support at least minSup are kept, and their bit vectors are computed by one
+       vectorised AND of the selected rows.
+    5. *Termination.* The search stops when a level has at most one pattern or generates no candidate, and the
+       frequent patterns are returned by :meth:`getPatterns`.
+
+    *Pruning and completeness.* Since :math:`sup(X \cup Y) \leq \min(sup(X), sup(Y))`, an infrequent pattern has no
+    frequent superset and is not extended. A frequent pattern :math:`p_1 \ldots p_{k+1}`, with its items in
+    ascending order, is the join of its two frequent subsets :math:`p_1 \ldots p_{k-1} p_k` and
+    :math:`p_1 \ldots p_{k-1} p_{k+1}`, which share all items but the last; it is therefore generated, and since no
+    other pair of patterns of the level has this union, it is generated exactly once.
+
+    *Invariant.* Every pattern of a level is frequent, and its row of the matrix is its exact bit vector.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    With the transactions counted from 0, the vectors of bread, butter and milk are 11111, 01101 and 11011 in the
+    five most significant bits of one word, and jam, with support 1, is removed. The first level gives
+    (bread, butter) 3, (bread, milk) 4 and (butter, milk) 2, since the AND of the vectors of butter and milk is
+    01001. At the second level, (bread, butter) and (bread, milk) share the prefix (bread), and their join has
+    support 2, so that no pattern remains. :meth:`getNumberOfCandidates` returns 8 (the four items and four
+    joins), and five frequent patterns are found.
 
     References
     ----------
@@ -156,15 +238,18 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
     _batchedSupportKernel = _makeBatchedSupportKernel()
+
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self):
         """
@@ -172,6 +257,7 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuEclatBit', 'transactional')
             temp = []
             if self._iFile.empty:
                 print("its empty..")
@@ -198,9 +284,8 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(set(temp))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """
@@ -265,16 +350,6 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
             bitRep[k] = _ab._cp.array(v)
 
         return bitRep
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
@@ -361,97 +436,6 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using cuEclatBit algorithm ")
-            
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([' '.join(map(str, a)) if isinstance(a, tuple) else a.replace('\t', ' ').strip(), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = ("\t".join(map(str, x)) if isinstance(x, tuple) else x.strip()) + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern in ascending order) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

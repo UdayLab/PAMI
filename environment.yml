@@ -1,0 +1,54 @@
+# Development environment of PAMI with conda: every CPU dependency, Spark (with its own Java), the test and the
+# documentation tools. It is also the environment of the "full" jobs of .github/workflows/ci.yml.
+#
+#   conda env create -f environment.yml
+#   conda activate pami
+#   pip install -e . --no-deps
+#
+# Keep it in step with setup.py: tools/ci/check_environments.py checks that every package of install_requires and
+# of the CPU extras is listed here. GPU packages are in ci/conda/gpu.yml.
+name: pami
+channels:
+  - conda-forge
+dependencies:
+  - python>=3.10
+  - pip
+  - setuptools>=64          # pip install -e . --no-build-isolation
+  # install_requires of setup.py
+  - psutil
+  - pandas
+  - numpy
+  - validators
+  - deprecated
+  - joblib
+  - bitarray
+  - networkx
+  - matplotlib-base
+  - plotly
+  - tqdm
+  # extras: formats, fast, maps, notebook
+  - pyarrow
+  - openpyxl
+  - fastavro
+  - numba
+  - folium
+  - geopy
+  - ipython
+  # extra: spark, and Java for it (the Spark tests pass with PySpark 3.5 on Java 11 and with PySpark 4.3 on Java 21;
+  # PySpark 4 needs Java 17 or later)
+  - pyspark>=3.5
+  - openjdk=21
+  # extra: test, and the C++ compiler that runs the CUDA kernels on the CPU in tests/_cudaShim.py
+  - pytest
+  - pyyaml                 # tools/ci reads the environments and ci/datasets.yml
+  - cxx-compiler
+  # extra: agent (Claude as the language model of PAMI.agent)
+  - anthropic
+  # extra: docs
+  - sphinx
+  - pydata-sphinx-theme
+  - sphinx-design
+  - sphinx-copybutton
+  # discord.py from PyPI: conda-forge has only 2.3.2, which imports audioop, removed in Python 3.13
+  - pip:
+      - discord.py

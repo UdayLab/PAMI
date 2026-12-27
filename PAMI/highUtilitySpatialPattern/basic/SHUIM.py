@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -26,7 +26,6 @@ from PAMI.highUtilitySpatialPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator, Optional, TypeVar
 from functools import cmp_to_key as _cmpToKey
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
@@ -183,7 +182,6 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
     
     def __init__(self, datasetpath: str, sep: str) -> None:
@@ -192,9 +190,15 @@ class _Dataset:
         self.cnt = 1
         self.sep = sep
         self.transactions = []
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        datasetpath = _dbIO.sectionColumns(datasetpath, 'SHUIM', 'utility',
+                                           _dbIO.UTILITY + ('PMUs',),
+                                           note=", 'PMUs' holding the probable maximum utilities")
         with _dbIO.openDatabase(datasetpath, sep) as f:
-            lines = f.readlines()
+            lines = _dbIO.utilityLines(f, sep)
             for line in lines:
+                if not line.strip():
+                    continue
                 self.transactions.append(self.createTransaction(line))
         f.close()
 
@@ -249,10 +253,7 @@ class _Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
+class SHUIM(_ab._utilityPatterns):
     r"""Spatial high utility pattern mining with the SHUIM algorithm.
 
     SHUIM (Spatial High Utility Itemset Miner) discovers the complete set of spatial high utility itemsets (SHUIs),
@@ -263,13 +264,15 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input spatiotemporal utility database: the name of a file. Each line of a text file is one transaction of
-        the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and ``pmus`` are
-        lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction and
-        ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input spatiotemporal utility database: the name of a file, or a pandas DataFrame. Each line of a text file is
+        one transaction of the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and
+        ``pmus`` are lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction
+        and ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
         ``sep=' '``. The fourth section is required. Files in the parquet, feather, json, jsonl and xlsx formats are
-        converted to lines of this form, and the format is detected from the extension.
+        converted to lines of this form, and the format is detected from the extension. The columns ``Transactions``,
+        ``UtilitySum``, ``Utilities`` and ``PMUs`` of a DataFrame are looked up by their names, whereas a DataFrame
+        whose value columns have other names is read by position, in the order of the sections of a line.
     nFile : str or os.PathLike
         Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
         milk butter jam``. An item without a line has no neighbours.
@@ -283,6 +286,41 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SHUIM", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -313,12 +351,6 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     all other items of such an itemset are neighbours of :math:`i`. PMU therefore replaces the TWU of non-spatial
     miners and is a tighter bound.
 
-    The PMU of every item is the sum of the ``pmus`` section of the input file, which must therefore hold
-    :math:`pmu(i, T)`. Items whose PMU is below minUtil are removed and renamed in ascending order of PMU, and identical
-    projected transactions are merged as in EFIM. The subtree utility of an extension counts only the items that are
-    neighbours of the extension and of every item of the prefix, and an itemset is extended only by items in the common
-    neighbourhood of its items.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -339,6 +371,59 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`pmu(butter, T_2) = 8 + 1 = 9`.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern joined by a space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
+
+    How it works
+    ------------
+    SHUIM explores the itemsets in a depth-first search over projected databases, as EFIM does, and it restricts
+    every extension of an itemset to the common neighbourhood of its items, so that only spatial itemsets are ever
+    generated. The algorithm has the following steps.
+
+    1. *Probable maximum utility of the items.* One scan of the database sums the ``pmus`` section of every
+       transaction into :math:`PMU(i)` for every item :math:`i`; the input file must therefore hold
+       :math:`pmu(i, T)`, which the program does not recompute. Since :math:`PMU(i)` bounds the utility of every
+       spatial itemset that contains :math:`i`, the items with :math:`PMU(i) < minUtil` are removed from the
+       transactions, whose transaction utilities are reduced accordingly.
+    2. *Renaming and sorting.* The remaining items are renamed 1, 2, ... in ascending order of PMU, the items of
+       every transaction are sorted by their new names, the transactions are sorted so that identical ones are
+       adjacent, and empty transactions are dropped.
+    3. *Subtree utilities.* A second scan computes the spatial subtree utility of every item :math:`i`, the sum
+       over the transactions of :math:`u(i, T)` and of the utilities of the items after :math:`i` in :math:`T` that
+       are neighbours of :math:`i`. Only the items whose subtree utility is at least minUtil are explored as the
+       first item of an itemset (the primary items), whereas all items that passed step 1 may still extend one
+       (the secondary items).
+    4. *Depth-first search.* For an itemset :math:`P` and a primary item :math:`e`, the :math:`(P \cup \{e\})`-
+       projected database is built from the transactions that contain :math:`e`, keeping the items after :math:`e`
+       and the prefix utility :math:`u(P \cup \{e\}, T)`; identical projected transactions are merged by adding
+       their utilities. The sum of the prefix utilities is :math:`u(P \cup \{e\})`, and the itemset is output if it
+       is at least minUtil. Every such itemset is a candidate.
+    5. *Pruning of the extensions.* The extensions of :math:`P \cup \{e\}` are the later secondary items that lie in
+       the common neighbourhood :math:`CN = \bigcap_{x \in P \cup \{e\}} N(x)`; for each item :math:`z`, a scan of
+       the projected database computes its local utility, the probable maximum utility of :math:`z` in the projected
+       database (the sum of :math:`u(P \cup \{e\}, T)`, :math:`u(z, T)` and the utilities of the items of the projected
+       transaction that lie in :math:`CN \cap N(z)`), and its subtree utility (the prefix utility plus the utilities of
+       :math:`z` and of its later neighbours that lie in :math:`CN`). Since every other item of a spatial extension of
+       :math:`P \cup \{e, z\}` is a neighbour of :math:`z` in :math:`CN`, both values bound the utility of every
+       such itemset of the subtree, so that an item whose local utility is below minUtil is discarded, and an item
+       whose subtree utility is below minUtil is kept only as a secondary item.
+    6. *Termination.* A branch ends when no primary item remains. The patterns, their items written in the order
+       of the search and separated by a tab, and their utilities are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every itemset reached by the search is spatial, since each of its items was a neighbour of all the
+    items before it, and the items of every projected database follow the last item of the prefix in ascending
+    order of PMU, which implies that every itemset is generated at most once.
+
+    *Running example* (minUtil = 20). Step 1 gives PMU(bread) = 49, PMU(milk) = 31, PMU(butter) = 21 and
+    PMU(jam) = 13, so jam is removed and butter, milk and bread are renamed 1, 2 and 3. The spatial subtree
+    utilities are 21 for butter (milk is not a neighbour of butter, so that only bread is added), 21 for milk and
+    9 for bread, so that butter and milk are the primary items. The candidates {butter} (16) and {milk} (14) are
+    below minUtil; the only extension of either is bread, which yields {butter, bread} and {milk, bread}, both of
+    utility 21. :meth:`getNumberOfCandidates` therefore returns 4, and two SHUIs are found.
 
     References
     ----------
@@ -366,10 +451,10 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     Spatial High Utility patterns were generated successfully using SHUIM algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
-    'butter\tbread' '21'
-    'milk\tbread' '21'
+    'butter\tbread' 21
+    'milk\tbread' 21
 
-    The utilities are strings. The patterns can also be written to a file, or
+    The utilities are ints. The patterns can also be written to a file, or
     returned as a data frame with the columns ``Patterns`` and ``Utility``:
 
     >>> miner.save("spatialHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
@@ -384,22 +469,12 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilitySpatialPattern.basic.SHUIM inputFile outputFile neighbourFile minUtil [sep]
     """
-    _highUtilityItemSets = []
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _strToInt = {}
-    _intToStr = {}
-    _Neighbours = {}
-    _temp = [0] * 5000
     _maxMemory = 0
     _startTime = float()
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
@@ -411,17 +486,17 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     #_patternCount = None
     
     def __init__(self, iFile: str, nFile: str, minUtil: int, sep: str="\t") -> None:
+        self._temp = [0] * 5000
+        self._highUtilityItemSets = []
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._Neighbours = {}
+        self._finalPatterns = {}
         super().__init__(iFile, nFile, minUtil, sep)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of spatial high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of spatial high utility patterns from the input database.
@@ -610,23 +685,34 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             item = itemsToKeep[i]
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
+        commonNeighbours = set(neighbourhoodList)
         for transaction in transactionsPe:
-            length = len(transaction.getItems())
+            items = transaction.getItems()
+            utilities = transaction.getUtilities()
+            length = len(items)
             i = length - 1
             while i >= transaction.offset:
-                item = transaction.getItems()[i]
+                item = items[i]
                 if item in itemsToKeep:
+                    # the other items of a spatial extension of P U {e} that contains item are neighbours of item
+                    # in the common neighbourhood of P U {e}: those after item bound the subtree utility, and those
+                    # of the whole projected transaction bound the local utility, which is the probable maximum
+                    # utility of item in the projected database
                     remainingUtility = 0
+                    neighbourUtility = 0
                     if self._newNamesToOldNames[item] in self._Neighbours:
                         item_neighbours = self._Neighbours[self._newNamesToOldNames[item]]
-                        for k in range(i, length):
-                            transaction_item = transaction.getItems()[k]
-                            if self._newNamesToOldNames[transaction_item] in item_neighbours and transaction_item in neighbourhoodList:
-                                remainingUtility += transaction.getUtilities()[k]
-
-                    remainingUtility += transaction.getUtilities()[i]
+                        for k in range(transaction.offset, length):
+                            transaction_item = items[k]
+                            if transaction_item in commonNeighbours and \
+                                    self._newNamesToOldNames[transaction_item] in item_neighbours:
+                                neighbourUtility += utilities[k]
+                                if k >= i:
+                                    remainingUtility += utilities[k]
+                    remainingUtility += utilities[i]
+                    neighbourUtility += utilities[i]
                     self._utilityBinArraySU[item] += remainingUtility + transaction.prefixUtility
-                    self._utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility
+                    self._utilityBinArrayLU[item] += neighbourUtility + transaction.prefixUtility
                 i -= 1
 
     def _calculateNeighbourIntersection(self, prefixLength: int) -> List[int]:
@@ -668,7 +754,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             s1 += self._dataset.intToStr.get((self._temp[i]))
             if i != tempPosition:
                 s1 += "\t"
-        self._finalPatterns[s1] = str(utility)
+        self._finalPatterns[s1] = utility
 
     def _isEqual(self, transaction1: _Transaction, transaction2: _Transaction) -> bool:
         """
@@ -805,91 +891,6 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] += transaction.getPmus()[idx]
                 else:
                     self._utilityBinArrayLU[item] = transaction.getPmus()[idx]
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the spatial high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (str) -- utility of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-        return dataFrame
-    
-    def getPatterns(self) -> Dict[str, str]:
-        """Return the spatial high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the spatial high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime-self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of spatial high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':

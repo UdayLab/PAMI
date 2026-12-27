@@ -25,7 +25,7 @@ PAMI: Pattern Mining in Python
 
    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
 
-   miner = FPGrowth("transactions.csv", minSup=0.01)   # a file, a URL or a pandas.DataFrame
+   miner = FPGrowth("transactions.csv", minSup=0.01, sep=",")   # a file, a URL or a pandas.DataFrame
    miner.mine()
    patterns = miner.getPatternsAsDataFrame()          # one row per pattern, with its support
 

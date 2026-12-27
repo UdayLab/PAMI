@@ -7,22 +7,21 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 """
 
 import pandas as pd
-from deprecated import deprecated
 
 #from PAMI.sequentialPatternMining.basic import abstract as _ab
 from PAMI.sequentialPattern.basic import abstract as _ab
@@ -30,11 +29,10 @@ import copy
 import re
 _ab._sys.setrecursionlimit(10000)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
+class PrefixSpan(_ab._sequentialPatterns):
     r"""Sequential pattern mining with the PrefixSpan algorithm.
 
     PrefixSpan (Prefix-projected Sequential pattern mining) [1]_ discovers the complete set of sequential
@@ -55,7 +53,7 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         above, a list of itemsets, or a list of items and ``sepSeq`` tokens), and with a column ``tid`` every row is
         one itemset and the consecutive rows with the same tid form one sequence.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1] is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items of an itemset in a line of a text file; white space (the default tab) splits on any
@@ -68,6 +66,37 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PrefixSpan", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``sepSeq``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -100,20 +129,65 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    PrefixSpan grows the patterns from projected databases: for a prefix :math:`\alpha`, the (pseudo-)projected
-    database holds, for every sequence that contains :math:`\alpha`, the itemsets at which an occurrence of
-    :math:`\alpha` ends, which marks the suffixes that follow it. The frequent items, either in the same itemset as the
-    last item of :math:`\alpha` (I-extension) or in a later itemset (S-extension), extend the prefix, and the search
-    recurses on the new projected databases; since the support never increases along an extension, it stops at an
-    infrequent prefix. Infrequent items are never tried. No candidate sequence is generated; the candidates counted by
-    :meth:`getNumberOfCandidates` are the items of the first scan and the extensions whose support is computed in a
-    projected database, and with ``keepCandidates=True`` :meth:`getCandidatePatterns` returns them as tuples of the
-    tokens of the pattern keys.
+    A pattern :math:`\alpha'` is an I-extension of :math:`\alpha` by an item :math:`x` if :math:`x` is added to the
+    last itemset of :math:`\alpha` (and follows its items in the order of the items), and an S-extension if :math:`x`
+    is appended as a new itemset. For a prefix :math:`\alpha`, the pseudo-projected database holds, for every
+    sequence that contains :math:`\alpha`, the positions of the itemsets at which an occurrence of :math:`\alpha`
+    ends, which mark the suffixes that follow it.
 
     The keys of :meth:`getPatterns` are the ``str`` of a list in which every itemset is followed by ``':'``,
     e.g. ``"['a', 'b', ':', 'c', ':']"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the ``str`` of a list of items with ``':'`` after every
+    itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the
+    key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
+
+    How it works
+    ------------
+    PrefixSpan performs a depth-first search in which every frequent prefix is extended by one item at a time, and
+    the support of an extension is read from the pseudo-projected database of the prefix instead of being counted
+    on the whole database. The algorithm has the following steps.
+
+    1. *Frequent items.* One scan counts the number of sequences that contain every item. Since every
+       supersequence of an infrequent item is infrequent, only the frequent items, in sorted order, are used to
+       extend a prefix.
+    2. *Projection of an item.* For every frequent item :math:`x`, the pseudo-projected database of
+       :math:`\langle x \rangle` maps every sequence that contains :math:`x` to the positions of the itemsets that
+       contain :math:`x`; no suffix is copied.
+    3. *I-extensions.* For every frequent item :math:`y` greater than the last item of the prefix :math:`\alpha`,
+       the projection of the I-extension keeps, in every sequence, the end positions whose itemset also contains
+       :math:`y`.
+    4. *S-extensions.* For every frequent item :math:`y`, the projection of the S-extension takes, in every
+       sequence, the positions after the first end position of :math:`\alpha` whose itemset contains :math:`y`.
+    5. *Pruning and recursion.* The support of an extension is the number of sequences of its projection. An
+       extension whose support is at least minSup is recorded and extended recursively; any other is discarded
+       together with its subtree, which is safe since every occurrence of an extension extends an occurrence of
+       the prefix, so that the support never increases along an extension (:math:`sup(\alpha') \leq sup(\alpha)`).
+    6. *Termination.* A branch ends when no extension of its prefix is frequent, and the patterns are returned by
+       :meth:`getPatterns`.
+
+    *Invariant.* For every prefix :math:`\alpha` on the recursion stack, the projection lists exactly the sequences
+    that contain :math:`\alpha`, and for each of them every itemset position at which an occurrence of
+    :math:`\alpha` can end; an I-extension adds only items greater than the last item, so that every pattern is
+    generated exactly once.
+
+    *Deviation from [1]_.* The paper counts the items of each projected database and extends the prefix only by the
+    items that are locally frequent; the code tests every globally frequent item against the projection, which
+    yields the same patterns. Every such test is a candidate, so that :meth:`getNumberOfCandidates` counts the items
+    of the first scan and every extension whose support is computed in a projection.
+
+    *Running example* (the database of the Examples, minSup = 2). The first scan gives the supports a 3, b 3, c 4
+    and d 3. The projection of :math:`\langle a \rangle` is {1: [0], 2: [0], 3: [0]} (the sequence ids of the
+    table, and the itemset positions counted from 0). Its I-extension by b keeps sequences 1 and 3, which gives :math:`(a b)` with support
+    2, and its S-extensions by c and d give :math:`\langle a c \rangle` (3) and :math:`\langle a d \rangle` (2).
+    The projection of :math:`(a b)` is {1: [0], 3: [0]}; its S-extension by c gives :math:`\langle (a b) c \rangle`
+    (2), whereas its S-extension by d occurs only in sequence 1 and is discarded. In all, 13 sequential patterns
+    are found, and :meth:`getNumberOfCandidates` returns 67: the 4 items of the first scan, 11 I-extensions by a
+    greater frequent item and the 52 S-extensions of the 13 patterns by the four frequent items.
 
     References
     ----------
@@ -157,14 +231,18 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _sepDatabase={}
+
+    def __init__(self, iFile, minSup, sep='\t', sepSeq='-1'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._sepDatabase = {}
+        super().__init__(iFile, minSup, sep, sepSeq)
+
     def _creatingItemSets(self):
         """
         Storing the complete transactions of the database/input file in a database variable
@@ -172,7 +250,8 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._Database = []
         # a sequence is stored as the list of its itemsets, each a sorted list of items
         # files of earlier versions separate the itemsets by ':', which is used when sepSeq does not occur
-        self._Database = _ab._readSequences(self._iFile, self._sep, self._sepSeq, fallbackSepSeq=":")
+        self._Database = _ab._readSequences(self._iFile, self._sep, self._sepSeq, fallbackSepSeq=":",
+                                            algorithm=type(self).__name__)
 
     def _convert(self, value):
         """
@@ -192,15 +271,6 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
             else:
                 value = int(value)
         return value
-    def startMine(self):
-        """Mine the complete set of sequential patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of sequential patterns from the input database.
 
@@ -233,57 +303,6 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using prefixSpan algorithm ")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the sequential patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
-
-            * ``Support`` (int) -- number of sequences that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
     def save(self, outFile, fileFormat="csv"):
         """Write the sequential patterns to a file.
 
@@ -301,29 +320,12 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             pattern=""
-            x=re.sub("[\['\]]","",x)
+            x=re.sub(r"[\['\]]","",x)
             for i in x.split(","):
                 
                 pattern=pattern+"\t"+str(i)
             s1 = pattern  + str(y)
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the sequential patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the ``str`` of a list of items with ``':'`` after every itemset) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

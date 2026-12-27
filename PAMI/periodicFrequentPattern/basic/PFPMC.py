@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,22 +24,20 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from itertools import groupby as _groupby
 from operator import itemgetter as _itemgetter
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class PFPMC(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with the PFPMC algorithm over diffsets.
 
     PFPMC discovers the complete set of periodic-frequent patterns [1]_ in a temporal database by an ECLAT-style
-    depth-first search in which every pattern is reported with its diffset [2]_, the timestamps of the transactions
+    level-wise search in which every pattern is reported with its diffset [2]_, the timestamps of the transactions
     that do not contain it. The support and the periodicity are computed from the transaction set of the pattern,
     which is the intersection of the sets of the two patterns that are joined.
 
@@ -67,6 +65,42 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PFPMC", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -88,14 +122,48 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    Two patterns are joined when they share all items but the last. The computation of the periodicity stops as
-    soon as a period exceeds maxPer. The value of a pattern in :meth:`getPatterns` is
-    ``[support, periodicity, diffset]``, where the diffset is taken with respect to all transactions of the
-    database. The prefix of a key is obtained by splitting it on the tab that joins its items, so that items may
-    contain spaces. The old docstring gives no publication of PFPMC; the references are the model of periodic-frequent patterns and the
-    diffset technique.
+    The tid-set of a pattern :math:`X` is the set of the rows of :math:`TDB` that contain :math:`X`, and its
+    diffset is the set of the timestamps of the rows that do not contain it. The value of a pattern in
+    :meth:`getPatterns` is ``[support, periodicity, diffset]``, where the diffset is taken with respect to all
+    transactions of the database. The references describe the model of
+    periodic-frequent patterns and the diffset technique.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodicity, diffset]``, where ``diffset`` is the set of timestamps of the transactions that do not
+    contain the pattern (list of int, int and set of int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    PFPMC enumerates the candidates level by level, joining two patterns of a level that share all items but the
+    last, and computes the support and the periodicity of each candidate from the intersection of the tid-sets of
+    the two patterns. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan builds the tid-set of every item; every item is a candidate. The items
+       with at least minSup rows and periodicity at most maxPer are output, in the order of their first
+       occurrence in the database, together with their diffsets.
+    2. *Join of a level.* Two patterns of a level are joined when their keys, split on the tab, agree except for
+       the last item. The tid-set of the candidate is the intersection of the two tid-sets; a candidate below
+       minSup is rejected at once, and otherwise its periodicity is computed with early termination, the scan of
+       its periods stopping at the first period above maxPer. A candidate that passes both tests is output, with
+       its diffset, and placed in the next level. Since support and periodicity are anti-monotone, no superset of
+       a rejected candidate can be periodic-frequent, so that it is not extended.
+    3. *Termination.* The next level is mined recursively and the search stops at an empty level.
+
+    In contrast to the diffset technique of [2]_, the code does not compute the support from the diffsets: it
+    intersects the (usually smaller) tid-sets and derives the diffset only for the patterns that are output, as
+    the complement of the tid-set.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The first scan gives bread
+    (support 5, periodicity 2, diffset :math:`\emptyset`) and milk (4, 2, {3}); butter (support 3) fails maxPer,
+    since its period from timestamp 3 to 6 is 3, and jam (support 1) fails minSup. The only join, (bread, milk), has the
+    tid-set of the timestamps {1, 2, 4, 6}, support 4, periodicity 2 and diffset {3}, after which the next level
+    has a single pattern and the search stops. :meth:`getNumberOfCandidates` returns 5 (four items and one join).
 
     References
     ----------
@@ -132,6 +200,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.basic.PFPMC inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
 
     _iFile = " "
     _oFile = " "
@@ -140,8 +209,6 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _Database = None
     _minSup = str()
     _maxPer = str()
-    _tidSet = set()
-    _finalPatterns = {}
     _startTime = None
     _endTime = None
     _lastTid = int()
@@ -188,6 +255,11 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     #     if len(diffs) < 1:
     #         return temp
     #     return max(diffs) + 1
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._tidSet = set()
+        self._finalPatterns = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _getPeriodic(self, tids: set):
         """
@@ -256,6 +328,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
@@ -263,9 +336,8 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         #tid = 0
         self._tidSet = set()
         self._tids = {}  # {key: pattern, value: set of tids}; the diffset of a pattern is its complement in _tidSet
@@ -361,15 +433,6 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Periodic-Frequent patterns were generated successfully using PFPDiffset ECLAT algorithm ")
-
-    def startMine(self) -> None:
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
         # # print(f"Optimized {type(self).__name__}")
         # self._startTime = _ab._time.time()
         # self._finalPatterns = {}
@@ -382,95 +445,6 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # self._memoryUSS = process.memory_full_info().uss
         # self._memoryRSS = process.memory_info().rss
         # print("Periodic-Frequent patterns were generated successfully using PFPDiffset ECLAT algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y[0]) + ":" + str(y[1])
-            #s1 = x.replace(' ', '\t') + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> dict:
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodicity, diffset]``, where ``diffset`` is the set of timestamps of the transactions that do not contain the pattern (list of int, int and set of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

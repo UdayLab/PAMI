@@ -3,34 +3,34 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
+from abc import abstractmethod as _abstractmethod
 import time as _time
 import csv as _csv
 import pandas as _pd
@@ -43,9 +43,11 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 import functools as _functools
+from PAMI._minerBase import PatternMiner as _PatternMiner
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class _AssociationRules(_ABC):
+class _AssociationRules(_PatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
                      employ in PAMI
@@ -60,7 +62,7 @@ class _AssociationRules(_ABC):
             Otherwise, it will be treated as float.
             Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime:float
             To record the start time of the algorithm
@@ -68,7 +70,7 @@ class _AssociationRules(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -118,14 +120,6 @@ class _AssociationRules(_ABC):
         self._endTime = float()
 
     @_abstractmethod
-    def startMine(self):
-        """
-        Code for the mining process will start from this function
-        """
-
-        pass
-
-    @_abstractmethod
     def getAssociationRules(self):
         """
         Complete set of frequent patterns generated will be retrieved from this function
@@ -133,12 +127,13 @@ class _AssociationRules(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
+        :param outFile: Name of the output file
+        :type outFile: csv file
         """
 
         pass
@@ -151,34 +146,20 @@ class _AssociationRules(_ABC):
 
         pass
 
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the program will be retrieved from this function
-        """
+    def getPatternsAsDataFrame(self):
+        """Return the association rules as a data frame, one row per rule, as :meth:`getAssociationRulesAsDataFrame`.
 
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Antecedent`` and ``Consequent`` (the items joined by ``sep``), ``Support`` (the support of their
+            union) and the measure of the rules.
         """
-        Total amount of RSS memory consumed by the program will be retrieved from this function
-        """
+        return self.getAssociationRulesAsDataFrame()
 
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """
-        Total amount of runtime taken by the program will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
     def printResults(self):
-        """
-        To print result of the execution
-        """
-
-        pass
+        """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""
+        print("Total number of Association Rules:", len(self.getAssociationRules()))
+        print("Total Memory in USS:", self.getMemoryUSS())
+        print("Total Memory in RSS", self.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", self.getRuntime())

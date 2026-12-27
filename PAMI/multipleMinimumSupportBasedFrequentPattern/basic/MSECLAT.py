@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -25,20 +25,18 @@ __copyright__ = """
 from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _fp
 from typing import List, Dict, Tuple, Union
 import pandas as pd
-from deprecated import deprecated
 
 _fp._sys.setrecursionlimit(20000)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
+class MSECLAT(_fp._frequentPatterns):
     r"""Frequent pattern mining under multiple minimum supports with the ECLAT strategy.
 
     MSECLAT discovers the complete set of frequent patterns in a transactional database in which every item has its
-    own minimum item support (MIS) and a pattern must reach the least MIS of its items [1]_. As ECLAT does, it
+    own minimum item support (MIS) and a pattern must reach the least MIS of its items [1]_. As ECLAT [2]_ does, it
     stores the tid-set (the set of identifiers of the transactions that contain a pattern) of every pattern and
     searches the prefix equivalence classes depth-first. Since a superset of a pattern can only have a lower
     threshold, a pattern is extended whenever its support reaches the least MIS of all items, and it is reported
@@ -64,6 +62,39 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("MSECLAT", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``MIS``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -81,11 +112,9 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
     :math:`minSup(X)` decreases as items are added, the measure is not anti-monotone, and the search prunes only with the
     least MIS of all items (LMS), below which no pattern can be frequent.
 
-    The database is scanned once to build the tid-sets of the items. The items without an MIS value are ignored, and the
-    items whose support reaches the LMS are ordered by ascending support (ties by item). Two members of a prefix
-    equivalence class are joined into a candidate whose tid-set is the intersection of theirs; the candidate is extended
-    if its support reaches the LMS and reported if its support reaches :math:`minSup(X)`. The items of a pattern key are
-    in ascending order of support.
+    The tid-set of a pattern :math:`X`, :math:`T(X)`, is the set of identifiers of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |T(X)|` and :math:`T(X \cup Y) = T(X) \cap T(Y)`. A prefix equivalence class is
+    a set of patterns that share all items but the last. The items of a pattern key are in ascending order of support.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -95,11 +124,49 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
 
     The complete program was written under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by tabs) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    separated by spaces) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    MSECLAT searches the itemset lattice depth-first over the vertical representation of the database, prunes with
+    the least MIS of all items, :math:`LMS = \min_{i \in I} MIS(i)`, and tests the item-specific threshold of a
+    pattern only when the pattern is output. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database builds the tid-set of every item. Every item with an MIS
+       value is a candidate; the items whose support is below the LMS are removed, and the remaining items are
+       ordered by ascending support, ties by item name. An item is output if its support reaches its own MIS.
+    2. *Join of a prefix equivalence class.* For every member :math:`X` of a class and every later member
+       :math:`Y`, the candidate :math:`Z` is :math:`X` extended with the last item of :math:`Y`, and
+       :math:`T(Z) = T(X) \cap T(Y)`. If :math:`|T(Z)| \geq LMS`, :math:`Z` joins the class of the children of
+       :math:`X`, and it is output if :math:`|T(Z)| \geq minSup(Z)`.
+    3. *Recursion.* A class of children with at least two members is joined recursively; the search ends when no
+       class has two members, and the patterns are returned by :meth:`getPatterns`.
+
+    *Pruning.* Since :math:`minSup(Y) \geq LMS` for every pattern :math:`Y` and the support is anti-monotone, no
+    superset of a candidate whose support is below the LMS is frequent, which implies that discarding such a
+    candidate loses no desired pattern. A candidate below its own threshold but not below the LMS is kept for
+    extension, since a superset with an item of lower MIS may be frequent.
+
+    *Invariant.* Every member of a class is stored with its exact tid-set, and every candidate is generated once,
+    from the class of its prefix.
+
+    *Running example* (the database and MIS values of the Examples, transactions numbered from 0). The tid-sets are
+    bread {0, 1, 2, 3, 4}, milk {0, 1, 3, 4}, butter {1, 2, 4} and jam {3}; the LMS is 2, so jam is removed and the
+    order is butter, milk, bread. The class of the items yields (butter, milk) {1, 4}, (butter, bread) {1, 2, 4} and
+    (milk, bread) {0, 1, 3, 4}; the class of the children of butter yields (butter, milk, bread) {1, 4}. All seven
+    patterns reach their thresholds, and the four items and four joins give eight candidates, so
+    :meth:`getNumberOfCandidates` returns 8.
+
     References
     ----------
-    .. [1] Y.-H. Hu and Y.-L. Chen, "Mining association rules with multiple minimum supports: a new mining
-       algorithm and a support tuning mechanism," *Decision Support Systems*, vol. 42, no. 1, pp. 1-24, 2006.
-       https://doi.org/10.1016/j.dss.2004.09.007
+    .. [1] B. Liu, W. Hsu and Y. Ma, "Mining association rules with multiple minimum supports," in *Proc. ACM
+       SIGKDD*, 1999, pp. 337-341. https://doi.org/10.1145/312129.312274
+    .. [2] M. J. Zaki, "Scalable algorithms for association mining," *IEEE Transactions on Knowledge and Data
+       Engineering*, vol. 12, no. 3, pp. 372-390, 2000. https://doi.org/10.1109/69.846291
 
     Examples
     --------
@@ -139,19 +206,20 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
 
        $ python -m PAMI.multipleMinimumSupportBasedFrequentPattern.basic.MSECLAT inputFile outputFile MISFile [sep]
     """
+    _frameStyle = 'spaced'
 
     _startTime = float()
     _endTime = float()
     _MIS = str
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
     def __init__(self, iFile, MIS, sep='\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
         super().__init__(iFile, MIS, sep)
         self._MISValues = {}
 
@@ -161,6 +229,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'MSECLAT', 'transactional')
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
                 self._Database = self._iFile['Transactions'].tolist()
@@ -182,9 +251,8 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _getMISValues(self) -> None:
         """
@@ -192,6 +260,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._MISValues = {}
         if isinstance(self._MIS, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._MIS, 'MSECLAT', 'minimum support', columns=('items', 'MIS'), argument='MIS')
             items, mis = [], []
             i = self._MIS.columns.values.tolist()
             if 'items' in i:
@@ -217,19 +286,8 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._MISValues[temp[0]] = temp[1]
-                except IOError:
-                    print("File Not Found")
-                    quit()
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _threshold(self, itemSet: Tuple[str, ...]) -> int:
         """
@@ -313,89 +371,6 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         process = _fp._psutil.Process(_fp._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.strip() + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by tabs) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

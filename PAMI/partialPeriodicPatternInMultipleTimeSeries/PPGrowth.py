@@ -7,31 +7,25 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      
 
 """
 
 import pandas as pd
-from deprecated import deprecated
 from PAMI.partialPeriodicPatternInMultipleTimeSeries import abstract as _ab
 from PAMI import _databaseIO as _dbIO
-
-
-
-_lno = int()
-_periodicSupport = float()
-_period = float()
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _countCandidates(tree, pattern, items):
@@ -134,6 +128,9 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner; the miner sets them and every conditional tree takes them from its parent
+        self._periodicSupport = None
+        self._period = None
 
     def addTransaction(self, transaction, tid):
         """
@@ -221,11 +218,12 @@ class _Tree(object):
         return temporary
 
     @staticmethod
-    def getSupportAndPeriod(timeStamps):
+    def getSupportAndPeriod(timeStamps, period):
         """
         To calculate the periodicity and support
 
         :param timeStamps: Timestamps of an item set
+        :param period: the period: a gap of at most period between two consecutive timestamps is periodic
         :return: support, periodicity
         """
 
@@ -235,7 +233,7 @@ class _Tree(object):
         timeStamps.sort()
         sup = 0
         for j in range(1, len(timeStamps)):
-            if timeStamps[j] - timeStamps[j - 1] <= _period:
+            if timeStamps[j] - timeStamps[j - 1] <= period:
                 sup += 1
         return [sup]
 
@@ -250,7 +248,6 @@ class _Tree(object):
         :returns: Returns conditional transactions by removing non-periodic and non-frequent items
         """
 
-        global _periodicSupport,_period
         pat = []
         timeStamps = []
         data1 = {}
@@ -262,9 +259,9 @@ class _Tree(object):
                     data1[j] = conditionalTimeStamps[i]
         updatedDictionary = {}
         for m in data1:
-            updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
+            updatedDictionary[m] = self.getSupportAndPeriod(data1[m], self._period)
         _countCandidates(self, pattern, data1)
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _periodicSupport}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= self._periodicSupport}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -291,6 +288,7 @@ class _Tree(object):
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
             conditionalTree._store, conditionalTree._names = self._store, self._names
+            conditionalTree._periodicSupport, conditionalTree._period = self._periodicSupport, self._period
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -300,10 +298,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
+class PPGrowth(_ab._partialPeriodicPatterns):
     r"""Partial periodic pattern mining in multiple time series with the PP-growth algorithm.
 
     PP-growth [1]_ discovers the complete set of partial periodic patterns in multiple, possibly irregular, time
@@ -320,11 +315,11 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
         need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
         is detected from its extension; any other extension is read as text.
-    periodicSupport : int, float or str
+    minPS : int, float or str
         Minimum periodic support (minPS). An int is used as it is, and a float is multiplied by the number of
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
         otherwise.
-    period : int, float or str
+    maxPer : int, float or str
         Period (per), in units of the timestamps. An int is used as it is, and a float is multiplied by the number
         of transactions (lines) of the database, not by the largest timestamp. A str is read as a float if it
         contains a decimal point and as an int otherwise.
@@ -335,6 +330,43 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``), ``period`` (use ``maxPer``) and ``oFile``
+       of save() (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a
+       future version.
 
     See Also
     --------
@@ -353,15 +385,64 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     are at most the user-specified period :math:`per`, and :math:`X` is a partial periodic pattern if
     :math:`ps(X) \geq minPS`. The periodic support is anti-monotone, which bounds the search space.
 
-    The items are renumbered in the order of their first occurrence, and the partial periodic items are inserted
-    into a prefix tree in descending order of periodic support. For each item, the prefix paths of its nodes form
-    the conditional pattern base, from which the items that satisfy minPS build the conditional tree.
+    The prefix tree of PP-growth is an FP-tree whose nodes store, instead of a count, the timestamps of the
+    transactions whose path ends at the node. A candidate is a pattern whose periodic support the algorithm computes
+    and compares with minPS.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
-    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With per = 1, bread (timestamps 1, 2, 3, 5, 6) has
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 1, bread (timestamps 1, 2, 3, 5, 6) has
     the inter-arrival times 1, 1, 2, 1, so that :math:`ps(bread) = 3`.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    periodic support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items
+    of the pattern joined by a space) and ``periodicSupport``:
+
+    * ``periodicSupport`` (int) -- periodic support of the pattern
+
+    How it works
+    ------------
+    PP-growth adapts the pattern growth of FP-growth to the periodic support: the nodes of the prefix tree keep
+    timestamps, from which the inter-arrival times, and hence the periodic support, of every extension are computed.
+    The algorithm has the following steps.
+
+    1. *Periodic support of the items.* The items are renumbered in the order of their first occurrence, and one
+       scan collects the ts-list of every item and computes its periodic support by counting the inter-arrival times
+       that are at most per. The items with :math:`ps < minPS` are removed, and the remaining items are ranked in
+       decreasing order of periodic support (ties in decreasing order of their number).
+    2. *Construction of the prefix tree.* Every transaction, reduced to its partial periodic items and sorted by
+       rank, is inserted as a path from the root, and its timestamp is appended to the last node of the path. A
+       header table lists the nodes of every item.
+    3. *Pattern growth.* The items of the tree of a suffix :math:`S` (initially empty) are processed in increasing
+       order of periodic support, so that the item processed first is a leaf of every path. For an item :math:`x`,
+       the pattern :math:`\{x\} \cup S` is output with its periodic support. The prefix paths of the nodes of
+       :math:`x`, each with the timestamps of its node, form the conditional pattern base; the timestamps of the
+       paths that contain an item :math:`y` form the ts-list of :math:`\{x, y\} \cup S`, whose periodic support is
+       computed. The items below minPS are removed, and the remaining paths, sorted by decreasing local periodic
+       support, form the conditional tree of :math:`\{x\} \cup S`, which is mined recursively.
+    4. *Removal of a processed item.* After :math:`x` is processed, its nodes are deleted and their timestamps are
+       appended to those of their parents, so that the next item again collects the timestamps of all the
+       transactions that contain it.
+    5. *Termination.* A branch ends when its conditional pattern base is empty, and the patterns, decoded into item
+       names, are returned by :meth:`getPatterns` with their periodic support.
+
+    *Pruning.* If :math:`X \subseteq Y`, then :math:`TS^Y` is a sub-list of :math:`TS^X`. Removing one timestamp
+    from a ts-list replaces two inter-arrival times by their sum; the sum exceeds per whenever one of them does, so
+    that the number of inter-arrival times at most per never increases. Hence :math:`ps(Y) \leq ps(X)`, and no
+    superset of a pattern below minPS is a partial periodic pattern, which justifies the removal of such items at
+    every level.
+
+    *Candidates.* :meth:`getNumberOfCandidates` counts the items tested in step 1 and every extension whose
+    periodic support is computed in a conditional pattern base of step 3.
+
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 1). The items are numbered bread 0, milk 1,
+    butter 2 and jam 3; their periodic supports are 3, 2, 1 and 0, so butter and jam are removed. The prefix tree
+    has the path bread, milk, whose last node holds the timestamps 1, 2, 5 and 6, and the node bread with the
+    timestamp 3. Milk is processed first: its conditional pattern base {(bread): 1, 2, 5, 6} gives (milk, bread) the
+    inter-arrival times 1, 3 and 1, so that its periodic support is 2. After milk is removed, the node bread holds
+    all five timestamps, and bread is output with the periodic support 3. Three patterns are found, and
+    :meth:`getNumberOfCandidates` returns 5 (the four items and (milk, bread)).
 
     References
     ----------
@@ -376,7 +457,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth import PPGrowth
-    >>> miner = PPGrowth(db, periodicSupport=2, period=1)
+    >>> miner = PPGrowth(db, minPS=2, maxPer=1)
     >>> miner.mine()
     Periodic Frequent patterns were generated successfully using PPGrowth algorithm
     >>> for pattern, ps in sorted(miner.getPatterns().items()):
@@ -386,33 +467,41 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ['milk', 'bread'] 2
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
-    ``periodicSupport``:
+    ``minPS``:
 
     >>> miner.save("partialPeriodicPatterns.txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
     (3, 2)
 
-    From a terminal, the program reads ``inputFile``, mines it with ``periodicSupport`` and ``period`` and writes
+    From a terminal, the program reads ``inputFile``, mines it with ``minPS`` and ``maxPer`` and writes
     the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
     .. code-block:: console
 
        $ python -m PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth inputFile outputFile periodicSupport period [sep]
     """
+    _resultsTitle = 'Total number of Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _frameStyle = 'spacedStripped'
+    _textStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _periodicSupport = str()
     _period = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    @_renamedParameters('periodicSupport', 'period')
+    def __init__(self, iFile, minPS, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, minPS, maxPer, sep)
 
     def _creatingItemSets(self):
         """
@@ -430,15 +519,15 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                     self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _periodicFrequentOneItem(self):
         """
@@ -447,14 +536,13 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
         :returns: return the one-length periodic frequent patterns
         """
-        global _periodicSupport,_period
         timeStamps = {}
         for tr in self._Database:
             for item in dict.fromkeys(tr[1:]):
                 timeStamps.setdefault(item, []).append(int(tr[0]))
         self._recordCandidates((self._changeDic[item],) for item in timeStamps)
-        data = {k: _Tree.getSupportAndPeriod(v) for k, v in timeStamps.items()}
-        data = {k: v for k, v in data.items() if v[0] >= _periodicSupport}
+        data = {k: _Tree.getSupportAndPeriod(v, self._period) for k, v in timeStamps.items()}
+        data = {k: v for k, v in data.items() if v[0] >= self._periodicSupport}
         pfList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         return data, pfList
@@ -552,16 +640,6 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._Database=newDatabase
         return rechangeDic
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self.mine()
-
     def mine(self):
         """Mine the complete set of partial periodic patterns from the input database.
 
@@ -577,7 +655,6 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
-        #global _minSup, _maxPer, _lno,_period,_periodicSupport
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         if self._iFile is None:
@@ -585,7 +662,8 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         if self._periodicSupport is None:
             raise Exception("Please enter the Periodic Support")
         self._creatingItemSets()
-        self._Database = [line for line in self._Database if line]
+        # a pattern is a set of items, so an item repeated within a transaction counts once
+        self._Database = [[line[0], *dict.fromkeys(line[1:])] for line in self._Database if line]
         changeDic = self._convertNumber()
         self._changeDic = changeDic
         # convert from the user's inputs, so that a second mine() gives the same result; a threshold that no
@@ -594,8 +672,6 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
         self._periodicSupport = self._convert(self._periodicSupportInput)
         self._period = self._convert(self._periodInput)
-        global _periodicSupport, _period, _lno
-        _periodicSupport, _period, _lno = self._periodicSupport, self._period, len(self._Database)
 
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
@@ -603,6 +679,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         Tree._store = self._candidateStore()
+        Tree._periodicSupport, Tree._period = self._periodicSupport, self._period
         Tree._names = {rank: changeDic[item] for rank, item in self._rankedUp.items()}
         patterns = Tree.generatePatterns([])
 
@@ -615,93 +692,6 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Periodic Frequent patterns were generated successfully using PPGrowth algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``periodicSupport``:
-
-            * ``periodicSupport`` (int) -- periodic support of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the partial periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the periodicsupport of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

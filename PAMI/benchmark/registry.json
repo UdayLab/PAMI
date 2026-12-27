@@ -126,13 +126,9 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
-      "knownFailures": {
-        "parallelPFPGrowth": "Parses every item as an integer (int(y) in the Spark map), so it cannot read databases whose items are names, such as the GEOPAM cases; it also needs Apache Spark."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -258,9 +254,7 @@
       "requiredValues": 1,
       "aliases": {},
       "exclude": {},
-      "knownFailures": {
-        "SpatialECLAT_old": "Legacy copy kept for reference; superseded by SpatialECLAT, which passes. It returns wrong supports on all cases."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -385,9 +379,7 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
       "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
@@ -529,9 +521,7 @@
       "exclude": {
         "MFFIMiner": "Mines another pattern type (multipleFuzzyFrequent): it keeps every label of an item."
       },
-      "knownFailures": {
-        "FFIMiner_old": "Legacy copy kept for reference; superseded by FFIMiner, which passes. Its constructor needs a separate membership-function file (fuzFile), an older input format."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -644,13 +634,9 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
-      "knownFailures": {
-        "FPFPMiner_old": "Legacy copy kept for reference; superseded by FPFPMiner, which passes. It fails with IndexError on the GEOPAM cases."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -776,9 +762,7 @@
       "requiredValues": 1,
       "aliases": {},
       "exclude": {},
-      "knownFailures": {
-        "FFSPMiner_old": "Legacy copy kept for reference; superseded by FFSPMiner, which passes. It fails with IndexError on the GEOPAM cases."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -903,13 +887,9 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
-      "knownFailures": {
-        "FGPFPMiner_old": "Legacy copy kept for reference; superseded by FGPFPMiner, which passes. Its constructor needs a separate membership-function file (FuzFile), an older input format."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {

@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,8 +24,8 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.georeferencedFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _FPNode:
@@ -58,10 +58,7 @@ class _FPNode:
         self.node_link = None
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
+class FSPGrowth(_ab._spatialFrequentPatterns):
     r"""Geo-referenced frequent pattern mining with the frequent spatial pattern growth (FSP-growth) algorithm.
 
     FSP-growth [1]_ discovers the complete set of geo-referenced frequent patterns (GFPs) in a transactional
@@ -84,7 +81,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row). An item without a line has no neighbours.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -93,6 +90,41 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FSPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -111,13 +143,11 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The database is scanned to count the support of every item, and the frequent items are ordered by descending
-    support (ties broken by name). The mining engine builds a compact, parent-linked FP-tree with a header table,
-    and grows the patterns recursively from weighted conditional pattern bases, starting from the least frequent
-    item. The neighbourhood constraint is enforced during the recursion and not only at output time: an item of a
-    conditional base extends the prefix only if it belongs to :math:`\bigcap_{i \in P} (N(i) \cup \{i\})`, the
-    common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
-    cannot be added.
+    The common neighbours of a pattern :math:`P` are :math:`C(P) = \bigcap_{i \in P} (N(i) \cup \{i\})`, the items
+    that can be added to :math:`P` without breaking the pairwise neighbourhood. An FP-tree is a prefix tree whose
+    root is empty and whose every other node stores an item and a count; the conditional pattern base of an item
+    :math:`x` with respect to a prefix :math:`P` is the multiset of the prefix paths of the nodes of :math:`x` in
+    the FP-tree of :math:`P`, each weighted by the count of its node.
 
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
@@ -126,6 +156,52 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
     This optimized, API-compatible implementation retains that public interface while replacing the
     internal mining engine.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    FSP-growth partitions the database recursively into conditional databases, as FP-growth does, and enforces the
+    neighbourhood constraint at every level of the recursion, so that a conditional FP-tree never holds an item
+    that cannot extend its prefix. The algorithm has the following steps.
+
+    1. *Input.* The transactions are read, duplicate items of a transaction removed, and the neighbourhood file is
+       reduced to the pairs of mutual neighbours; every item is its own neighbour.
+    2. *Support of the items.* One scan counts the support of every item. The frequent items are ordered by
+       descending support, ties broken by name; this order fixes the order of the items in every tree.
+    3. *Conditional database.* The recursion receives a weighted conditional database (initially every transaction
+       with weight 1) and a prefix :math:`P` (initially empty). It computes the local support of every item, keeps
+       the items whose local support reaches minSup and, if :math:`P` is not empty, only those that belong to
+       :math:`C(P)`, and inserts the transactions, restricted to the kept items and sorted, into an FP-tree with a
+       header table that links the nodes of every item.
+    4. *Pattern growth.* For every item :math:`x` of the tree, from the least to the most frequent, the pattern
+       :math:`P \cup \{x\}` is output with the local support of :math:`x`. The prefix paths of the nodes of
+       :math:`x`, weighted by their counts, form the conditional pattern base of :math:`x`, which is mined
+       recursively with the prefix :math:`P \cup \{x\}`.
+    5. *Termination.* A branch ends when a conditional pattern base is empty or has no kept item. The patterns are
+       joined into strings of item names and returned by :meth:`getPatterns`.
+
+    *Pruning.* An item whose local support in the base of :math:`P` is below minSup is removed, since every pattern
+    that contains it and :math:`P` is infrequent; an item outside :math:`C(P)` is removed, since every pattern that
+    contains it and :math:`P` has two items that are not neighbours. Both removals are therefore safe.
+
+    *Invariant.* Every item of the FP-tree of a prefix :math:`P` precedes every item of :math:`P` in the order of
+    step 2 and belongs to :math:`C(P)`, which implies that every pattern output is pairwise neighbouring and is
+    generated exactly once, in the branch of its least frequent item. Unlike FP-growth, the implementation has no
+    shortcut for a tree that is a single path.
+
+    *Running example* (the database of the Examples, minSup = 3). The order is Point(0 0):6, Point(0 1):5,
+    Point(1 0):5, Point(2 0):4 and Point(5 5):3. The base of Point(5 5) gives the local supports 2 to
+    Point(0 0), Point(1 0) and Point(2 0) and 1 to Point(0 1), so no pattern extends it. In the base of Point(2 0),
+    Point(0 0) has local support 4, but it is removed, since it is not a neighbour of Point(2 0); this is the
+    frequent set {Point(0 0), Point(2 0)} that is not a GFP. The base of Point(1 0) keeps Point(0 0) and Point(0 1),
+    both with local support 4, and the base of Point(0 1) within it, {Point(0 0)} with weight 3, gives
+    {Point(0 0), Point(0 1), Point(1 0)} with support 3. The base of Point(0 1) gives {Point(0 0), Point(0 1)} with
+    support 4, which completes the nine patterns of the Examples.
 
     References
     ----------
@@ -179,11 +255,11 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
        $ python -m PAMI.georeferencedFrequentPattern.basic.FSPGrowth inputFile outputFile neighbourFile minSup [sep]
     """
+    _frameStyle = 'spaced'
 
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _nFile = " "
     _oFile = " "
@@ -191,9 +267,6 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     _lno = 0
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _neighbourList = {}
-    _fpList = []
 
     def __init__(self, iFile, nFile, minSup, sep="\t"):
         super().__init__(iFile, nFile, minSup, sep)
@@ -246,12 +319,12 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             if self._iFile.empty:
                 print("its empty..")
             columns = self._iFile.columns.values.tolist()
+            _dbIO.checkColumns(self._iFile, type(self).__name__, 'transactional',
+                               columns=(("Transactions", "Patterns"),))
             if "Transactions" in columns:
                 raw = self._iFile["Transactions"].tolist()
-            elif "Patterns" in columns:
-                raw = self._iFile["Patterns"].tolist()
             else:
-                raw = []
+                raw = self._iFile["Patterns"].tolist()
 
             for transaction in raw:
                 if isinstance(transaction, str):
@@ -309,6 +382,9 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
             item_col = next((c for c in ("items", "item", "Items", "Item") if c in columns), None)
             neigh_col = next((c for c in ("Neighbours", "neighbors", "NeighboursMap", "neighbours") if c in columns), None)
+            _dbIO.checkColumns(self._nFile, type(self).__name__, 'neighbourhood', argument='nFile',
+                               columns=(("items", "item", "Items", "Item"),
+                                        ("Neighbours", "neighbors", "NeighboursMap", "neighbours")))
 
             if item_col is not None and neigh_col is not None:
                 items = self._nFile[item_col].tolist()
@@ -552,17 +628,6 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             return "\t".join(str(x) for x in pattern)
         return str(pattern)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for the mining process. "
-                "Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of geo-referenced frequent patterns from the input database.
 
@@ -610,85 +675,24 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Frequent Spatial Patterns successfully generated using FSPGrowth")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-        data = []
-        for pattern, support in self._finalPatterns.items():
-            data.append([pattern.replace("\t", " "), support])
-        return _ab._pd.DataFrame(data, columns=["Patterns", "Support"])
-
-    def save(self, oFile, fileFormat="csv"):
+    @_renamedParameters('oFile')
+    def save(self, outFile, fileFormat="csv"):
         """Write the geo-referenced frequent patterns to a file.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self._oFile = oFile
+        self._oFile = outFile
         with open(self._oFile, "w+", encoding="utf-8") as writer:
             for pattern, support in self._finalPatterns.items():
                 writer.write("%s:%s \n" % (pattern.strip(), str(support)))
-
-    def getPatterns(self):
-        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 class SpatialFPGrowth(FSPGrowth):
     r"""Geo-referenced frequent pattern mining with FSP-growth under its former name SpatialFPGrowth.
@@ -710,7 +714,7 @@ class SpatialFPGrowth(FSPGrowth):
         separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row). An item without a line has no neighbours.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -719,6 +723,41 @@ class SpatialFPGrowth(FSPGrowth):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SpatialFPGrowth", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -736,13 +775,11 @@ class SpatialFPGrowth(FSPGrowth):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The database is scanned to count the support of every item, and the frequent items are ordered by descending
-    support (ties broken by name). The mining engine builds a compact, parent-linked FP-tree with a header table,
-    and grows the patterns recursively from weighted conditional pattern bases, starting from the least frequent
-    item. The neighbourhood constraint is enforced during the recursion and not only at output time: an item of a
-    conditional base extends the prefix only if it belongs to :math:`\bigcap_{i \in P} (N(i) \cup \{i\})`, the
-    common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
-    cannot be added.
+    The common neighbours of a pattern :math:`P` are :math:`C(P) = \bigcap_{i \in P} (N(i) \cup \{i\})`, the items
+    that can be added to :math:`P` without breaking the pairwise neighbourhood. An FP-tree is a prefix tree whose
+    root is empty and whose every other node stores an item and a count; the conditional pattern base of an item
+    :math:`x` with respect to a prefix :math:`P` is the multiset of the prefix paths of the nodes of :math:`x` in
+    the FP-tree of :math:`P`, each weighted by the count of its node.
 
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
@@ -751,6 +788,53 @@ class SpatialFPGrowth(FSPGrowth):
     The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
     This optimized, API-compatible implementation retains that public interface while replacing the
     internal mining engine.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    SpatialFPGrowth inherits :meth:`mine` from :class:`FSPGrowth` unchanged. FSP-growth partitions the
+    database recursively into conditional databases, as FP-growth does, and enforces the neighbourhood
+    constraint at every level of the recursion, so that a conditional FP-tree never holds an item that
+    cannot extend its prefix. The algorithm has the following steps.
+
+    1. *Input.* The transactions are read, duplicate items of a transaction removed, and the neighbourhood file is
+       reduced to the pairs of mutual neighbours; every item is its own neighbour.
+    2. *Support of the items.* One scan counts the support of every item. The frequent items are ordered by
+       descending support, ties broken by name; this order fixes the order of the items in every tree.
+    3. *Conditional database.* The recursion receives a weighted conditional database (initially every transaction
+       with weight 1) and a prefix :math:`P` (initially empty). It computes the local support of every item, keeps
+       the items whose local support reaches minSup and, if :math:`P` is not empty, only those that belong to
+       :math:`C(P)`, and inserts the transactions, restricted to the kept items and sorted, into an FP-tree with a
+       header table that links the nodes of every item.
+    4. *Pattern growth.* For every item :math:`x` of the tree, from the least to the most frequent, the pattern
+       :math:`P \cup \{x\}` is output with the local support of :math:`x`. The prefix paths of the nodes of
+       :math:`x`, weighted by their counts, form the conditional pattern base of :math:`x`, which is mined
+       recursively with the prefix :math:`P \cup \{x\}`.
+    5. *Termination.* A branch ends when a conditional pattern base is empty or has no kept item. The patterns are
+       joined into strings of item names and returned by :meth:`getPatterns`.
+
+    *Pruning.* An item whose local support in the base of :math:`P` is below minSup is removed, since every pattern
+    that contains it and :math:`P` is infrequent; an item outside :math:`C(P)` is removed, since every pattern that
+    contains it and :math:`P` has two items that are not neighbours. Both removals are therefore safe.
+
+    *Invariant.* Every item of the FP-tree of a prefix :math:`P` precedes every item of :math:`P` in the order of
+    step 2 and belongs to :math:`C(P)`, which implies that every pattern output is pairwise neighbouring and is
+    generated exactly once, in the branch of its least frequent item. Unlike FP-growth, the implementation has no
+    shortcut for a tree that is a single path.
+
+    *Running example* (the database of the Examples, minSup = 3). The order is Point(0 0):6, Point(0 1):5,
+    Point(1 0):5, Point(2 0):4 and Point(5 5):3. The base of Point(5 5) gives the local supports 2 to
+    Point(0 0), Point(1 0) and Point(2 0) and 1 to Point(0 1), so no pattern extends it. In the base of Point(2 0),
+    Point(0 0) has local support 4, but it is removed, since it is not a neighbour of Point(2 0); this is the
+    frequent set {Point(0 0), Point(2 0)} that is not a GFP. The base of Point(1 0) keeps Point(0 0) and Point(0 1),
+    both with local support 4, and the base of Point(0 1) within it, {Point(0 0)} with weight 3, gives
+    {Point(0 0), Point(0 1), Point(1 0)} with support 3. The base of Point(0 1) gives {Point(0 0), Point(0 1)} with
+    support 4, which completes the nine patterns of the Examples.
 
     References
     ----------

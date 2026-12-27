@@ -36,16 +36,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -56,10 +56,9 @@ from abc import ABC
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import *
 #import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
+class PPF_DFS(partialPeriodicPatterns):
     """
     :Description:   PPF_DFS is algorithm to mine the partial periodic frequent patterns.
 
@@ -77,7 +76,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                    Controls the maximum number of transactions in which any two items within a pattern can reappear.
 
     :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
     :Attributes:
 
@@ -111,23 +110,23 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     :Methods:
 
         getPer_Sup(tids)
-            caluclate ip / (sup+1)
+            calculate ip / (sup+1)
         getPerSup(tids)
-            caluclate ip
+            calculate ip
         oneItems(path)
             scan all lines in database
         save(prefix,suffix,tidsetx)
             save prefix pattern with support and periodic ratio
         Generation(prefix, itemsets, tidsets)
-            Userd to implement prefix class equibalence method to generate the periodic patterns recursively
+            Used to implement prefix class equivalence method to generate the periodic patterns recursively
         mine()
             Mining process will start from here
         getPartialPeriodicPatterns()
             Complete set of patterns will be retrieved with this function
         save(ouputFile)
-            Complete set of frequent patterns will be loaded in to an ouput file
+            Complete set of frequent patterns will be loaded in to an output file
         getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to an ouput file
+            Complete set of frequent patterns will be loaded in to an output file
         getMemoryUSS()
             Total amount of USS memory consumed by the mining process will be retrieved from this function
         getMemoryRSS()
@@ -180,66 +179,56 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     """
 
     __path = ' '
-    _partialPeriodicPatterns__iFile = ' '
-    _partialPeriodicPatterns__oFile = ' '
-    _partialPeriodicPatterns__sep = str()
-    _partialPeriodicPatterns__minSup = str()
-    _partialPeriodicPatterns__maxPer = str()
-    _partialPeriodicPatterns__minPR = str()
-    __tidlist = {}
     __last = 0
     __lno = 0
-    __mapSupport = {}
-    _partialPeriodicPatterns__finalPatterns = {}
-    __runTime = float()
-    _partialPeriodicPatterns__memoryUSS = float()
-    _partialPeriodicPatterns__memoryRSS = float()
-    _partialPeriodicPatterns__startTime = float()
-    _partialPeriodicPatterns__endTime = float()
-    __Database = []
+
+    def __init__(self, iFile, minSup, maxPer, minPR, sep='\t'):
+        self.__tidlist = {}
+        self.__mapSupport = {}
+        self.__Database = []
+        super().__init__(iFile, minSup, maxPer, minPR, sep)
 
     def __creatingItemSets(self):
         """
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._partialPeriodicPatterns__iFile, pd.DataFrame):
+        if isinstance(self._iFile, pd.DataFrame):
             timeStamp, data = [], []
-            if self._partialPeriodicPatterns__iFile.empty:
+            if self._iFile.empty:
                 print("its empty..")
-            iList = self._partialPeriodicPatterns__iFile.columns.values.tolist()
+            iList = self._iFile.columns.values.tolist()
             if 'ts' or 'TS' in iList:
-                timeStamp = self._partialPeriodicPatterns__iFile['timeStamps'].tolist()
+                timeStamp = self._iFile['timeStamps'].tolist()
             if 'Transactions' in iList:
-                data = self._partialPeriodicPatterns__iFile['Transactions'].tolist()
+                data = self._iFile['Transactions'].tolist()
             if 'Patterns' in iList:
-                data = self._partialPeriodicPatterns__iFile['Patterns'].tolist()
+                data = self._iFile['Patterns'].tolist()
             for iList in range(len(data)):
                 tr = [timeStamp[iList]]
                 tr.append(data[iList])
                 self.__Database.append(tr)
             self.__lno = len(self.__Database)
 
-        if isinstance(self._partialPeriodicPatterns__iFile, str):
-            if validators.url(self._partialPeriodicPatterns__iFile):
-                data = urlopen(self._partialPeriodicPatterns__iFile)
+        if isinstance(self._iFile, str):
+            if validators.url(self._iFile):
+                data = urlopen(self._iFile)
                 for line in data:
                     self.__lno += 1
                     line = line.decode("utf-8")
-                    temp = [i_.rstrip() for i_ in line.split(self._partialPeriodicPatterns__sep)]
+                    temp = [i_.rstrip() for i_ in line.split(self._sep)]
                     temp = [x for x in temp if x]
                     self.__Database.append(temp)
             else:
                 try:
-                    with open(self._partialPeriodicPatterns__iFile, 'r', encoding='utf-8') as f:
+                    with open(self._iFile, 'r', encoding='utf-8') as f:
                         for line in f:
                             self.__lno += 1
-                            temp = [i__.rstrip() for i__ in line.split(self._partialPeriodicPatterns__sep)]
+                            temp = [i__.rstrip() for i__ in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     
 
     def __getPer_Sup(self, tids):
@@ -258,21 +247,21 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         #cur = 0
         if len(tids) == 0:
             return 0
-        if abs(0 - tids[0]) <= self._partialPeriodicPatterns__maxPer:
+        if abs(0 - tids[0]) <= self._maxPer:
             sup += 1
         for j in range(len(tids) - 1):
             k = j + 1
             per = abs(tids[k] - tids[j])
-            if per <= self._partialPeriodicPatterns__maxPer:
+            if per <= self._maxPer:
                 sup += 1
             #cur = tids[j]
-        if abs(self.__last - tids[len(tids) - 1]) <= self._partialPeriodicPatterns__maxPer:
+        if abs(self.__last - tids[len(tids) - 1]) <= self._maxPer:
             sup += 1
         if sup == 0:
             return 0
         return sup / (len(tids) + 1)
 
-    def _partialPeriodicPatterns__getPerSup(self, tids):
+    def _getPerSup(self, tids):
         """
         calculate ip of a pattern
 
@@ -288,14 +277,14 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         #cur = 0
         if len(tids) == 0:
             return 0
-        if abs(0 - tids[0]) <= self._partialPeriodicPatterns__maxPer:
+        if abs(0 - tids[0]) <= self._maxPer:
             sup += 1
         for j in range(len(tids) - 1):
             i_ = j + 1
             per = abs(tids[i_] - tids[j])
-            if per <= self._partialPeriodicPatterns__maxPer:
+            if per <= self._maxPer:
                 sup += 1
-        if abs(tids[len(tids) - 1] - self.__last) <= self._partialPeriodicPatterns__maxPer:
+        if abs(tids[len(tids) - 1] - self.__last) <= self._maxPer:
             sup += 1
         if sup == 0:
             return 0
@@ -328,9 +317,9 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :return: support list each item
         """
         #id1 = 0
-        self._partialPeriodicPatterns__maxPer = self.__convert(self._partialPeriodicPatterns__maxPer)
-        self._partialPeriodicPatterns__minSup = self.__convert(self._partialPeriodicPatterns__minSup)
-        self._partialPeriodicPatterns__minPR = float(self._partialPeriodicPatterns__minPR)
+        self._maxPer = self.__convert(self._maxPer)
+        self._minSup = self.__convert(self._minSup)
+        self._minPR = float(self._minPR)
         for line in self.__Database:
             self.__lno += 1
             s = line
@@ -338,13 +327,13 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             self.__last = max(self.__last, n)
             for k_ in range(1, len(s)):
                 si = s[k_]
-                if abs(0 - n) <= self._partialPeriodicPatterns__maxPer:
+                if abs(0 - n) <= self._maxPer:
                     if si not in self.__mapSupport:
                         self.__mapSupport[si] = [1, 1, n]
                         self.__tidlist[si] = [n]
                     else:
                         lp = abs(n - self.__mapSupport[si][2])
-                        if lp <= self._partialPeriodicPatterns__maxPer:
+                        if lp <= self._maxPer:
                             self.__mapSupport[si][0] += 1
                         self.__mapSupport[si][1] += 1
                         self.__mapSupport[si][2] = n
@@ -355,17 +344,17 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                         self.__tidlist[si] = [n]
                     else:
                         lp = abs(n - self.__mapSupport[si][2])
-                        if lp <= self._partialPeriodicPatterns__maxPer:
+                        if lp <= self._maxPer:
                             self.__mapSupport[si][0] += 1
                         self.__mapSupport[si][1] += 1
                         self.__mapSupport[si][2] = n
                         self.__tidlist[si].append(n)
         for x, y in self.__mapSupport.items():
             lp = abs(self.__last - self.__mapSupport[x][2])
-            if lp <= self._partialPeriodicPatterns__maxPer:
+            if lp <= self._maxPer:
                 self.__mapSupport[x][0] += 1
         self.__mapSupport = {k: [v[1], v[0]] for k, v in self.__mapSupport.items() if
-                             v[1] >= self._partialPeriodicPatterns__minSup and v[0] / (self._partialPeriodicPatterns__minSup + 1) >= self._partialPeriodicPatterns__minPR}
+                             v[1] >= self._minSup and v[0] / (self._minSup + 1) >= self._minPR}
         plist = [key for key, value in sorted(self.__mapSupport.items(), key=lambda x_: (x_[1][0], x_[0]), reverse=True)]
         self._recordCandidates((item,) for item in self.__tidlist)
         return plist
@@ -385,14 +374,14 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             prefix = suffix
         else:
             prefix = prefix + suffix
-        val = self._partialPeriodicPatterns__getPerSup(tidsetx)
+        val = self._getPerSup(tidsetx)
         val1 = self.__getPer_Sup(tidsetx)
-        if len(tidsetx) >= self._partialPeriodicPatterns__minSup and val / (len(tidsetx) + 1) >= self._partialPeriodicPatterns__minPR:
-            self._partialPeriodicPatterns__finalPatterns[tuple(prefix)] = [len(tidsetx), val1]
+        if len(tidsetx) >= self._minSup and val / (len(tidsetx) + 1) >= self._minPR:
+            self._finalPatterns[tuple(prefix)] = [len(tidsetx), val1]
 
     def __Generation(self, prefix, itemsets, tidsets):
         """
-        here equibalence class is followed amd checks from the patterns generated for periodic frequent patterns.
+        here equivalence class is followed amd checks from the patterns generated for periodic frequent patterns.
         :param prefix: main equivalence prefix
         :type prefix: periodic-frequent item or pattern
         :param itemsets: patterns which are items combined with prefix and satisfy the periodicity
@@ -419,17 +408,13 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 tidsetj = tidsets[j]
                 self._recordCandidate(tuple(prefix) + (itemx, itemj))
                 y = list(set(tidsetx) & set(tidsetj))
-                val = self._partialPeriodicPatterns__getPerSup(y)
-                if len(y) >= self._partialPeriodicPatterns__minSup and val / (self._partialPeriodicPatterns__minSup + 1) >= self._partialPeriodicPatterns__minPR:
+                val = self._getPerSup(y)
+                if len(y) >= self._minSup and val / (self._minSup + 1) >= self._minPR:
                     classItemsets.append(itemj)
                     classtidsets.append(y)
             newprefix = list(set(itemsetx)) + prefix
             self.__Generation(newprefix, classItemsets, classtidsets)
             self.__save(prefix, list(set(itemsetx)), tidsetx)
-
-    def startMine(self):
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """
@@ -437,11 +422,11 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         performs prefix equivalence to form the combinations and generates closed periodic frequent patterns.
         """
         self._resetCandidatePatterns()
-        self.__path = self._partialPeriodicPatterns__iFile
-        self._partialPeriodicPatterns__startTime = time.time()
+        self.__path = self._iFile
+        self._startTime = time.time()
         self.__creatingItemSets()
         plist = self.__oneItems()
-        self._partialPeriodicPatterns__finalPatterns = {}
+        self._finalPatterns = {}
         for i__ in range(len(plist)):
             itemx = plist[i__]
             tidsetx = self.__tidlist[itemx]
@@ -453,43 +438,18 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 tidsetj = self.__tidlist[itemj]
                 self._recordCandidate((itemx, itemj))
                 y1 = list(set(tidsetx) & set(tidsetj))
-                val = self._partialPeriodicPatterns__getPerSup(y1)
-                if len(y1) >= self._partialPeriodicPatterns__minSup and val / (self._partialPeriodicPatterns__minSup + 1) >= self._partialPeriodicPatterns__minPR:
+                val = self._getPerSup(y1)
+                if len(y1) >= self._minSup and val / (self._minSup + 1) >= self._minPR:
                     itemsets.append(itemj)
                     tidsets.append(y1)
             self.__Generation(itemsetx, itemsets, tidsets)
             self.__save(None, itemsetx, tidsetx)
-        self._partialPeriodicPatterns__endTime = time.time()
-        self.__runTime = self._partialPeriodicPatterns__endTime - self._partialPeriodicPatterns__startTime
+        self._endTime = time.time()
         process = psutil.Process(os.getpid())
-        self._partialPeriodicPatterns__memoryUSS = float()
-        self._partialPeriodicPatterns__memoryRSS = float()
-        self._partialPeriodicPatterns__memoryUSS = process.memory_full_info().uss
-        self._partialPeriodicPatterns__memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self._partialPeriodicPatterns__memoryUSS
-
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self._partialPeriodicPatterns__memoryRSS
-
-    def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
-        """
-
-        return self.__runTime
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def getPatternsAsDataFrame(self):
         """
@@ -500,7 +460,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         dataframe = {}
         data = []
-        for a, b in self._partialPeriodicPatterns__finalPatterns.items():
+        for a, b in self._finalPatterns.items():
             if len(a) == 1:
                 pattern = f'{a[0]}'
             else:
@@ -517,9 +477,9 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :param outFile: name of the output file
         :type outFile: csv file
         """
-        self._partialPeriodicPatterns__oFile = outFile
-        writer = open(self._partialPeriodicPatterns__oFile, 'w+')
-        for x, y in self._partialPeriodicPatterns__finalPatterns.items():
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
+        for x, y in self._finalPatterns.items():
             if len(x) == 1:
                 writer.write(f'{x[0]}:{y[0]}:{y[1]}\n')
             else:
@@ -529,22 +489,6 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 writer.write(f':{y[0]}:{y[1]}\n')
             # s1 = str(x) + ":" + str(y)
             # writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
-        """
-        return self._partialPeriodicPatterns__finalPatterns
-
-    def printResults(self):
-        """
-        this function is used to print the results
-        """
-        print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 if __name__ == "__main__":
     if len(sys.argv) in (6, 7):

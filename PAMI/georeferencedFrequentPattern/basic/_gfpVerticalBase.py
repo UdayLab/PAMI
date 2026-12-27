@@ -7,9 +7,11 @@ input (another file format, a URL or a DataFrame) is first read by FSPGrowth's r
 import os
 import tempfile
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import FSPGrowth, _ab
 
 
+@_deprecatedAttributes(phases='_phases')
 class _GFPVerticalMiner(FSPGrowth):
     _engine = None          # class of the miner in _gfpVerticalCore or _gfpVerticalParCore
     _label = ""
@@ -17,7 +19,7 @@ class _GFPVerticalMiner(FSPGrowth):
     def __init__(self, iFile, nFile, minSup, sep="\t", **options):
         super().__init__(iFile, nFile, minSup, sep)
         self._options = options
-        self.phases = {}
+        self._phases = {}
 
     @staticmethod
     def _isLocalFile(f):
@@ -72,13 +74,9 @@ class _GFPVerticalMiner(FSPGrowth):
         self._lno = m.n
         self._minSup = m.minSup
         self._finalPatterns = m.getPatterns()
-        self.phases = getattr(m, "phases", {})
+        self._phases = getattr(m, "phases", {})
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Geo-referenced frequent patterns successfully generated using " + self._label)
-
-    def startMine(self):
-        """Mine the complete set of GFPs and their supports (same as mine())."""
-        self.mine()

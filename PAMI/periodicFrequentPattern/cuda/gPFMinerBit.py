@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -35,12 +35,11 @@ from pycuda.compiler import SourceModule
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 
 supportAndPeriod = SourceModule(r"""
 
-__global__ void supportAndPeriod(unsigned long long int *bitArray, // containing transactions
+__global__ void supportAndPeriod(unsigned long long int *bitArray, // one bit per transaction, for every item
                                 unsigned long long int *support, // for support
                                 unsigned long long int *period, // for period
                                 unsigned long long int *thingsToCompare, // for things to compare
@@ -49,64 +48,48 @@ __global__ void supportAndPeriod(unsigned long long int *bitArray, // containing
                                 unsigned long long int numberOfBits, // for number of bits
                                 unsigned long long int numberOfElements, // for number of elements
                                 unsigned long long int maxPeriod, // for max period
-                                unsigned long long int maxTimeStamp){
+                                unsigned long long int maxTimeStamp, // the largest timestamp, ts_fin
+                                unsigned long long int *timeStamps){ // timestamp of every transaction, in bit order
 
+        // bit numberOfBits - 1 - r % numberOfBits of word r / numberOfBits stands for the r-th transaction in the
+        // order of timestamps, so that the AND of the vectors of the items marks the transactions that contain them
         unsigned long long int threadIDX = blockIdx.x * blockDim.x + threadIdx.x;
 
         if (threadIDX > numberOfThingsToCompare-2) return;
 
         unsigned long long int holder = 0;
         unsigned long long int supportCounter = 0;
-        unsigned long long int periodCounter = 0;
-        unsigned long long int numbersCounter = 0;
-        short int bitRepresentation[64];
-        short int index = numberOfBits - 1;
+        unsigned long long int periodicity = 0;
+        unsigned long long int previous = 0; // ts_ini = 0, so that the first period is ts_1 - 0
 
-        for(int i = 0; i < numberOfElements; i++){
+        for (unsigned long long int i = 0; i < numberOfElements; i++){
             // intersection
             holder = bitArray[thingsToCompare[thingsToCompareIndex[threadIDX]] * numberOfElements + i];
-            for (int j = thingsToCompareIndex[threadIDX]+1; j < thingsToCompareIndex[threadIDX + 1]; j++){
+            for (unsigned long long int j = thingsToCompareIndex[threadIDX]+1; j < thingsToCompareIndex[threadIDX + 1]; j++){
                 holder = holder & bitArray[thingsToCompare[j] * numberOfElements + i];
             }
+            if (holder == 0) continue;
+            supportCounter += __popcll(holder);
 
-            // empty bitRepresentation
-            for (int j = 0; j < 64; j++){
-                bitRepresentation[j] = 0;
-            }
-
-            // conversion to bit representation
-            index = numberOfBits - 1;
-            while (holder > 0){
-                bitRepresentation[index] = holder % 2;
-                holder = holder / 2;
-                index--;
-            }
-
-            // counting period
-            for (int j = 0; j < numberOfBits; j++){
-                periodCounter++;
-                numbersCounter++;
-                if (periodCounter > maxPeriod){
-                    period[threadIDX] = periodCounter;
-                    support[threadIDX] = supportCounter;
-                    return;
-                }
-                if (bitRepresentation[j] == 1){
-                    supportCounter++;
-                    if (periodCounter > period[threadIDX]) period[threadIDX] = periodCounter;
-                    periodCounter = 0;
-                }
-                if (numbersCounter == maxTimeStamp){
-                    // the last period, ts_fin - ts_m, only counts if it is the largest one
-                    support[threadIDX] = supportCounter;
-                    if (periodCounter > period[threadIDX]) period[threadIDX] = periodCounter;
-                    return;
+            // periods between the timestamps of consecutive transactions; one timestamp twice gives 0
+            for (unsigned long long int j = 0; j < numberOfBits; j++){
+                if ((holder >> (numberOfBits - 1 - j)) & 1ULL){
+                    unsigned long long int ts = timeStamps[i * numberOfBits + j];
+                    if (ts - previous > periodicity) periodicity = ts - previous;
+                    previous = ts;
                 }
             }
-
+            if (periodicity > maxPeriod){
+                // the periodicity can only grow: the candidate is aperiodic
+                period[threadIDX] = periodicity;
+                support[threadIDX] = supportCounter;
+                return;
+            }
         }
+        // the last period, ts_fin - ts_m
+        if (maxTimeStamp - previous > periodicity) periodicity = maxTimeStamp - previous;
         support[threadIDX] = supportCounter;
-        if (periodCounter > period[threadIDX]) period[threadIDX] = periodCounter;
+        period[threadIDX] = periodicity;
         return;
 
     }
@@ -115,11 +98,21 @@ __global__ void supportAndPeriod(unsigned long long int *bitArray, // containing
                                 )
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
+from PAMI import _transactionBits as _tb
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
-class gPFMinerBit(CandidatePatternsMixin):
+@_deprecatedAttributes(Patterns='_patterns', bitsToGen='_bitsToGen', bvnb='_bvnb', filePath='_filePath',
+                       gpuTimeStamps='_gpuTimeStamps', lengthOfArray='_lengthOfArray', maxPeriod='_maxPeriod',
+                       maxPeriodInput='_maxPeriodInput', maxTimeStamp='_maxTimeStamp', minSup='_minSup',
+                       minSupInput='_minSupInput', numberOfBits='_numberOfBits',
+                       numberOfTransactions='_numberOfTransactions', sep='_sep',
+                       supportAndPeriod='_supportAndPeriod', timeStamps='_timeStamps')
+class gPFMinerBit(_TabularPatternMiner):
 
     r"""Periodic-frequent pattern mining on a GPU with gPFMinerBit (ECLAT over bit vectors).
 
@@ -130,14 +123,14 @@ class gPFMinerBit(CandidatePatternsMixin):
 
     Parameters
     ----------
-    filePath : str, os.PathLike or pandas.DataFrame
+    iFile : str, os.PathLike or pandas.DataFrame
         Input temporal database, read through ``PAMI._databaseIO.openDatabase`` (a text file of any supported
         format, or a data frame with the columns ``TS`` and ``Transactions``). Every transaction is a positive
         integer timestamp followed by its items; the transactions may come in any order of timestamp.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
-    maxPeriod : int, float or str
+    maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
         a decimal point, is multiplied by the largest timestamp, and a str without a decimal point is read as an
         int.
@@ -148,6 +141,42 @@ class gPFMinerBit(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("gPFMinerBit", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``filePath`` (use ``iFile``) and ``maxPeriod`` (use ``maxPer``). They are still
+       accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -169,13 +198,61 @@ class gPFMinerBit(CandidatePatternsMixin):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`. The candidates of a
-    level are the pairs of patterns that share all items but the last; one CUDA thread computes the support and the
-    periodicity of one candidate. The class needs an NVIDIA GPU, the CUDA toolkit and PyCUDA (``pycuda``); its
-    module cannot be imported without them. :meth:`getGPUMemory` returns the device memory used. The example
-    below was not run on a GPU; it shows the calls only.
+    The transactions are ordered by timestamp, stably, so that transactions with one timestamp keep their input
+    order, and bit :math:`63 - r \bmod 64` of word :math:`\lfloor r / 64 \rfloor` of the vector of an item is set if
+    the item occurs in the :math:`r`-th transaction of that order; the kernel reads the timestamp of that transaction
+    from an array of the ordered timestamps. The bitwise AND of the vectors of the items of a pattern therefore marks
+    exactly the transactions that contain the pattern, so that its popcount is the support and transactions that
+    share a timestamp count separately, with a period of 0 between them, as in PF-ECLAT. The class needs an
+    NVIDIA GPU, the CUDA toolkit and PyCUDA (``pycuda``); its module cannot be imported without them.
+    :meth:`getGPUMemory` returns the device memory used. The example below was not run on a GPU; it shows the calls
+    only.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the items joined by a space) and
+    ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    gPFMinerBit enumerates the candidates level by level, as PF-ECLAT does, and evaluates all candidates of a
+    level in one kernel launch, one CUDA thread per candidate. The algorithm has the following steps.
+
+    1. *Items.* One scan orders the transactions by timestamp (stably) and collects, for every item, the positions
+       of its transactions in that order; every item is a candidate. The items are sorted in descending order of
+       support, and those with support at least minSup and periodicity at most maxPer are output and stored on the
+       GPU as bit vectors of :math:`\lceil |TDB| / 64 \rceil` words of 64 bits, one bit per transaction; the
+       ordered timestamps are copied to the GPU once.
+    2. *Join and prune of a level.* Two patterns of a level whose items agree except for the last are joined into
+       a candidate of the next length (the join step of Apriori), and a candidate is discarded before it is counted
+       unless every subset with one item less is a pattern of the level (the prune step); the candidates and the offsets of their items are copied to the GPU.
+    3. *Support and periodicity on the GPU.* The thread of a candidate forms, word by word, the bitwise AND of
+       the vectors of its items, adds its popcount to the support, and visits its set bits in increasing order; the
+       period of a set bit is the difference between the timestamp of its transaction and that of the previous set
+       bit (timestamp 0 for the first one), and the last period runs to :math:`ts_{fin}`. The scan stops after a
+       word in which the largest period exceeds maxPer, since the periodicity can then only exceed maxPer.
+    4. *Next level.* The candidates with support at least minSup and periodicity at most maxPer are output and
+       form the next level, which is mined recursively; since the support is anti-monotone and the periodicity is
+       monotone, a rejected candidate is not extended and the prune step loses no pattern, and every
+       periodic-frequent pattern with :math:`k + 1` items is the join of its two subsets that omit one of its last
+       two items, so that the search is complete. The search stops at an empty level.
+
+    Since a bit stands for a transaction and not for a timestamp, a candidate occurs only in the transactions that
+    contain all its items, and transactions that share a timestamp are counted separately, with a period of 0
+    between them; the support and the periodicity are those of PF-ECLAT also when timestamps repeat or the input is
+    not sorted by timestamp. A timestamp of 0 is allowed.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The items in descending order of
+    support are bread (support 5, periodicity 2), milk (4, 2), butter (3, 3) and jam (1, 4). The five
+    transactions, with the timestamps 1, 2, 3, 4 and 6, take the bit positions 0 to 4 of one word, so that bread
+    and milk are stored as vectors with the bits {0, 1, 2, 3, 4} and {0, 1, 3, 4}. The only candidate, (bread,
+    milk), has the AND {0, 1, 3, 4}, that is, the timestamps 1, 2, 4 and 6, hence support 4 and periodicity 2, and
+    the next level has no candidate. :meth:`getNumberOfCandidates` returns 5. This trace was reproduced by
+    compiling the CUDA C source of the kernel with g++ and running it on the CPU, since no GPU is available in the
+    test environment.
 
     References
     ----------
@@ -190,7 +267,7 @@ class gPFMinerBit(CandidatePatternsMixin):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.periodicFrequentPattern.cuda.gPFMinerBit import gPFMinerBit  # doctest: +SKIP
-    >>> miner = gPFMinerBit(db, minSup=3, maxPeriod=2)  # doctest: +SKIP
+    >>> miner = gPFMinerBit(db, minSup=3, maxPer=2)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
     >>> patterns = miner.getPatterns()  # doctest: +SKIP
 
@@ -201,23 +278,27 @@ class gPFMinerBit(CandidatePatternsMixin):
 
     .. code-block:: console
 
-       $ python -m PAMI.periodicFrequentPattern.cuda.gPFMinerBit inputFile minSup maxPeriod sep outputFile
+       $ python -m PAMI.periodicFrequentPattern.cuda.gPFMinerBit inputFile minSup maxPer sep outputFile
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _frameStyle = 'spaceJoined'
 
-    # the kernel is called as self.supportAndPeriod in __eclat
-    supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
+    # the kernel is called as self._supportAndPeriod in __eclat
+    _supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
-    def __init__(self, filePath, minSup, maxPeriod, sep="\t"):
-        self.filePath = filePath
-        self.sep = sep
-        self.minSupInput = minSup
-        self.minSup = minSup
-        self.Patterns = {}
-        self.maxPeriodInput = maxPeriod
-        self.maxPeriod = maxPeriod
+    @_renamedParameters('filePath', 'maxPeriod')
+    def __init__(self, iFile, minSup, maxPer, sep="\t"):
+        self._filePath = iFile
+        self._sep = sep
+        self._minSupInput = minSup
+        self._minSup = minSup
+        self._patterns = {}
+        self._maxPeriodInput = maxPer
+        self._maxPeriod = maxPer
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
         self.__GPU_MEM = 0
         self.__baseGPUMem = 0
         """
@@ -245,30 +326,27 @@ class gPFMinerBit(CandidatePatternsMixin):
 
         :return: dict: dictionary of the data
         """
-        basePattern = {}
-        self.maxTimeStamp = 0
-        numberOfTransactions = 0
-        with _dbIO.openDatabase(self.filePath, self.sep) as f:
-            reader = csv.reader(f, delimiter=self.sep)
+        database = []
+        _dbIO.checkColumns(self._filePath, 'gPFMinerBit', 'temporal', cells=True)
+        with _dbIO.openDatabase(self._filePath, self._sep) as f:
+            reader = csv.reader(f, delimiter=self._sep)
             for row in reader:
-                line = [str(item) for item in row if item != ""]
-                if not line:
-                    continue
-                numberOfTransactions += 1
-                timeStamp = int(line[0])
-                # the largest timestamp, not the one of the last line: the input need not be sorted
-                self.maxTimeStamp = max(self.maxTimeStamp, timeStamp)
-                line = line[1:]
-                for item in line:
-                    if item not in basePattern:
-                        basePattern[item] = [timeStamp]
-                    else:
-                        basePattern[item].append(timeStamp)
+                # a white-space line or token is no item
+                line = [str(item).strip() for item in row if str(item).strip()]
+                if line:
+                    database.append(line)
+        numberOfTransactions = len(database)
+        # one bit per transaction, in the order of timestamps, so that transactions with one timestamp stay
+        # distinct; the largest timestamp is taken over all lines, since the input need not be sorted
+        self._timeStamps, rows, self._maxTimeStamp = _tb.orderTransactions(database)
+        self._numberOfTransactions = numberOfTransactions
+        # every item is mapped to the positions of its transactions in that order
+        basePattern = rows
 
         # minSup is a count or a proportion of the number of transactions; maxPer is in timestamp units, so that a
         # proportion is one of the largest timestamp
-        self.minSup = self._convert(self.minSupInput, numberOfTransactions)
-        self.maxPeriod = self._convert(self.maxPeriodInput, self.maxTimeStamp)
+        self._minSup = self._convert(self._minSupInput, numberOfTransactions)
+        self._maxPeriod = self._convert(self._maxPeriodInput, self._maxTimeStamp)
         basePattern = dict(
             sorted(basePattern.items(), key=lambda x: len(x[1]), reverse=True))
 
@@ -302,11 +380,11 @@ class gPFMinerBit(CandidatePatternsMixin):
         per = 0
         # sort the array
         array = sorted(array)
-        array.append(self.maxTimeStamp)
+        array.append(self._maxTimeStamp)
 
         for tid in array:
             per = max(per, tid - cur)
-            if per > self.maxPeriod:
+            if per > self._maxPeriod:
                 break
             cur = tid
         return per
@@ -322,52 +400,32 @@ class gPFMinerBit(CandidatePatternsMixin):
             list: bit array
             list: index of the bit array
         """
-        self.bitsToGen = 0
-        self.numberOfBits = 64
-        if self.maxTimeStamp % self.numberOfBits == 0:
-            self.bitsToGen = self.maxTimeStamp // self.numberOfBits
-        else:
-            self.bitsToGen = self.maxTimeStamp // self.numberOfBits + 1
+        self._numberOfBits = 64
+        # one bit per transaction: bit 63 - r % 64 of word r // 64 stands for the r-th transaction in the order of
+        # timestamps
+        self._bitsToGen = _tb.numberOfWords(self._numberOfTransactions, self._numberOfBits)
+        self._lengthOfArray = self._bitsToGen
         index = 0
         index2id = []
         bitValues = []
-        for key, value in fileData.items():
-            if len(value) >= self.minSup and self.__getMaxPeriod(value) <= self.maxPeriod:
+        for key, rows in fileData.items():
+            value = [self._timeStamps[r] for r in rows]
+            if len(value) >= self._minSup and self.__getMaxPeriod(value) <= self._maxPeriod:
                 index2id.append(key)
-                bits = [0] * self.bitsToGen * self.numberOfBits
-                for item in value:
-                    bits[item - 1] = 1
-                bitVal = []
-                prev = 0
-                current = self.numberOfBits
-                while current <= self.bitsToGen * self.numberOfBits:
-                    # get bit array from prev to current
-                    bit = bits[prev:current]
-                    prev = current
-                    current += self.numberOfBits
-                    # convert the bit array to integer
-                    bitVal.append(int("".join(str(x) for x in bit), 2))
-                self.lengthOfArray = len(bitVal)
-                bitValues.append(bitVal)
+                bitValues.append(_tb.packRows(rows, self._bitsToGen, self._numberOfBits))
                 index += 1
-                self.Patterns[tuple([key])] = [len(
+                self._patterns[tuple([key])] = [len(
                     value), self.__getMaxPeriod(value)]
-        # print(bitValues[0][0:10])
         bitValues = np.array(bitValues, dtype=np.uint64)
-        # print(bitValues[0:10])
         gpuBitArray = cuda.mem_alloc(bitValues.nbytes)
-        self.bvnb = bitValues.nbytes
+        self._bvnb = bitValues.nbytes
         cuda.memcpy_htod(gpuBitArray, bitValues)
+        # the timestamps of the transactions in bit order, read by the kernel for the periods
+        timeStamps = _tb.timestampArray(self._timeStamps, self._numberOfBits)
+        self._gpuTimeStamps = cuda.mem_alloc(timeStamps.nbytes)
+        self._bvnb += timeStamps.nbytes
+        cuda.memcpy_htod(self._gpuTimeStamps, timeStamps)
         return gpuBitArray, index2id
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
 
     def mine(self):
         """Mine the complete set of periodic-frequent patterns from the input database.
@@ -385,7 +443,7 @@ class gPFMinerBit(CandidatePatternsMixin):
         """
         self._resetCandidatePatterns()
         startTime = time.time()
-        self.Patterns = {}
+        self._patterns = {}
         self.__GPU_MEM = 0
         data = self.__readFile()
         self._recordCandidates((key,) for key in data)
@@ -400,12 +458,11 @@ class gPFMinerBit(CandidatePatternsMixin):
             "Periodic-Frequent patterns were generated successfully using gPFMinerBit"
         )
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
 
     # 'Mine' was the original name of this method; kept so that existing code keeps working.
-    Mine = mine
-
+    Mine = _deprecatedMethod('mine', 'Mine')
     def __eclat(self, bitValues, keys, index2id):
         """
         Recursive Eclat
@@ -415,19 +472,15 @@ class gPFMinerBit(CandidatePatternsMixin):
         :param index2id (list): list of index to id
         """
         locations = [0]
+        # the join and prune steps of Apriori: two patterns of the level that share all items but the last are joined,
+        # and a union with a subset that is not a pattern of the level is discarded before it is counted
+        # (the support is anti-monotone and the periodicity is monotone)
         newKeys = []
-        for i in range(len(keys)):
-            # print("Key: " + str(i))
-            # iKey = keys[i]
-            for j in range(i+1, len(keys)):
-                # jKey = keys[j]
-                if keys[i][:-1] == keys[j][:-1] and keys[i][-1] != keys[j][-1]:
-                    newCan = keys[i] + [keys[j][-1]]
-                    self._recordCandidate(tuple(index2id[key] for key in newCan))
-                    newKeys.append(newCan)
-                    locations.append(locations[-1]+len(newKeys[-1]))
-                else:
-                    break
+        for _, _, union in _aprioriJoin([tuple(int(x) for x in k) for k in keys]):
+            newCan = list(union)
+            self._recordCandidate(tuple(index2id[key] for key in newCan))
+            newKeys.append(newCan)
+            locations.append(locations[-1]+len(newKeys[-1]))
 
         locations = np.array(locations, dtype=np.uint64)
         newKeys = np.array(newKeys, dtype=np.uint64)
@@ -437,7 +490,7 @@ class gPFMinerBit(CandidatePatternsMixin):
 
         if len(locations) > 1:
             totalMemory = support.nbytes + period.nbytes + \
-                newKeys.nbytes + locations.nbytes + self.bvnb
+                newKeys.nbytes + locations.nbytes + self._bvnb
             if totalMemory > self.__GPU_MEM:
                 self.__GPU_MEM = totalMemory - self.__baseGPUMem
 
@@ -453,13 +506,13 @@ class gPFMinerBit(CandidatePatternsMixin):
 
             # print("Number of New Keys: " + str(len(newKeys)))
 
-            self.supportAndPeriod(bitValues, gpuSupport, gpuPeriod,
+            self._supportAndPeriod(bitValues, gpuSupport, gpuPeriod,
                                   gpuNewKeys, gpuLocations, np.uint64(
                                       len(locations)),
-                                  np.uint64(self.numberOfBits), np.uint64(
-                                      self.lengthOfArray),
-                                  np.uint64(int(self.maxPeriod)), np.uint64(
-                                      self.maxTimeStamp),
+                                  np.uint64(self._numberOfBits), np.uint64(
+                                      self._lengthOfArray),
+                                  np.uint64(int(self._maxPeriod)), np.uint64(
+                                      self._maxTimeStamp), self._gpuTimeStamps,
                                   block=(32, 1, 1), grid=(len(locations)//32+1, 1, 1))
 
             cuda.memcpy_dtoh(support, gpuSupport)
@@ -482,12 +535,12 @@ class gPFMinerBit(CandidatePatternsMixin):
                 #     key = keys[locations[i]:locations[i+1]]
                 #     nkey = sorted([index2id[key[i]] for i in range(len(key))])
                 #     print(key, nkey, support[i], period[i])
-                if support[i] >= self.minSup and period[i] <= self.maxPeriod:
+                if support[i] >= self._minSup and period[i] <= self._maxPeriod:
                     key = keys[locations[i]:locations[i+1]]
                     
                     nkey = list([index2id[key[i]] for i in range(len(key))])
-                    if tuple(nkey) not in self.Patterns:
-                        self.Patterns[tuple(nkey)] = [support[i], period[i]]
+                    if tuple(nkey) not in self._patterns:
+                        self._patterns[tuple(nkey)] = [support[i], period[i]]
                         newKeys.append(list(key))
                         # if counter < top:
                         #     print(nkey, support[i], period[i])
@@ -508,26 +561,6 @@ class gPFMinerBit(CandidatePatternsMixin):
         """
         return self.__time
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
-
     def getGPUMemory(self):
         """Return the GPU memory used by the last mining run.
 
@@ -546,23 +579,8 @@ class gPFMinerBit(CandidatePatternsMixin):
         dict
             Maps each pattern (tuple of str, the items of the pattern) to the list ``[support, periodicity]`` of the pattern (list of int; numpy.uint64 for patterns of two or more items).
         """
-        return self.Patterns
+        return self._patterns
     
-    def getPatternsAsDataFrame(self):
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the items joined by a space) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-        data = [[" ".join(str(item) for item in pattern), values[0], values[1]]
-                for pattern, values in self.Patterns.items()]
-        return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-
     def save(self, outFile, fileFormat="csv"):
         """Write the periodic-frequent patterns to a file.
 
@@ -577,7 +595,7 @@ class gPFMinerBit(CandidatePatternsMixin):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         with open(outFile, 'w') as writer:
-            for pattern, values in self.Patterns.items():
+            for pattern, values in self._patterns.items():
                 items = "\t".join(str(item) for item in pattern)
                 writer.write("%s:%s:%s\n" % (items, values[0], values[1]))
 
@@ -591,8 +609,8 @@ class gPFMinerBit(CandidatePatternsMixin):
             Name of the output file.
         """
         with open(fileName, "w") as f:
-            for key in self.Patterns:
-                f.write(str(key) + "\t" + str(self.Patterns[key][0]) + "\t" + str(self.Patterns[key][1]) + "\n")
+            for key in self._patterns:
+                f.write(str(key) + "\t" + str(self._patterns[key][0]) + "\t" + str(self._patterns[key][1]) + "\n")
 
 
 if __name__ == "__main__":

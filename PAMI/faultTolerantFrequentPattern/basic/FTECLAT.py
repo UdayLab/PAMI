@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2026 Rage Uday Kiran
 
@@ -26,16 +26,14 @@ from PAMI.faultTolerantFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Union
 import pandas as pd
 import numpy as _np
-from deprecated import deprecated
 
 _ab._sys.setrecursionlimit(20000)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
+class FTECLAT(_ab._faultTolerantFrequentPatterns):
     r"""Fault-tolerant frequent pattern mining with the ECLAT strategy.
 
     FTECLAT discovers the complete set of fault-tolerant frequent patterns [1]_ in a transactional database, the
@@ -52,7 +50,7 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         as a string of items joined by ``sep``. Duplicate items of a transaction are counted once. The format of a
         file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.
     minSup : int, float or str
-        Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1) is a
+        Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1] is a
         proportion of the number of transactions. A str is read as a float if it contains a decimal point and as an
         int otherwise.
     itemSup : int, float or str
@@ -71,6 +69,42 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FTECLAT", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``itemSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minLength``: an int of at least 1 (items).
+       - ``faultTolerance``: an int of at least 0 (items that a transaction may miss).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -91,12 +125,6 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
     is their support in the whole database.
 
-    The items that satisfy itemSup are ordered by ascending support (ties by item) and stored as the columns of a binary
-    transaction-by-item matrix. Two members of a prefix equivalence class are joined into a candidate, whose vector of
-    present-item counts is the vector of the first member plus the column of the last item of the second. A candidate is
-    extended only if its fault-tolerant support reaches minSup, and reported only if it also has at least minLength
-    items. The items of a pattern key are in ascending order of support.
-
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
        :alt: The five transactions of the running example
@@ -104,6 +132,52 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the support of the
+    pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern separated
+    by spaces) and ``Support``:
+
+    * ``Support`` (int) -- fault-tolerant support: number of transactions that contain all but at most faultTolerance
+      items of the pattern
+
+    How it works
+    ------------
+    FTECLAT searches the itemset lattice depth-first by prefix equivalence classes, as ECLAT does, but replaces the
+    tid-set of a pattern by the vector of its present-item counts. The algorithm has the following steps.
+
+    1. *Item supports.* One scan of the database counts the support of every item, and the items whose support is
+       below itemSup are removed; since the item support of an item in any pattern cannot exceed its support in the
+       database, no fault-tolerant frequent pattern contains a removed item.
+    2. *Vertical layout.* The remaining items, in ascending order of support (ties by item), become the columns of
+       a binary transaction-by-item matrix. Every pattern :math:`X` carries the vector whose entry for a
+       transaction :math:`T` is :math:`|X \cap T|`, and :math:`sup_{\delta}(X)` is the number of entries that are at
+       least :math:`|X| - \delta`.
+    3. *Level 1.* Every remaining item is a candidate, and the items whose fault-tolerant support reaches minSup
+       form the root equivalence class; an item is output only if minLength is at most 1.
+    4. *Depth-first extension.* Within a class whose members share a prefix, every member :math:`X` is joined with
+       each later member :math:`Y` into the candidate :math:`X \cup Y`, whose vector is the vector of :math:`X` plus
+       the column of the last item of :math:`Y`. The candidate is kept if its fault-tolerant support is at least
+       minSup and every item of it occurs in at least itemSup of the transactions that fault-tolerantly contain
+       it; a kept candidate is output if it has at least minLength items, and the kept extensions of :math:`X`
+       form a new class that is searched recursively when it has at least two members.
+    5. *Pruning.* A candidate that fails minSup or itemSup is not extended; this is safe because adding an item to
+       a pattern can only remove transactions that fault-tolerantly contain it, so :math:`sup_{\delta}` and the item
+       supports are anti-monotone. Unlike FTApriori, the subsets of a candidate other than the two joined members are
+       not checked.
+    6. *Termination.* A branch ends when a class has fewer than two members, and the search ends when the root
+       class is exhausted.
+
+    *Invariant.* Every member of a class satisfies minSup and itemSup, its vector equals :math:`|X \cap T|` for
+    every transaction, and its items are in ascending order of support, so that every pattern is generated at most
+    once.
+
+    *Running example* (the database of the Examples, minSup = 5, itemSup = 2, minLength = 2,
+    :math:`\delta = 1`). After jam (support 1) is removed, the items are ordered butter (3), milk (4), bread (5),
+    and each has fault-tolerant support 5. The class of butter yields (butter, milk) and (butter, bread), both with
+    support 5, whose join (butter, milk, bread) has support 5, since every transaction contains at least two of
+    the three items; the class of milk yields (milk, bread) with support 5. The candidates are the three items and
+    four larger patterns, so :meth:`getNumberOfCandidates` returns 7, and the four patterns with at least two items
+    are output.
 
     References
     ----------
@@ -142,6 +216,9 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
 
        $ python -m PAMI.faultTolerantFrequentPattern.basic.FTECLAT inputFile outputFile minSup itemSup minLength faultTolerance [sep]
     """
+    _resultsTitle = 'Total number of Fault-Tolerant Frequent Patterns'
+    _frameStyle = 'spaceJoined'
+    _textStyle = 'tabJoined'
 
     _minSup = float()
     _itemSup = float()
@@ -149,17 +226,17 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     _faultTolerance = int()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
 
     def __init__(self, iFile: Union[str, pd.DataFrame], minSup: Union[int, float, str], itemSup: Union[int, float],
                  minLength: int, faultTolerance: int, sep: str = '\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
         super().__init__(iFile, minSup, itemSup, minLength, faultTolerance, sep)
 
     def _creatingItemSets(self) -> None:
@@ -169,7 +246,8 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # the shared reader accepts a column of item lists or of strings of items joined by sep
-            self._Database = [set(transaction) for transaction in _dbIO.readTransactionalDatabase(self._iFile, self._sep)]
+            transactions = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
+            self._Database = [set(transaction) for transaction in transactions]
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -187,9 +265,8 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(set(temp))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value) -> float:
         """
@@ -277,16 +354,6 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         mask = presentCount >= length - self._faultTolerance
         return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of fault-tolerant frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns from the input database.
 
@@ -332,94 +399,6 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Fault-Tolerant Frequent patterns were generated successfully using FTECLAT algorithm")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the fault-tolerant frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- fault-tolerant support: number of transactions that contain all but at most faultTolerance items of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            s = ' '.join(a)
-            data.append([s, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv") -> None:
-        """Write the fault-tolerant frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = '\t'.join(x) + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[Tuple[str, ...], int]:
-        """Return the fault-tolerant frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of fault-tolerant frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fault-Tolerant Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

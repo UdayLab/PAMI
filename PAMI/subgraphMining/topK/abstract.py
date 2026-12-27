@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from .graph import Graph
 from .DFSCode import DfsCode
 from .DFSThread import DfsThread
@@ -14,16 +14,10 @@ import matplotlib.pyplot as plt
 import psutil as _psutil
 import os as _os
 import time
+from PAMI._minerBase import PatternMiner as _PatternMiner
 
 
-class _TKG(ABC):
-
-    @abstractmethod
-    def mine(self):
-        """
-        Run the tkg algorithm.
-        """
-        pass
+class _TKG(_PatternMiner):
 
     @abstractmethod
     def readGraphs(self, path):

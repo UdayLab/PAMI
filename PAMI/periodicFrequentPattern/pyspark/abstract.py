@@ -1,4 +1,4 @@
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
+from abc import abstractmethod as _abstractmethod
 import time as _time
 import csv as _csv
 import pandas as _pd
@@ -12,8 +12,9 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 import functools as _functools
 from pyspark import SparkContext, SparkConf
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
-class _periodicFrequentPatterns(_ABC):
+class _periodicFrequentPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every periodic frequent pattern mining algorithm must
                     employ in PAMI
@@ -27,7 +28,7 @@ class _periodicFrequentPatterns(_ABC):
             Otherwise, it will be treated as float.
             Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime:float
             To record the start time of the algorithm
@@ -35,7 +36,7 @@ class _periodicFrequentPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -84,53 +85,8 @@ class _periodicFrequentPatterns(_ABC):
         self._startTime = float()
         self._endTime = float()
 
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: file
-        """
-
-        pass
-
 #     @_abstractmethod
 #     def getPatternsAsDataFrame(self):
 #         """Complete set of frequent patterns will be loaded in to data frame from this function"""
 
 #         pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print the results of execution."""
-
-        pass

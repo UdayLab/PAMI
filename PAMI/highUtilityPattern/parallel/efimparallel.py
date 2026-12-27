@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -27,16 +27,18 @@ import mmap
 import time
 import psutil
 from joblib import Parallel, delayed
-from deprecated import deprecated
 
 
 from PAMI.highUtilityPattern.parallel import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 
 
-class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
+@_deprecatedAttributes(Patterns='_patterns', inputFile='_inputFile', memoryRSS='_memoryRSS', memoryUSS='_memoryUSS',
+                       minUtil='_minUtil', oFile='_oFile', rename='_rename', runtime='_runtime', sep='_sep',
+                       start='_start', threads='_threads')
+class efimParallel(_ab._utilityPatterns):
     r"""High utility pattern mining with a parallel, level-wise variant of EFIM.
 
     efimParallel discovers the complete set of high utility itemsets (HUIs) in a transactional utility database
@@ -46,12 +48,14 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input utility database: the name of a file. Each line of a text file is one transaction of the form
-        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
-        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
-        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
-        form, and the format is detected from the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name of a file, or a pandas DataFrame. Each line of a text file is one transaction
+        of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by
+        ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
+        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this form,
+        and the format is detected from the extension. The columns ``Transactions``, ``UtilitySum`` and ``Utilities`` of
+        a DataFrame are looked up by their names, whereas a DataFrame whose value columns have other names is read by
+        position, in the order of the sections of a line.
     minUtil : int or float
         Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
         it must be a number.
@@ -65,6 +69,40 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with
+       ``PAMI.constraints.check("PAMI.highUtilityPattern.parallel.efimparallel.efimParallel", ...)``, which raises
+       :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
+       or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
+       every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can
+       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -85,14 +123,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    The database is read once to compute the TWU of every item. Items whose TWU is below minUtil are removed, the
-    remaining items are renamed in descending order of TWU, and transactions with the same items are merged by summing
-    their utilities. The search follows EFIM: projecting the database on an itemset :math:`\alpha \cup \{z\}` yields its
-    utility, the local utility of every remaining item (secondary items, kept if at least minUtil) and its subtree
-    utility (primary items, used for the next extensions if at least minUtil). The search is level-wise: all
-    projections of one level are computed before the next level, which allows them to run in parallel. The module
-    requires the package ``joblib``, which is not a declared dependency of PAMI.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -110,6 +140,59 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
     {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
+    space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
+
+    How it works
+    ------------
+    efimParallel computes the projections and the upper bounds of EFIM, but it keeps the projected databases of a whole
+    level of the search in memory and derives the next level from them, so that the projections of one level are
+    independent tasks. The algorithm has the following steps.
+
+    1. *TWU and renaming.* One scan of the file computes the TWU of every item. The items whose TWU is below minUtil
+       are removed, since no HUI contains them; the others receive the codes :math:`n, n - 1, \ldots, 1` in descending
+       order of TWU, and the items of every transaction are sorted by ascending code, that is, in ascending order of
+       TWU, which is the processing order of the search.
+    2. *Merging and first bounds.* Transactions with the same set of items are merged into one entry of a dictionary
+       keyed by that set, whose utilities are summed item by item. The same pass computes the subtree utility
+       :math:`su(\emptyset, z)` of every item; the items with :math:`su(\emptyset, z) \geq minUtil` are the primary
+       items of the first level, and all remaining items are secondary items.
+    3. *Projection.* A task of a level is a candidate :math:`\beta = \alpha \cup \{e\}`, where :math:`e` is a primary
+       item of :math:`\alpha`, together with the :math:`\alpha`-projected database and the secondary items of
+       :math:`\alpha`. In every transaction that contains :math:`e`, the position of :math:`e` is found by binary
+       search; the prefix utility of the transaction plus :math:`u(e, T)` is added to :math:`u(\beta)`, and the
+       secondary items after :math:`e` form a transaction of the :math:`\beta`-projected database whose prefix utility
+       is :math:`u(\beta, T)`. Projected transactions with the same items are merged, and the same pass accumulates
+       :math:`lu(\beta, z)` and :math:`su(\beta, z)` for every item :math:`z` that is kept.
+    4. *Pruning.* :math:`\beta` is output as a HUI if :math:`u(\beta) \geq minUtil`. Its items with
+       :math:`su(\beta, z) \geq minUtil` are its primary items and its items with :math:`lu(\beta, z) \geq minUtil` are
+       its secondary items; the other items are dropped. The pruning is safe for the reason given for EFIM: the subtree
+       utility bounds the utility of every extension of :math:`\beta \cup \{z\}` with later items, and the local
+       utility bounds the utility of every extension of :math:`\beta` that contains :math:`z` [1]_.
+    5. *Level-wise search.* Every :math:`\beta` with at least one primary item yields the tasks of the next level.
+       With ``threads = 1`` the tasks are evaluated in turn; otherwise they are evaluated by ``joblib.Parallel`` with
+       ``threads`` worker processes, each of which receives a copy of the projected database of its prefix, and the
+       results are collected before the next level is formed. The module imports the package ``joblib``, which is
+       a dependency of PAMI.
+    6. *Termination.* The search stops when a level yields no task. Every evaluated :math:`\beta` is a candidate, and
+       the HUIs, with their items in the processing order joined by a tab, are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every transaction of the :math:`\beta`-projected database contains :math:`\beta`, holds only items
+    that follow :math:`e` in the processing order and stores :math:`u(\beta, T)`, so that every itemset is evaluated at
+    most once. Since the projected databases of a complete level are kept at once, the memory grows with the width of
+    the search tree, whereas the depth-first EFIM keeps only the projections along one path.
+
+    *Running example* (the database of the Examples, minUtil = 20). Jam (TWU 13) is removed, and bread, milk and butter
+    receive the codes 3, 2 and 1. The merged database has three transactions: (milk 4, bread 4) from transactions 1
+    and 4, (butter 12, milk 10, bread 3) from transactions 2 and 5, and (butter 4, bread 2) from transaction 3. The
+    subtree utilities are butter 31, milk 21 and bread 9, so the first level evaluates {butter} (utility 16) and
+    {milk} (utility 14). The {butter}-projected database holds (milk 10, bread 3) with prefix utility 12 and (bread 2)
+    with prefix utility 4, and both items are primary; the second level evaluates {butter, milk} (22),
+    {butter, bread} (21) and {milk, bread} (21), and the third level {butter, milk, bread} (25). The six evaluated
+    itemsets are the candidates counted by :meth:`getNumberOfCandidates`, and four of them are HUIs.
 
     References
     ----------
@@ -147,20 +230,24 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilityPattern.parallel.efimparallel inputFile outputFile minUtil [sep]
     """
+    _resultsTitle = 'Total number of High Utility Patterns'
+    _frameColumns = ('Patterns', 'Utility')
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
 
     def __init__(self, iFile, minUtil, sep="\t", threads=1):
         super().__init__(iFile, minUtil, sep)
-        # self.runtime = None
-        # self.oFile = None
-        # self.start = None
-        # self.memoryUSS = None
-        # self.memoryRSS = None
-        self.inputFile = iFile
-        self.minUtil = minUtil
-        self.sep = sep
-        self.Patterns = {}
-        self.rename = {}
-        self.threads = threads
+        self._runtime = float()
+        # self._oFile = None
+        # self._start = None
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._inputFile = iFile
+        self._minUtil = minUtil
+        self._sep = sep
+        self._patterns = {}
+        self._rename = {}
+        self._threads = threads
 
     # Read input file
     def _read_file(self):
@@ -178,12 +265,16 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         file_data = []
         twu = {}
 
-        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
-            for line in f:
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'efimParallel', 'utility', _dbIO.UTILITY),
+                                self._sep) as f:
+            for line in _dbIO.utilityLines(f, self._sep):
+                if not line.strip():
+                    continue
                 line = line.strip().split(":")
                 
                 # Parse and process the line
-                line = [x.split(self.sep) for x in line]
+                line = [x.split(self._sep) for x in line]
                 weight = int(line[1][0])
 
                 # Update file data with the parsed items
@@ -196,7 +287,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                         twu[k] += weight
 
         # Filter TWU dictionary based on minUtil (minimum utility threshold)
-        twu = {k: v for k, v in twu.items() if v >= self.minUtil}
+        twu = {k: v for k, v in twu.items() if v >= self._minUtil}
 
         # Sort TWU items by utility
         twu = {k: v for k, v in sorted(twu.items(), key=lambda item: item[1], reverse=True)}
@@ -205,10 +296,10 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         t = len(twu)
         for k in twu.keys():
             strToInt[k] = t
-            self.rename[t] = k
+            self._rename[t] = k
             t -= 1
 
-        secondary = set(self.rename.keys())
+        secondary = set(self._rename.keys())
 
         # Filter and sort transactions
         subtree = {}
@@ -239,7 +330,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                         subtree[item] += subUtil - temp
                     temp += val[i]
 
-        primary = [key for key in subtree.keys() if subtree[key] >= self.minUtil]
+        primary = [key for key in subtree.keys() if subtree[key] >= self._minUtil]
 
         return filtered_transactions, primary, secondary
     
@@ -355,8 +446,8 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                 projected_db[fs][1] = [x + y for x, y in zip(projected_db[fs][1], newVal)]
                 projected_db[fs][2] += curr
 
-        nprimary = [key for key in subtree_utils.keys() if subtree_utils[key] >= self.minUtil]
-        nsecondary = set([key for key in local_utils.keys() if local_utils[key] >= self.minUtil])
+        nprimary = [key for key in subtree_utils.keys() if subtree_utils[key] >= self._minUtil]
+        nsecondary = set([key for key in local_utils.keys() if local_utils[key] >= self._minUtil])
 
         return beta, projected_db, nsecondary, nprimary, utility
     
@@ -371,8 +462,8 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         :type collections: list
         """
 
-        if self.threads > 1:
-            with Parallel(n_jobs=self.threads) as parallel:
+        if self._threads > 1:
+            with Parallel(n_jobs=self._threads) as parallel:
                 while len(collections) > 0:
                     new_collections = []
 
@@ -381,11 +472,11 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
                     for i in range(len(results)):
                         beta, projected_db, secondary, primary, utility = results[i]
-                        self._recordCandidate(tuple(self.rename[x] for x in beta))
-                        if utility >= self.minUtil:
-                            pattern = "\t".join([self.rename[x] for x in beta])
-                            # self.Patterns[tuple(beta)] = utility
-                            self.Patterns[pattern] = utility
+                        self._recordCandidate(tuple(self._rename[x] for x in beta))
+                        if utility >= self._minUtil:
+                            pattern = "\t".join([self._rename[x] for x in beta])
+                            # self._patterns[tuple(beta)] = utility
+                            self._patterns[pattern] = utility
                         if len(primary) > 0:
                             new_collections.append([beta, projected_db, primary, secondary])
                     
@@ -397,27 +488,16 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                 for i in range(len(collections)):
                     for j in range(len(collections[i][2])):
                         beta, projected_db, secondary, primary, utility = self._project(collections[i][0] + [collections[i][2][j]], collections[i][1], collections[i][3])
-                        self._recordCandidate(tuple(self.rename[x] for x in beta))
-                        if utility >= self.minUtil:
-                            pattern = "\t".join([self.rename[x] for x in beta])
-                            # self.Patterns[tuple(beta)] = utility
-                            self.Patterns[pattern] = utility
+                        self._recordCandidate(tuple(self._rename[x] for x in beta))
+                        if utility >= self._minUtil:
+                            pattern = "\t".join([self._rename[x] for x in beta])
+                            # self._patterns[tuple(beta)] = utility
+                            self._patterns[pattern] = utility
                         if len(primary) > 0:
                             new_collections.append([beta, projected_db, primary, secondary])
 
                 collections = new_collections
 
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of high utility patterns from the input database.
@@ -437,9 +517,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
-        self.start = time.time()
-        self.Patterns = {}
-        self.rename = {}
+        self._start = time.time()
+        self._patterns = {}
+        self._rename = {}
 
         fileData, primary, secondary = self._read_file()
 
@@ -447,49 +527,12 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
         self._search(collection)
 
-        self.memoryRSS = ps.memory_info().rss
-        self.memoryUSS = ps.memory_full_info().uss
+        self._memoryRSS = ps.memory_info().rss
+        self._memoryUSS = ps.memory_full_info().uss
 
         end = time.time()
-        self.runtime = end - self.start
+        self._runtime = end - self._start
         print("High Utility patterns were generated successfully using efimParallel algorithm")
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        with open(self.oFile, 'w+') as writer:
-            for x, y in self.Patterns.items():
-                patternsAndSupport = x.strip() + ":" + str(y)
-                writer.write("%s \n" % patternsAndSupport)
-    
-    def getPatternsAsDataFrame(self):
-        """Return the high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (int) -- utility of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self.Patterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-        return dataFrame
 
     def getPatterns(self):
         """Return the high utility patterns found by the last call of :meth:`mine`.
@@ -499,7 +542,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         dict
             Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
         """
-        return self.Patterns
+        return self._patterns
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -509,35 +552,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         float
             Runtime in seconds.
         """
-        return self.runtime
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.memoryUSS
-
-
-    def printResults(self):
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+        return self._runtime
 
 
 if __name__ == "__main__":

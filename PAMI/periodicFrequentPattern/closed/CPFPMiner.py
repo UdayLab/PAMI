@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,15 +24,13 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.periodicFrequentPattern.closed import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class CPFPMiner(_ab._periodicFrequentPatterns):
     r"""Closed periodic-frequent pattern mining with the CPFP-Miner algorithm.
 
     CPFP-Miner [1]_ discovers the closed periodic-frequent patterns of a temporal database: the periodic-frequent
@@ -64,6 +62,39 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CPFPMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -85,13 +116,57 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    A periodic-frequent pattern :math:`X` is closed if no :math:`Y \supset X` has :math:`sup(Y) = sup(X)`. The
-    periodic-frequent items are processed in ascending order of support. When two patterns of an equivalence class
-    are joined and their transaction sets are equal or one contains the other, the items are merged into the
-    pattern instead of creating a new branch (the properties of CHARM). The candidates are finally grouped by the
-    hash of their transaction set, so that patterns with the same transactions collapse into one closed pattern.
+    A periodic-frequent pattern :math:`X` is closed if no :math:`Y \supset X` has :math:`sup(Y) = sup(X)`. Let
+    :math:`t(X)` be the tid-set of :math:`X`, the set of the rows of :math:`TDB` that contain :math:`X`; then
+    :math:`t(X \cup Y) = t(X) \cap t(Y)`, and :math:`sup(Y) = sup(X)` for :math:`Y \supset X` holds exactly when
+    :math:`t(Y) = t(X)`.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern in ascending order, each followed
+    by a space) to the list ``[support, periodicity]`` of the pattern (list of int). :meth:`getPatternsAsDataFrame`
+    returns the columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing space) and ``Support``,
+    ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    CPFP-Miner performs the CHARM search over tid-sets, restricted to periodic-frequent patterns: it explores
+    only closed candidates, by absorbing into a pattern every item whose tid-set contains that of the pattern.
+    The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan builds the tid-set of every item; every item is a candidate. The items
+       with support at least minSup and periodicity at most maxPer are sorted in ascending order of support (ties
+       in ascending order of name) and form the first equivalence class.
+    2. *Equivalence classes.* For every member :math:`X` of a class and every later member :math:`Y`, the
+       candidate :math:`X \cup Y` has the tid-set :math:`t(X) \cap t(Y)`; it is rejected if it is not
+       periodic-frequent, which is safe since support and periodicity are anti-monotone. Otherwise the four
+       properties of CHARM apply: if :math:`t(X) = t(Y)`, :math:`Y` is merged into :math:`X` and removed; if
+       :math:`t(X) \subset t(Y)`, the items of :math:`Y` are added to :math:`X`, since every transaction of
+       :math:`X` contains them; if :math:`t(X) \supset t(Y)`, :math:`Y` is removed and :math:`X \cup Y` enters
+       the new class of :math:`X`; otherwise :math:`X \cup Y` enters the new class of :math:`X`. Items absorbed
+       into :math:`X` are also added to the members already in its new class.
+    3. *Recursion and saving.* The new class of :math:`X` is searched recursively, after which :math:`X`, with
+       all absorbed items, is saved together with its support and periodicity.
+    4. *Closure check.* The saved patterns are indexed by the size and the sum of their tid-sets, and a pattern
+       whose tid-set equals that of a saved pattern is merged into it, so that every output pattern is the
+       closure of its tid-set. Since a superset with the same tid-set has the same timestamps, it also has the
+       same periodicity, which implies that the closed patterns lose no support or periodicity information.
+    5. *Termination.* The search ends when the first class has been processed; the items of every pattern are
+       sorted, joined by spaces and followed by a space.
+
+    *Invariant.* Every member of a class is periodic-frequent and is stored with its exact tid-set, and the
+    members of a class are in ascending order of support, so that a tid-set can only be contained in the tid-sets
+    of later members.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The first scan keeps milk (rows
+    {0, 1, 3, 4}, support 4, periodicity 2) and bread (all five rows, support 5, periodicity 2), in this order,
+    whereas butter (periodicity 3) and jam (support 1) are removed. The candidate (milk, bread) has the tid-set
+    of milk, which is contained in that of bread, so that bread is absorbed into milk and (bread, milk) is saved
+    with support 4 and periodicity 2; bread is then saved alone with support 5. Milk is not output, since its
+    closure is {bread, milk}. :meth:`getNumberOfCandidates` returns 5 (four items and one join).
 
     References
     ----------
@@ -125,27 +200,29 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.closed.CPFPMiner inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Closed Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _frameStyle = 'withoutTrailingSpace'
 
     _minSup = float()
     _maxPer = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _transaction = []
-    _hashing = {}
-    _mapSupport = {}
     _itemSetCount = 0
     _maxItemId = 0
     _tableSize = 10000
-    _tidList = {}
     _lno = 0
 
     def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._transaction = []
+        self._hashing = {}
+        self._mapSupport = {}
+        self._tidList = {}
         super().__init__(iFile, minSup, maxPer, sep)
         self._finalPatterns = {}
         self._minSupInput, self._maxPerInput = minSup, maxPer
@@ -196,6 +273,7 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
@@ -203,9 +281,8 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         self._tidList = {}
         self._mapSupport = {}
         self._stamps = [int(line[0]) for line in Database]
@@ -360,68 +437,6 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Closed periodic frequent patterns were generated successfully using CPFPMiner algorithm ")
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of closed periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the closed periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing space) and ``Support``,
-            ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.rstrip(' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataFrame
-
     def save(self, outFile, fileFormat="csv"):
         """Write the closed periodic-frequent patterns to a file.
 
@@ -440,23 +455,6 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         for x, y in self._finalPatterns.items():
             s1 = x.replace(' ', '\t').strip() + ":" + str(y[0]) + ":" + str(y[1])
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the closed periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern in ascending order, each followed by a space) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of closed periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Closed Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
         
 
 if __name__ == "__main__":

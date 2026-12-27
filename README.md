@@ -1,706 +1,264 @@
-![PyPI](https://img.shields.io/pypi/v/PAMI)
-![PyPI - Python Version](https://img.shields.io/pypi/pyversions/PAMI)
-[![GitHub license](https://img.shields.io/github/license/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/blob/main/LICENSE)
-![PyPI - Implementation](https://img.shields.io/pypi/implementation/PAMI)
-[![Documentation Status](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest)
-![PyPI - Wheel](https://img.shields.io/pypi/wheel/PAMI)
-![PyPI - Status](https://img.shields.io/pypi/status/PAMI)
-[![GitHub issues](https://img.shields.io/github/issues/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/issues)
-[![GitHub forks](https://img.shields.io/github/forks/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/network)
-[![GitHub stars](https://img.shields.io/github/stars/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/stargazers)
-[![Downloads](https://static.pepy.tech/badge/pami)](https://pepy.tech/project/pami)
-[![Downloads](https://static.pepy.tech/badge/pami/month)](https://pepy.tech/project/pami)
-[![Downloads](https://static.pepy.tech/badge/pami/week)](https://pepy.tech/project/pami)
-[![pages-build-deployment](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment)
-[![Dependabot Updates](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates)
-[![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql)
+<div align="center">
 
-[Click here for more information](https://pepy.tech/project/pami)
+# PAMI: PAttern MIning in Python
 
+**Find the patterns hidden in your data: with a few lines of Python, from the command line, or by asking in plain language.**
 
-***
+[Quick start](#quick-start) · [Which pattern do I need?](#which-pattern-do-i-need) · [Chat with your data](#chat-with-your-data) · [Tutorials](docs/tutorials.md) · [Documentation](https://pami-1.readthedocs.io) · [Get help](#getting-help)
 
-# Table of Contents
+</div>
 
-- [Introduction](#introduction)
-- [Development process](#process-flow-chart)
-- [Inputs and outputs of a PAMI algorithm](#inputs-and-outputs-of-an-algorithm-in-pami)
-- [Recent updates](#recent-updates)
-- [Features](#features)
-- [Maintenance](#Maintenance)
-- [Try your first PAMI program](#try-your-first-PAMI-program)
-- [Evaluation](#evaluation)
-- [Reading Material](#Reading-Material)
-- [License](#License)
-- [Documentation](#Documentation)
-- [Background](#Background)
-- [Getting Help](#Getting-Help)
-- [Discussion and Development](#Discussion-and-Development)
-- [Contribution to PAMI](#Contribution-to-PAMI)
-- [Tutorials](#tutorials)
-  - [Association rule mining](#0-association-rule-mining)
-  - [Mining transactional databases](#1-pattern-mining-in-binary-transactional-databases)
-  - [Mining temporal databases](#2-pattern-mining-in-binary-temporal-databases)
-  - [Mining spatiotemporal databases](#3-mining-patterns-from-binary-geo-referenced-or-spatiotemporal-databases)
-  - [Mining utility databases](#4-mining-patterns-from-utility-or-non-binary-databases)
-  - [Mining fuzzy databases](#5-mining--patterns-from-fuzzy-transactionaltemporalgeo-referenced-databases)
-  - [Mining uncertain databases](#6-mining-patterns-from-uncertain-transactionaltemporalgeo-referenced-databases)
-  - [Mining sequence databases](#7-mining-patterns-from-sequence-databases)
-  - [Mining multiple timeseries](#8-mining-patterns-from-multiple-timeseries-databases)
-  - [Mining streams](#9-mining-interesting-patterns-from-streams)
-  - [Mining character sequences](#10-mining-patterns-from-contiguous-character-sequences-eg-dna-genome-and-game-sequences)
-  - [Mining graphs](#11-mining-patterns-from-graphs)
-  - [Additional features](#12-additional-features)
-    - [Synthetic data generator](#121-creation-of-synthetic-databases)
-    - [Dataframes to databases](#122-converting-a-dataframe-into-a-specific-database-type)
-    - [Gathering database statistics](#123-gathering-the-statistical-details-of-a-database)
-- [Real-World Case Studies](#real-world-case-studies)
+| | |
+|---|---|
+| **Package** | [![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![Wheel](https://img.shields.io/pypi/wheel/PAMI)](https://pypi.org/project/pami/#files) [![Status](https://img.shields.io/pypi/status/PAMI)](https://pypi.org/project/pami/) [![License: AGPL v3 or later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](https://github.com/UdayLab/PAMI/blob/main/LICENSE) |
+| **Quality** | [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml) [![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql) [![Tested with pytest](https://img.shields.io/badge/tested%20with-pytest-0A9EDC?logo=pytest&logoColor=white)](https://github.com/UdayLab/PAMI/tree/main/tests) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest) |
+| **Features** | [![Algorithms: 159](https://img.shields.io/badge/algorithms-159-6A5ACD)](#installation) [![GPU: CUDA](https://img.shields.io/badge/GPU-CUDA-76B900?logo=nvidia&logoColor=white)](#installation) [![Apache Spark](https://img.shields.io/badge/distributed-Apache%20Spark-E25A1C?logo=apachespark&logoColor=white)](#installation) [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/UdayLab/PAMI/) |
+| **Community** | [![Downloads](https://static.pepy.tech/badge/pami)](https://pepy.tech/project/pami) [![Downloads per month](https://static.pepy.tech/badge/pami/month)](https://pepy.tech/project/pami) [![GitHub stars](https://img.shields.io/github/stars/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/stargazers) [![GitHub forks](https://img.shields.io/github/forks/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/network) [![Contributors](https://img.shields.io/github/contributors/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/graphs/contributors) [![Last commit](https://img.shields.io/github/last-commit/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/commits/main) [![Issues](https://img.shields.io/github/issues/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/issues) [![Pull requests welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/UdayLab/PAMI/blob/main/CONTRIBUTING.md) |
+| **Paper** | [![JMLR](https://img.shields.io/badge/JMLR-25%28209%29%3A1--6%2C%202024-blue)](https://jmlr.org/papers/v25/22-1026.html) |
 
+PAMI is a free Python library with **159 algorithms** that discover **47 families of patterns** in transactions, time series, locations, sequences, graphs and other data. It is developed at the [University of Aizu](https://u-aizu.ac.jp/en/), Japan, and runs on ordinary computers, NVIDIA GPUs and Apache Spark clusters.
 
-***
-# Introduction
+![Overview of PAMI: your data, five ways to work, the algorithms, the results, the optional language model and the foundation](images/pamiOverview.jpg)
 
-PAttern MIning (PAMI) is a Python library containing several algorithms to discover user interest-based patterns in a wide-spectrum of datasets across multiple computing platforms. Useful links to utilize the services of this library were provided below:
+## Contents
 
-1. Youtube tutorial https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ
+- [What is pattern mining?](#what-is-pattern-mining)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Chat with your data](#chat-with-your-data)
+- [Which pattern do I need?](#which-pattern-do-i-need)
+- [Prepare your data](#prepare-your-data)
+- [Everyday tasks](#everyday-tasks)
+- [Common questions](#common-questions)
+- [Learn more](#learn-more)
+- [Getting help](#getting-help)
+- [Contributing](#contributing)
+- [License](#license)
 
-2. Tutorials (Notebooks) https://github.com/UdayLab/PAMI/tree/main/notebooks
-   
-3. User manual https://udaylab.github.io/PAMI/manuals/index.html
+## What is pattern mining?
 
-4. Coders manual https://udaylab.github.io/PAMI/codersManual/index.html
+Pattern mining finds combinations that occur together in data more often than a limit that you choose. A shop, for example, may learn from its receipts that bread, milk and butter are often bought together; a city may learn which streets are congested at the same time; a hospital may learn which symptoms return at regular intervals.
 
-5. Code documentation https://pami-1.readthedocs.io
+Four words are enough to begin:
 
-6. [Dataset catalog and loading examples](docs/datasets.md)
+| Word | Meaning | In a shop |
+|---|---|---|
+| **Item** | one thing that can occur | bread |
+| **Transaction** | the items that occur together once | one receipt |
+| **Pattern** | a set of items | {bread, butter} |
+| **Support** | the number of transactions that contain the pattern | the receipts with both bread and butter |
 
-7. Discussions on PAMI usage https://github.com/UdayLab/PAMI/discussions
+You choose the smallest support that interests you, called the *minimum support* (`minSup`), and PAMI returns every pattern that reaches it.
 
-8. Report issues https://github.com/UdayLab/PAMI/issues
+## Installation
 
-***
-# Flow Chart of Developing Algorithms in PAMI
-
-![PAMI's production process](./images/pamiDevelopmentSteps.png?raw=true)
-
-<!--- ![alt text](https://github.com/[username]/[reponame]/blob/[branch]/image.jpg?raw=true) ---> 
-***
-# Inputs and Outputs of an Algorithm in PAMI
-
-![Inputs and Outputs](./images/inputOutputPAMIalgo.png?raw=true)
-***
-# Recent Updates
-
-- **Unreleased**
-  - Added `getNumberOfCandidates()`, the number of candidates whose support each algorithm tested, and `getEnergyConsumed()` / `getEnergyMethod()`, the energy of a mining run in joules, measured with RAPL counters where readable and estimated from processor time otherwise.
-  - Candidates are kept for `getCandidatePatterns()` only with `keepCandidates=True`, which saves memory by default.
-
-- **Version 2026.11.30**
-  - Added the CPU **FuzzyCMine** coverage pattern miner, a synthetic fuzzy transaction generator, and a [worked notebook](https://github.com/UdayLab/PAMI/blob/main/notebooks/coveragePattern/basic/FuzzyCMine.ipynb).
-  - Added `getCandidatePatterns()` to inspect the candidates generated during mining, including rejected candidates.
-  - Corrected spelling in the documentation and exercise examples.
-
-- **Version 2026.10.06.2:**
-Since Version 2026.07.29, the following updates have been made:
-  - Added **BinaryApriori, BinaryECLAT, and BinaryFPGrowth** to mine frequent patterns directly from binary (0/1) databases.
-  - Added **MSECLAT**, a vertical frequent pattern miner with an individual minimum support threshold for each item.
-  - Added **MFFIMiner** and its CUDA implementation, **cuMFFIMiner**, for mining multiple fuzzy frequent itemsets. Both retain all frequent regions and allow at most one region of each item in a pattern.
-  - Added the **generateBinaryDatabase** and **BinaryDatabase** synthetic binary database generators.
-  - Fixed custom separator handling in **CFPGrowth**, standardized pattern formatting and saved output in **CFPGrowthPlus**, and reset shared mining state in both algorithms between runs.
-  - Fixed double conversion of minimum support and neighbor selection in **GPFPMiner**, skipped blank transaction and neighborhood rows, reset its transaction counter between runs, and removed a duplicate command-line mining call.
-  - Fixed item ordering for equal-support items in **FPGrowth** and retained single-item transactions in **MaxFPGrowth**.
-  - Preserved configured minimum support thresholds between mining runs in **Apriori, Aprioribitset, ECLAT, ECLATDiffset, ECLATbitset, FPGrowth, CHARM, GenMax, MaxMiner, MaxFPGrowth, PFECLAT, and PFPGrowth**. **PFECLAT** and **PFPGrowth** also preserve their configured maximum periodicity thresholds.
-  - Cleared previous patterns on each `mine()` call in **Apriori, ECLAT, FPGrowth, and PFPGrowth**.
-  - Optimized **Apriori** by reusing prefix and parent intersections, **ECLAT** by carrying prefix transaction IDs through recursion, and **FPGrowth** by aggregating identical filtered transaction paths.
-  - Added the **MFFIMiner** user manual, Sphinx API and usage documentation, notebook examples, and README links for the CPU and CUDA miners.
-  - Moved **Sphinx** and **sphinx-rtd-theme** from core dependencies into the `docs` and `all` extras, removed the duplicate `validators` requirement, and updated the package version.
-  - Updated **Read the Docs** to install PAMI with the `docs` extra.
-
-Total number of algorithms: 140
-
-- **Version 2026.07.29:**
-In this latest version, the following updates have been made:
-  - Added four new pattern-mining algorithms: **CorrelatedECLAT** (a vertical correlated pattern miner), **FTECLAT** (a vertical fault-tolerant frequent pattern miner), and two new maximal-pattern miners, **GenMax** and **MaxMiner**.
-  - Added CUDA implementations for the fuzzy pattern-mining algorithms **FFIMiner, FPFPMiner, F3PMiner, FCPGrowth, FFSPMiner, and FGPFPMiner**, and for **CMine** (coverage pattern mining).
-  - Fixed a bug in **CMine** where the first item of a transaction was dropped, and optimized its bitset construction.
-  - Made the `plotGraphs()` charts in **TransactionalDatabase** interactive, with hover tooltips showing the item name and value at each point.
-  - Fixed a crash in the `plotGraphs()` method of the database statistics classes, and in the underlying line-graph and pattern-visualization utilities.
-  - Optimized **CoMine, CoMinePlus, FCPGrowth, FPFPMiner, FTApriori, FTFPGrowth, MaxFPGrowth, cuApriori, cuAprioriBit, cuEclat, and cuEclatBit**.
-
-Total number of algorithms: 134
-
-- **Version 2026.07.01:**
-In this latest version, the following updates have been made:
-  - Added a **k (maximum-cardinality)** parameter to the fuzzy pattern-mining algorithms -- **FFIMiner, FPFPMiner, FFSPMiner, FGPFPMiner, FCPGrowth, and F3PMiner** -- to control how many top fuzzy terms are retained per item during mining. `k=1` (default) keeps only the highest-support term per item, `k=2` keeps the top two, and `k<=0` disables the filter (mines every term).
-  - Added two new visualization utilities for association analysis: an item co-occurrence heatmap and an association-rule scatter plot.
-  - Fixed the lattice traversal in **SpatialECLAT** so that itemsets larger than size 2 are mined correctly.
-  - Optimized the following pattern mining algorithms: **SpatialECLAT, FSPGrowth, ECLAT, ECLATDiffset, FPGrowth, FFIMiner, PFECLAT, GPFgrowth, PPF_DFS, PPP_ECLAT, PPPGrowth, Aprioribitset, ECLATbitset, and PFPGrowth**.
-  - Fixed duplicate mining calls and output-path issues in the command-line entry points of **Apriori, ECLAT, and FPGrowth**.
-
-Total number of algorithms: 123
-
-***
-# Features
-
-- ✅ Tested to the best of our possibility
-- 🔋 Highly optimized to our best effort, light-weight, and energy-efficient
-- 👀 Proper code documentation
-- 🍼 Ample examples of using various algorithms at [./notebooks](https://github.com/UdayLab/PAMI/tree/main/notebooks) folder
-- 🤖 Works with AI libraries such as TensorFlow, PyTorch, and sklearn. 
-- ⚡️ Supports Cuda and PySpark 
-- 🖥️ Operating System Independence
-- 🔬 Knowledge discovery in static data and streams
-- 🐎 Snappy
-- 🐻 Ease of use
-
-***
-
-# Maintenance
-
-  __Installation__
-  
-  1. Installing basic pami package (recommended)
-
-         pip install pami
-
-  2. Installing pami package in a GPU machine that supports CUDA
-
-         pip install 'pami[gpu]'
-
-  3. Installing pami package in a distributed network environment supporting Spark
-
-         pip install 'pami[spark]'
-
-  4. Installing pami package for developing purpose
-
-         pip install 'pami[dev]'
-
-  5. Installing complete Library of pami
-
-         pip install 'pami[all]'
-
-  __Upgradation__
-
-  
-        pip install --upgrade pami
-  
-
-  __Uninstallation__
-
-  
-        pip uninstall pami 
-       
-
-  __Information__ 
-
-
-        pip show pami
-
-***
-# *Try your first PAMI program*
+PAMI needs [Python](https://www.python.org/downloads/) 3.10 or later. In a terminal, type
 
 ```shell
-$ python
+pip install pami
 ```
+
+To upgrade, type `pip install --upgrade pami`.
+
+<details>
+<summary><b>Optional features</b>: GPUs, Spark, Excel and Parquet files, Claude</summary>
+
+Add one or more extras in brackets, separated by commas, for example `pip install 'pami[formats,agent]'`.
+
+| Extra | Installs | Needed for |
+|---|---|---|
+| `gpu` | cupy, pycuda | the GPU miners (`*/cuda/`, GPUEFIM, cuREFIM); needs an NVIDIA GPU and the CUDA toolkit. If the generic `cupy` does not build, install the wheel for your CUDA version, e.g. `cupy-cuda12x` |
+| `rapids` | cudf-cu12 | gdscuGPPMiner, which reads data with RAPIDS cuDF (CUDA 12) |
+| `spark` | pyspark | the distributed miners (`*/pyspark/`, ADFPGrowth); also needs Java, version 17 or later for PySpark 4 |
+| `formats` | pyarrow, openpyxl, fastavro | parquet, feather, Excel and Avro input and output files |
+| `fast` | numba | the compiled, multi-threaded geo-referenced miners (GFP\*DFSPlus, PGeoBitGrowth) |
+| `maps` | folium, geopy | map plots and geodesic neighbourhoods in `PAMI.extras` |
+| `notebook` | ipython | display helpers in `PAMI.extras.graph` |
+| `docs` | sphinx, pydata-sphinx-theme, sphinx-design, sphinx-copybutton | building the documentation |
+| `test` | pytest, pyspark, openpyxl, bitarray | running the test suite (the Spark tests also need Java) |
+| `dev` | twine, setuptools, build, pyyaml | building and publishing the package |
+| `agent` | anthropic | Claude as the language model of PAMI.chat, PAMI.gui, PAMI.agent and PAMI.assistant (AnthropicProvider); the local open-weight model needs no Python package |
+| `all` | every extra above except `gpu` and `rapids` | a complete installation on a machine without a GPU |
+
+</details>
+
+## Quick start
+
+Copy this program into a file, or into a [notebook](https://colab.research.google.com/), and run it. Each inner list is one receipt.
 
 ```python
-# first import pami 
-from PAMI.frequentPattern.basic import FPGrowth as alg
-fileURL = "https://u-aizu.ac.jp/~udayrage/datasets/transactionalDatabases/Transactional_T10I4D100K.csv"
-minSup=300
-obj = alg.FPGrowth(iFile=fileURL, minSup=minSup, sep='\t')
-#obj.startMine()  #deprecated
-obj.mine()
-obj.save('frequentPatternsAtMinSupCount300.txt')
-frequentPatternsDF= obj.getPatternsAsDataFrame()
-print('Total No of patterns: ' + str(len(frequentPatternsDF))) #print the total number of patterns
-print('Runtime: ' + str(obj.getRuntime())) #measure the runtime
-print('Memory (RSS): ' + str(obj.getMemoryRSS()))
-print('Memory (USS): ' + str(obj.getMemoryUSS()))
+import pandas as pd
+from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+baskets = pd.DataFrame({"Transactions": [
+    ["bread", "milk", "butter"],
+    ["bread", "milk"],
+    ["bread", "butter", "jam"],
+    ["milk", "cereal"],
+    ["bread", "milk", "butter", "jam"],
+]})
+
+miner = FPGrowth(baskets, minSup=3)      # patterns in at least 3 receipts
+miner.mine()
+print(miner.getPatternsAsDataFrame())
+miner.save("patterns.txt")
 ```
 
-Every mining run has a **45-minute wall-clock timeout**, regardless of minimum support.
-Supply `timeout` in seconds when creating a miner, or override it for one call.
-Use `None` to disable the limit.
+The result says that bread is in four receipts, and that bread and butter are together in three:
 
-```python
-obj = alg.FPGrowth(fileURL, minSup, timeout=600)  # 10 minutes per run
-obj.mine()
-obj.mine(timeout=120)  # 2 minutes for this call
-obj.mine(timeout=None)  # unlimited for this call
-```
+| Patterns | Support |
+|---|---|
+| bread | 4 |
+| milk | 4 |
+| butter | 3 |
+| bread, milk | 3 |
+| bread, butter | 3 |
 
-An expired Python call raises `TimeoutError`. Discard partial results from that
-run. In-process interruption of native calls can be delayed until Python regains
-control. Background threads and remote jobs can have their own lifetimes.
+Every algorithm is used in the same way: create it with the data and its thresholds, call `mine()`, and read the patterns. To use your own file, give its name instead of the data frame: `FPGrowth("purchases.csv", minSup=3, sep=",")`.
 
-For a hard cutoff on the local miner process, use the command below with the
-miner's usual positional arguments. It exits with code 124 on timeout.
-Omit `--timeout` for 45 minutes, or use `--timeout none` to disable it.
+## Chat with your data
+
+You can also use PAMI without programming. Tell a language model what you want to learn; it asks, advises and proposes an algorithm. PAMI computes the patterns when you approve, the model explains them, and you save them as csv, Excel, tsv or json.
 
 ```shell
-python -m PAMI --timeout 600 PAMI.frequentPattern.basic.Apriori input.txt output.txt 5
+python -m PAMI.gui                     # in your browser
+python -m PAMI.chat purchases.csv      # in the terminal
 ```
 
-Use `memoryLimitMB` to stop a run when the miner process exceeds a resident
-memory (RSS) limit, measured in MiB. It defaults to `None` (unlimited).
-Set it on the constructor or override it for one call:
+Both work on your own computer and share the same chats. Choose the language model when you start:
+
+| Model | Cost | What you need |
+|---|---|---|
+| Local model | free | 24 to 60 GB of disk space, depending on the version of the model, and enough memory; without a GPU, an answer can take minutes |
+| Ollama, LM Studio, vLLM | free | the program, running with a model that supports tool calls |
+| Claude | paid | `pip install 'pami[agent]'`, then sign in with `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) or set `ANTHROPIC_API_KEY` |
+| OpenAI, Gemini, Mistral, DeepSeek, Groq, OpenRouter | depends on the service | an API key of the service |
+| Plugin | depends on the plugin | a package that adds its own model |
+
+**Your data stays with you.** The model never sees the rows of your dataset, and nothing is sent to a model on another computer before you allow it. What is sent then, such as your messages, the statistics of the dataset and the patterns that the model asks for, is listed in the [privacy statement](PRIVACY.md). A language model can be wrong, so compare its explanations with the table of patterns. More in the [guide to the chats](finalSphinxDocs/user_guide/chat.rst).
+
+## Which pattern do I need?
+
+Find your question, and start with the algorithm beside it.
+
+| You want to know | Pattern | Start with | You choose |
+|---|---|---|---|
+| What occurs together often? | frequent | `FPGrowth` | `minSup` |
+| Only the largest frequent sets? | maximal | `MaxFPGrowth` | `minSup` |
+| The *k* most frequent sets, without a threshold? | top-k | `FAE` | `k` |
+| What occurs together often **and** belongs together? | correlated | `CoMine` | `minSup`, `minAllConf` |
+| "If A, then how likely B?" | association rule | `confidence`, on the saved result of `FPGrowth` | `minConf` |
+| What returns at regular intervals? | periodic-frequent | `PFPGrowth` | `minSup`, `maxPer` |
+| What occurs together in nearby places? | georeferenced | `SpatialECLAT` | `minSup`, a file of neighbours |
+| Which sets earn the most? | high-utility | `EFIM` | `minUtil` |
+| What follows what? | sequential | `PrefixSpan` | `minSup` |
+| Which structures recur in networks or molecules? | frequent subgraph | `GSpan` | `minSup` |
+
+All 159 algorithms are listed in the [API reference](https://pami-1.readthedocs.io), many of them with notebooks in the [tutorials](docs/tutorials.md), and by task in the [guide to choosing an algorithm](finalSphinxDocs/user_guide/choosing.rst).
+
+> **A whole number is a count, a decimal number is a share.** `minSup=3` means three transactions, and `minSup=0.3` means 30% of them. Begin high and lower the value until the number of patterns is useful; a very low value can produce millions of patterns.
+
+## Prepare your data
+
+In a text file, each line is one transaction, and its items are separated by one character: a tab by default, or the one you give with `sep`.
+
+| Kind of data | One line of the file (comma-separated) |
+|---|---|
+| Transactions | `bread,milk,butter` |
+| Transactions with a time (a whole number first) | `1,bread,milk` |
+| Transactions with values (items : total : value of each item) | `bread,milk:5:2,3` |
+
+Files in xlsx, parquet, feather, json and jsonl format and pandas data frames are read too. The [guide to databases](finalSphinxDocs/user_guide/databases.rst) describes every format, and [ready-made datasets](docs/datasets.md) can be loaded by name.
+
+## Everyday tasks
+
+<details>
+<summary><b>Limit the time and memory of a run</b></summary>
+
+Every run stops after 45 minutes unless you choose another limit.
 
 ```python
-obj.mine(memoryLimitMB=2048)  # 2 GiB for the whole Python process
-obj.mine(memoryLimitMB=None)  # disable the memory limit for this run
+miner = FPGrowth("purchases.csv", minSup=3, sep=",", timeout=600)   # seconds
+miner.mine()
+miner.mine(timeout=None, memoryLimitMB=2048)                         # no time limit, 2 GiB
 ```
 
-The Python API checks RSS at entry, periodically during mining, and on return.
-If the limit is exceeded, it raises `MemoryError`. Sampling can miss brief
-peaks, and in-process checks can be delayed during native calls. GPU memory
-and separate worker processes are outside this limit. The CLI option
-`--memory-limit-mb 2048` monitors the miner from a separate process and exits
-with code 125 when it detects an overrun.
+A run that exceeds a limit raises `TimeoutError` or `MemoryError`; discard its partial results. The checks inside Python can be delayed during native calls, and GPU memory and separate worker processes are outside the memory limit. For a hard stop, use the command line, which exits with the code 124 (time) or 125 (memory):
 
-Use `obj.getCandidatePatterns()` to retrieve distinct explicit candidates, and
-`len(obj.getCandidatePatterns())` to count them. This includes rejected candidates
-from the latest run and requires additional memory. Algorithms without explicit
-candidate generation, including FP Growth in this example, return an empty list.
-
-```
-Output:
-Frequent patterns were generated successfully using frequentPatternGrowth algorithm
-Total No of patterns: 4540
-Runtime: 8.749667644500732
-Memory (RSS): 522911744
-Memory (USS): 475353088
+```shell
+python -m PAMI --timeout 600 --memory-limit-mb 2048 PAMI.frequentPattern.basic.FPGrowth purchases.txt patterns.txt 3
 ```
 
-***
+</details>
 
-# Evaluation:
+<details>
+<summary><b>Measure a run</b></summary>
 
-1. we compared three different Python libraries such as PAMI, mlxtend and efficient-apriori for Apriori.
-2. (Transactional_T10I4D100K.csv)is a transactional database downloaded from PAMI and
-used as an input file for all libraries.
-3. Minimum support values and seperator are also same.
+```python
+print(miner.getRuntime(), "seconds")
+print(miner.getMemoryRSS(), "bytes")
+print(miner.getNumberOfCandidates(), "candidates tested")
+print(miner.getEnergyConsumed(), "joules, method:", miner.getEnergyMethod())
+```
 
-* The performance of the **Apriori algorithm** is shown in the graphical results below:
-1. Comparing the **Patterns Generated** by different Python libraries for the Apriori algorithm:
+</details>
 
-   <img width="573" alt="Screenshot 2024-04-11 at 13 31 31" src="https://github.com/vanithakattumuri/PAMI/assets/134862983/fd7974bc-ffe2-44dd-82e3-a5306a8a23bd">
-   
-2. Evaluating the **Runtime** of the Apriori algorithm across different Python libraries:
+<details>
+<summary><b>Check the parameters of an algorithm</b></summary>
 
-   <img width="567" alt="Screenshot 2024-04-11 at 13 31 20" src="https://github.com/vanithakattumuri/PAMI/assets/134862983/5d615ae3-dc0d-49ba-a880-4890bb1f11c5">
+```shell
+python -m PAMI.agent --constraints FPGrowth
+```
 
-3. Comparing the **Memory Consumption** of the Apriori algorithm across different Python libraries:
+prints the valid values of every parameter. Invalid values raise an error that says what is wrong.
 
-   <img width="570" alt="Screenshot 2024-04-11 at 13 31 08" src="https://github.com/vanithakattumuri/PAMI/assets/134862983/5d5991ca-51ae-442d-9b5e-2d21bbebfedd">
+</details>
 
-For more information, we have uploaded the evaluation file in two formats:
-- One **ipynb** file format, please check it here. [Evaluation File ipynb](https://github.com/UdayLab/PAMI/blob/main/notebooks/Evaluation-neverDelete.ipynb) 
-- Two **pdf** file format, check here. [Evaluation File Pdf](https://github.com/UdayLab/PAMI/blob/main/notebooks/evaluation.pdf)
+<details>
+<summary><b>Give a whole task to the agent</b></summary>
 
-***
-# Reading Material
+```shell
+python -m PAMI.agent --database purchases.txt --family frequentPattern
+```
 
-For more examples, refer this YouTube link [YouTube](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ)
+The agent examines the database, advises `minSup`, compares algorithms on a sample, asks for your approval, runs the best one, checks the result where it can and writes a report. It needs no language model when you name the family. See the [guide to the agent](finalSphinxDocs/user_guide/agent.rst).
 
-***
-# License
+</details>
 
-[![GitHub license](https://img.shields.io/github/license/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/blob/main/LICENSE)
-***
+## Common questions
 
-# Documentation
+**I get no patterns.** The threshold is too high, or the separator is wrong. Lower `minSup`, and check `sep`: if a whole line is read as one item, the separator does not match the file.
 
-The official documentation is hosted on [PAMI](https://pami-1.readthedocs.io).
-***
+**I get far too many patterns, or the run does not end.** Raise `minSup`, or choose maximal, closed or top-k patterns.
 
-# Background
+**`FileNotFoundError`?** Python looks for the file in the folder in which it was started. Give the full path of the file.
 
-The idea and motivation to develop PAMI was from [Kitsuregawa Lab](https://www.tkl.iis.u-tokyo.ac.jp/new/resources?lang=en) at the University of Tokyo. Work on ``PAMI`` started at [University of Aizu](https://u-aizu.ac.jp/en/) in 2020 and
-has been under active development since then.
+**Does a pattern prove a cause?** No. It shows that items occur together, not that one causes the other, and in small data a pattern may be due to chance.
 
-***
-# Getting Help
+**May I use PAMI at work?** Yes, under the conditions of its [license](#license).
 
-For any queries, the best place to go to is Github Issues [GithubIssues](https://github.com/orgs/UdayLab/discussions/categories/q-a).
+## Learn more
 
-***
-# Discussion and Development
+| | |
+|---|---|
+| **Learn** | [Tutorials with notebooks](docs/tutorials.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [User manual](https://udaylab.github.io/PAMI/manuals/index.html) |
+| **Look up** | [Documentation and API](https://pami-1.readthedocs.io) · [Datasets](docs/datasets.md) · [Comparison of Apriori with other libraries](docs/evaluation.md) |
+| **Develop** | [Coders manual](https://udaylab.github.io/PAMI/codersManual/index.html) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [How an algorithm is added](images/pamiDevelopmentSteps.png) · [Inputs and outputs of an algorithm](images/inputOutputPAMIalgo.png) |
 
-In our GitHub repository, the primary platform for discussing development-related matters is the university lab. We encourage our team members and contributors to utilize this platform for a wide range of discussions, including bug reports, feature requests, design decisions, and implementation details.
+A real application: [air pollution analytics](https://colab.research.google.com/github/udayLab/PAMI/blob/main/notebooks/airPollutionAnalytics.ipynb).
 
-***
-# Contribution to PAMI
+## Getting help
 
-We invite and encourage all community members to contribute, report bugs, fix bugs, enhance documentation, propose improvements, and share their creative ideas.
+- **Questions:** [GitHub Discussions](https://github.com/UdayLab/PAMI/discussions). Beginners are welcome.
+- **Errors:** [GitHub Issues](https://github.com/UdayLab/PAMI/issues). Please add the program, a few lines of the data that you may share, and the whole error message.
+- **Security problems:** see the [security policy](SECURITY.md).
 
-***
-# Tutorials
-### 0. Association Rule Mining
+## Contributing
 
-| Basic                                                                                                                                                                                                                                                |
-|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Confidence <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/associationRules/basic/confidence.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a> |
-| Lift <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/associationRules/basic/lift.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>             |
-| Leverage <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/associationRules/basic/leverage.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>     |
+Reports, corrections, documentation, examples and new algorithms are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up a development copy and which checks a change must pass. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-### 1. Pattern mining in binary transactional databases
+The idea of PAMI came from the [Kitsuregawa Lab](https://www.tkl.iis.u-tokyo.ac.jp/new/resources?lang=en) of the University of Tokyo, and it has been developed at the University of Aizu since 2020.
 
-#### 1.1. Frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/frequentPatternMining.html)
+## License
 
-| Basic                                                                                                                                                                                                                                                      | Closed                                                                                                                                                                                                                                       | Maximal                                                                                                                                                                                                                                                     | Top-k                                                                                                                                                                                                                                  | CUDA           | pyspark                                                                                                                                                                                                                                                             |
-|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Apriori <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/basic/Apriori.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>              | CHARM <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/closed/CHARM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | maxFP-growth  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/maximal/MaxFPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | FAE <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/topk/FAE.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | cudaAprioriGCT | parallelApriori <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/pyspark/parallelApriori.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>   |
-| FP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/basic/FPGrowth.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>           |                                                                                                                                                                                                                                              |                                                                                                                                                                                                                                                             |                                                                                                                                                                                                                                        | cudaAprioriTID | parallelFPGrowth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/pyspark/parallelFPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| ECLAT  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/basic/ECLAT.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>                 |                                                                                                                                                                                                                                              |                                                                                                                                                                                                                                                             |                                                                                                                                                                                                                                        | cudaEclatGCT   | parallelECLAT <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/pyspark/parallelECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       |
-| ECLAT-bitSet <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/basic/ECLATbitset.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>   |                                                                                                                                                                                                                                              |                                                                                                                                                                                                                                                             |                                                                                                                                                                                                                                        |                |                                                                                                                                                                                                                                                                     |
-| ECLAT-diffset <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/frequentPattern/basic/ECLATDiffset.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |                                                                                                                                                                                                                                              |                                                                                                                                                                                                                                                             |                                                                                                                                                                                                                                        |                |
-
-#### 1.2. Relative frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/relativeFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                          |
-|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| RSFP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/relativeFrequentPattern/basic/RSFPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 1.3. Frequent pattern with multiple minimum support: [Sample](https://udaylab.github.io/PAMI/multipleMinSupFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                     |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| CFPGrowth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/multipleMinimumFrequentPatterns/basic/CFPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       |
-| CFPGrowth++ <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/multipleMinimumFrequentPatterns/basic/CFPGrowthPlus.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 1.4. Correlated pattern mining: [Sample](https://udaylab.github.io/PAMI/correlatePatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                 |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| CoMine <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/correlatedPattern/basic/CoMine.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       |
-| CoMine++ <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/correlatedPattern/basic/CoMinePuls.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-#### 1.5. Fault-tolerant frequent pattern mining (under development)
-
-| Basic                                                                                                                                                                                                                                                                                   |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| FTApriori <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/faultTolerantFrequentPatterns/basic/FTApriori.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>                       |
-| FTFPGrowth (under development) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/faultTolerantFrequentPatterns/basic/FTFPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-#### 1.6. Coverage pattern mining (under development)
-
-| Basic                                                                                                                                                                                                                                             |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| CMine <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/coveragePattern/basic/CMine.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       |
-| CMine++ <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/coveragePattern/basic/CMinePlus.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-### 2. Pattern mining in binary temporal databases
-
-#### 2.1. Periodic-frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/periodicFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                              | Closed                                                                                                                                                                                                                                                  | Maximal                                                                                                                                                                                                                                                           | Top-K                                                                                                                                                                                                                                                      |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| PFP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/basic/PFPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       | CPFP <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/closed/CPFPMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | maxPF-growth<a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/maximal/MaxPFGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | kPFPMiner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/topk/kPFPMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| PFP-growth++ <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/basic/PFPGrowthPlus.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |                                                                                                                                                                                                                                                         | Topk-PFP<a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/topk/TopKPFP.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>            |
-| PS-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/basic/PSGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>         |                                                                                                                                                                                                                                                         |                                                                                                                                                                                                                                                                   |
-| PFP-ECLAT <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/basic/PFECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>           |                                                                                                                                                                                                                                                         |                                                                                                                                                                                                                                                                   |
- | PFPM-Compliments <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicFrequentPattern/basic/PFPMC.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>     |                                                                                                                                                                                                                                                         |                                                                                                                                                                                                                                                                   |
-
-#### 2.2. Local periodic pattern mining: [Sample](https://udaylab.github.io/PAMI/localPeriodicPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                             |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| LPPGrowth  (under development) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/localPeriodicPattern/basic/LPPgrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>     |
-| LPPMBreadth (under development) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/localPeriodicPattern/basic/LPPM_breadth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| LPPMDepth   (under development) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/localPeriodicPattern/basic/LPPM_depth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>   |
-
-#### 2.3. Partial periodic-frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/partialPeriodicFrequentPattern.html)
-
-| Basic                                                                                                                                                                                                                                                               |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| GPF-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicFrequentPattern/basic/GPFgrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| PPF-DFS <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicFrequentPattern/basic/PPF_DFS.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>      |
-| [GPPF-DFS](PAMI/partialPeriodicFrequentPattern/basic/GPPF_DFS.py) ([paper](https://doi.org/10.1109/ACCESS.2025.3581769)) |
-
-
-#### 2.4. Partial periodic pattern mining: [Sample](https://udaylab.github.io/PAMI/partialPeriodicPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                           | Closed                                                                                                                                                                                                                                                    | Maximal                                                                                                                                                                                                                                                           | topK                                                                                                                                                                                                                                                                | CUDA                                                                                                                                                                                                                                                                            |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 3P-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/basic/PPPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>      | 3P-close <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/closed/PPPClose.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | max3P-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/maximal/Max3PGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | topK-3P growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/topk/Topk_PPPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | cuGPPMiner (under development) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/cuda/cuGPPMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |                                                                                                                                                                                                                                  |                                                                                                                                  |               | |
-| 3P-ECLAT <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/basic/PPP_ECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       |                                                                                                                                                                                                                                                           |                                                                                                                                                                                                                                                                   |                                                                                                                                                                                                                                                                     | gPPMiner (under development)  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/cuda/gPPMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>    |
-| G3P-Growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPattern/basic/GThreePGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |                                                                                                                                                                                                                                                           |                                                                                                                                                                                                                                                                   |                                                                                                                                                                                                                                                                     |                                                                                                                                                                                                                                                                                 |
-
-
-#### 2.5. Periodic correlated pattern mining: [Sample](https://udaylab.github.io/PAMI/periodicCorrelatedPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                            |
-|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| EPCP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/periodicCorrelatedPattern/basic/EPCPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-#### 2.6. Stable periodic pattern mining: [Sample](https://udaylab.github.io/PAMI/stablePeriodicPatterns.html)
-
-| Basic                                                                                                                                                                                                                                                           | TopK  |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------|
-| SPP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/stablePeriodicPatterns/basic/SPPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | TSPIN <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/stablePeriodicPatterns/topk/TSPIN.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>|
-| SPP-ECLAT <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/stablePeriodicPatterns/basic/SPPECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>   |       |
-
-#### 2.7. Recurring pattern mining: [Sample](https://udaylab.github.io/PAMI/RecurringPatterns.html)
-
-| Basic                                                                                                                                                                                                                                               |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| RPgrowth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/recurringPatterns/basic/RPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-### 3. Mining patterns from binary Geo-referenced (or spatiotemporal) databases
-
-#### 3.1. Geo-referenced frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/frequentSpatialPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                   |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| spatialECLAT  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/georeferencedFrequentPattern/basic/SpatialECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| FSP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/georeferencedFrequentPattern/basic/FSPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       |
-
-#### 3.2. Geo-referenced periodic frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/periodicFrequentSpatial.html)
-
-| Basic                                                                                                                                                                                                                                                                    |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| GPFPMiner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/georeferencedPeriodicFrequentPattern/basic/GPFPMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| PFS-ECLAT <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/georeferencedPeriodicFrequentPattern/basic/PFS_ECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| ST-ECLAT <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/georeferencedPeriodicFrequentPattern/basic/STECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>    |
-
-#### 3.3. Geo-referenced partial periodic pattern mining:[Sample](https://udaylab.github.io/PAMI/partialPeriodicSpatialPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                |
-|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| STECLAT <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/georeferencedPeriodicFrequentPattern/basic/STECLAT.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-### 4. Mining patterns from Utility (or non-binary) databases
-
-#### 4.1. High utility pattern mining:   [Sample](https://udaylab.github.io/PAMI/highUtilityPatternMining.html)
-
-| Basic    |
-|----------|
-| EFIM  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilityPattern/basic/EFIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>   |
-| HMiner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilityPattern/basic/HMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| UPGrowth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilityPattern/basic/UPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>|
-
-#### 4.2. High utility frequent pattern mining:  [Sample](https://udaylab.github.io/PAMI/highUtiltiyFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                   |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| HUFIM <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilityFrequentPatterns/basic/HUFIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 4.3. High utility geo-referenced frequent pattern mining:  [Sample](https://udaylab.github.io/PAMI/highUtilitySpatialPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                 |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| SHUFIM <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilityGeoreferencedFrequentPattern/basic/SHUFIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-#### 4.4. High utility spatial pattern mining:  [Sample](https://udaylab.github.io/PAMI/highUtilitySpatialPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                    | topk                                                                                                                                                                                                                                                     |
-|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| HDSHIM <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilitySpatialPattern/basic/HDSHUIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | TKSHUIM <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilitySpatialPattern/topK/TKSHUIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-| SHUIM  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/highUtilitySpatialPattern/basic/SHUIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>   |
-
-
-#### 4.5. Relative High utility pattern mining: [Sample](https://github.com/UdayLab/PAMI/blob/main/sampleManuals/mainManuals/relativeUtility.html)
-
-| Basic                                                                                                                                                                                                                                                  |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| RHUIM <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/relativeHighUtilityPattern/basic/RHUIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | 
-
-
-#### 4.6. Weighted frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/weightedFrequentPattern.html)
-
-| Basic                                                                                                                                                                                                                                               |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| WFIM  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/weightedFrequentPatterns/basic/WFIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 4.7. Weighted frequent regular pattern mining: [Sample](https://udaylab.github.io/PAMI/weightedFrequentRegularPatterns.html)
-
-| Basic                                                                                                                                                                                                                                                          |
-|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| WFRIMiner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/weightedFrequentRegularPatterns/basic/WFRI.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 4.8. Weighted frequent neighbourhood pattern mining: [Sample](https://udaylab.github.io/PAMI/weightedSpatialFrequentPattern.html)
-
-| Basic       |
-|-------------|
-| SSWFPGrowth |
-
-### 5. Mining  patterns from fuzzy transactional/temporal/geo-referenced databases
-#### 5.1. Fuzzy Frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/fuzzyFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                   | CUDA |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------|
-| FFI-Miner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyFrequentPattern/basic/FFIMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | cuFFIMiner |
-| [MFFI-Miner](./PAMI/fuzzyFrequentPattern/basic/MFFIMiner.py) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyFrequentPattern/basic/MFFIMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | [cuMFFIMiner](./PAMI/fuzzyFrequentPattern/cuda/cuMFFIMiner.py) |
-
-
-#### 5.2. Fuzzy correlated pattern mining: [Sample](https://udaylab.github.io/PAMI/fuzzyCorrelatedPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                       |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| FCP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyCorrelatedPattern/basic/FCPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 5.3. Fuzzy geo-referenced frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/fuzzyFrequentSpatialPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                  |
-|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| FFSP-Miner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyGeoreferencedFrequentPattern/basic/FFSPMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-#### 5.4. Fuzzy periodic frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/fuzzyPeriodicFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                             |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| FPFP-Miner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyPeriodicFrequentPattern/basic/FPFPMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-#### 5.5. Fuzzy geo-referenced periodic frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/fuzzySpatialPeriodicFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                                                 |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| FGPFP-Miner (under development) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyGeoreferencedPeriodicFrequentPattern/basic/FGPFP_miner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-### 6. Mining patterns from uncertain transactional/temporal/geo-referenced databases
-
-
-#### 6.1. Uncertain frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/uncertainFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                   | top-k |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------|
-| PUF <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/uncertainFrequentPatterns/basic/PUFGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | TUFP  |
-| TubeP  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/uncertainFrequentPatterns/basic/TubeP.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>  |       |
-| TubeS  <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/uncertainFrequentPatterns/basic/TubeS.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>  |       | 
-| UVEclat                                                                                                                                                                                                                                                 |       |
-
-#### 6.2. Uncertain periodic frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/uncertainPeriodicFrequentPatternMining.html)
-
-| Basic                                                                                                                                                                                                                                                                          |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| UPFP-growth <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/uncertainPeriodicFrequentPatterns/basic/UPFPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>       |
-| UPFP-growth++ <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/uncertainPeriodicFrequentPatterns/basic/UPFPGrowthPlus.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 6.3. Uncertain Weighted frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/weightedUncertainFrequentPatterns.html)
-
-| Basic                                                                                                                                                                                                                                                 |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| WUFIM <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/uncertainWeightedFrequent/basic/WUFIM.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-### 7. Mining patterns from sequence databases
-
-#### 7.1. Sequence frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/sequentialFrequentPatternMining.html)
-    
-| Basic                                                                                                                                                                                                                                                       |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| SPADE <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/sequencePatternMining/basic/SPADE.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a>           |
-| PrefixSpan <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/sequencePatternMining/basic/prefixSpan.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-
-#### 7.2. Geo-referenced Frequent Sequence Pattern mining
-
-| Basic                                                                                                                                                                                                                                                                                         |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| GFSP-Miner (under development)<a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/georeferencedFrequentSequencePattern/basic/GFSP_miner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-### 8. Mining patterns from multiple timeseries databases
-
-#### 8.1. Partial periodic pattern mining (under development)
-
-| Basic                                                                                                                                                                                                                                                                                             |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| PP-Growth (under development) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/partialPeriodicPatternInMultipleTimeSeries/basic/PPGrowth.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-## 9. Mining interesting patterns from Streams
-
-1. Frequent pattern mining
-
-| Basic         |
-|---------------|
- | to be written |
-
-2. High utility pattern mining
-
-| Basic |
-|-------|
- | HUPMS |
-
-
-## 10. Mining patterns from contiguous character sequences (E.g., DNA, Genome, and Game sequences)
-
-#### 10.1. Contiguous Frequent Patterns
-
-| Basic                                                                                                                                                                                                                                                                   |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| PositionMining <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/contiguousFrequentPattern/basic/PositionMining.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-## 11. Mining patterns from Graphs
-
-#### 11.1. Frequent sub-graph mining
-| Basic                                                                                                                                                                                                                                      | topk                                                                                                                                                                                                                                  |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
- | Gspan <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/subgraphMining/basic/gspan.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | TKG <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/subgraphMining/topk/tkg.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-#### 11.2. Graph transactional coverage pattern mining
-| Basic                                                                                                                                                                                                                                                       |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| GTCP<a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/graphTransactionalCoveragePatterns/basic/GTCP.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
-
-## 12. Additional Features
-
-#### 12.1. Creation of synthetic databases
-
-| Database type                                                                                                                                                                                                                                                                        |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Transactional database <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/extras/syntheticDataGenerators/TransactionalDatabase.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a> | |
-| Temporal database <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/extras/syntheticDataGenerators/TemporalDatabase.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>           |
-| Utility database (coming soon)                                                                                                                                                                                                                                                       |
-| spatio-transactional database (coming soon)                                                                                                                                                                                                                                          |
-| spatio-temporal database (coming soon)                                                                                                                                                                                                                                               |
-| fuzzy transactional database (coming soon)                                                                                                                                                                                                                                           |
-| fuzzy temporal database (coming soon)                                                                                                                                                                                                                                                |
-| Sequence database generator (coming soon)                                                                                                                                                                                                                                            |
-
-
-#### 12.2. Converting a dataframe into a specific database type
-| Approaches                                                                                                                                                                                                                                                   |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Dense dataframe to databases <a target="_blank" href="https://colab.research.google.com/github/udayLab/PAMI/blob/main/notebooks/extras/DF2DB/denseDF2DB.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a> |
-| Sparse dataframe to databases (coming soon)                                                                                                                                                                                                                  |
-
-
-#### 12.3. Gathering the statistical details of a database
-| Approaches                                                                                                                                                                                                                                                        |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Transactional database <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/extras/stats/TransactionalDatabase.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a> |
-| Temporal database <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/extras/stats/TemporalDatabase.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>           |
-| Utility database (coming soon)                                                                                                                                                                                                                                    |
-
-#### 12.4. Convertors
-| Approaches                 |
-|----------------------------|
-| Subgraphs2FlatTransactions |
-| CSV2Parquet                |
-| CSV2BitInteger             |
-| CSV2Integer                |
-
-
-
-#### 12.4. Generating Latex code for the experimental results
-| Approaches               |
-|--------------------------|
-| Latex code (coming soon) |
-
-***
-
-# Real World Case Studies
-
-1. Air pollution analytics <a target="_blank" href="https://colab.research.google.com/github/udayLab/PAMI/blob/main/notebooks/airPollutionAnalytics.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>
-
-
-[Go to Top](#table-of-contents)
+PAMI is free software under the [GNU Affero General Public License, version 3 or any later version](LICENSE) (AGPL-3.0-or-later), and you may run it without accepting any other terms. Whoever distributes PAMI or a modified version must do so under this licence with the source code, and whoever lets others use a modified version over a network, for example in a web service, must offer them its source code (Section 13). The versions released before this change remain available under the GNU General Public License, version 3 or later. The online services of the project (the hosted datasets, the documentation site and the issue tracker) have [terms of use](CONSUMER_TERMS.md), with a [usage policy](USAGE_POLICY.md), a [disclaimer of results](DISCLAIMER.md) and a [privacy statement](PRIVACY.md); [What you should know before using PAMI](ACCEPTANCE.md) summarises them.

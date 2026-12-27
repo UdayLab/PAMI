@@ -8,16 +8,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -87,9 +87,8 @@ def csvToBitInteger(file, output, sep = "\t"):
     >>> _ = open("temporal.txt", "w").write("1\ta\tb\n2\tb\n4\ta\tc\n")
     >>> csvToBitInteger("temporal.txt", "words.parquet")
     {'a': 0, 'b': 1, 'c': 2}
-    >>> pd.read_parquet("words.parquet")
+    >>> pd.read_parquet("words.parquet").rename_axis(None)
                     0
-    index
     2       134217728
     0      1207959552
     1      1610612736
@@ -103,6 +102,8 @@ def csvToBitInteger(file, output, sep = "\t"):
     with open(file,'r') as f:
         
         for line in f:
+            if not line.strip():
+                continue
             line = line.strip().split(sep)
             timestamp = int(line[0])
             if timestamp > maxTS:

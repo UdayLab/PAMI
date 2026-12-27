@@ -1,19 +1,18 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import math as _math
 import csv as _csv
@@ -28,9 +27,10 @@ import validators as _validators
 import cupy as _cp
 import numpy as _np
 from urllib.request import urlopen as _urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
-class _fuzzyPeriodicFrequentPatterns(_ABC):
+class _fuzzyPeriodicFrequentPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every fuzzy periodic frequent
                     pattern mining algorithm must employ in PAMI
@@ -49,7 +49,7 @@ class _fuzzyPeriodicFrequentPatterns(_ABC):
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime:float
             To record the start time of the algorithm
@@ -57,7 +57,7 @@ class _fuzzyPeriodicFrequentPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of fuzzy periodic frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -107,68 +107,3 @@ class _fuzzyPeriodicFrequentPatterns(_ABC):
         self._memoryRSS = float()
         self._memoryUSS = float()
         self._oFile = " "
-
-    @_abstractmethod
-    def startMine(self):
-        """
-        Code for the mining process will start from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """
-        Complete set of fuzzy periodic frequent patterns generated will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """
-        Complete set of fuzzy periodic frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csvfile
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """
-        Complete set of fuzzy periodic frequent patterns will be loaded in to data frame from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the program will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the program will be retrieved from this function
-        """
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """
-        Total amount of runtime taken by the program will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """
-        To print results of the execution.
-        """
-
-        pass

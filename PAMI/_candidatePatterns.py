@@ -6,6 +6,7 @@ import warnings as _warnings
 from functools import wraps as _wraps
 
 from PAMI._miningTimeout import MiningTimeoutMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
 _atoms = frozenset((str, int, float, bool, bytes, type(None)))
@@ -53,6 +54,7 @@ class _CandidateStore:
 KEEP_CANDIDATES_DEFAULT = False
 
 
+@_deprecatedAttributes(keepCandidates='_keepCandidates')
 class CandidatePatternsMixin(MiningTimeoutMixin):
     """Count the candidates tested in the most recent mining run, and keep them on request.
 
@@ -62,13 +64,15 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
     memory, and are then returned by :meth:`getCandidatePatterns`.
     """
 
-    keepCandidates = KEEP_CANDIDATES_DEFAULT
+    _keepCandidates = KEEP_CANDIDATES_DEFAULT
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         # a miner defines its entry point or its own constructor; a constructor that is inherited is wrapped already
         if not any(name in cls.__dict__ for name in ('__init__', 'mine', 'Mine', 'startMine', 'run')):
             return
+        if getattr(getattr(cls, 'mine', None), '__isabstractmethod__', False):
+            return                                        # an abstract base class (see MiningTimeoutMixin)
         original = cls.__init__
         if original is object.__init__ or getattr(original, '_acceptsKeepCandidates', False):
             return
@@ -83,7 +87,7 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
         def init(self, *args, keepCandidates=None, **kwargs):
             original(self, *args, **kwargs)
             if keepCandidates is not None:
-                self.keepCandidates = bool(keepCandidates)
+                self._keepCandidates = bool(keepCandidates)
 
         parameters = list(signature.parameters.values())
         position = next((i for i, p in enumerate(parameters) if p.kind == p.VAR_KEYWORD), len(parameters))
@@ -93,8 +97,18 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
         init._acceptsKeepCandidates = True
         cls.__init__ = init
 
+    def _keepsCandidates(self):
+        """Whether the candidates are kept: as the constructor was told, or else by the class attribute
+        ``keepCandidates`` that a user has set on an algorithm or defined in a subclass."""
+        if '_keepCandidates' not in self.__dict__:
+            for cls in type(self).__mro__:
+                value = cls.__dict__.get('keepCandidates')
+                if value is not None and not isinstance(value, property):
+                    return bool(value)
+        return self._keepCandidates
+
     def _resetCandidatePatterns(self):
-        self._candidatePatterns = _CandidateStore(self.keepCandidates)
+        self._candidatePatterns = _CandidateStore(self._keepsCandidates())
 
     def _candidateStore(self):
         store = self.__dict__.get('_candidatePatterns')

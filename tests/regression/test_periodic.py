@@ -282,11 +282,11 @@ def test_line_counter_is_reset(module, name, tmp_path):
 
 
 @pytest.fixture(scope='module')
-def spark():
+def spark(realPyspark):
     # the workers must run the interpreter of the tests, which has the dependencies of PAMI (the pyspark
     # shim of this machine, imported by importorskip, would otherwise select its own python)
     previous = os.environ.get('PYSPARK_PYTHON')
-    pyspark = pytest.importorskip('pyspark')
+    pyspark = realPyspark
     os.environ['PYSPARK_PYTHON'] = sys.executable
     active = pyspark.SparkContext._active_spark_context
     conf = pyspark.SparkConf().setAppName('PAMI-regression').setMaster('local[1]').set('spark.ui.enabled', 'false')
@@ -397,7 +397,7 @@ def test_parallel3PGrowth_thresholds_and_partitions(spark, tmp_path):
     name = _writeSpark(tmp_path / 'db.txt')
     for minPS, period in ((0.5, 0.15), ('0.5', '0.15'), (3, 3), ('3', '3')):
         obj = parallel3PGrowth(name, minPS, period, 3)
-        assert obj.numPartitions == 3
+        assert obj._numPartitions == 3
         _quiet(obj)
         if isinstance(minPS, str):
             minPS, period = (float(minPS), float(period)) if '.' in minPS else (int(minPS), int(period))
@@ -457,7 +457,8 @@ LINES = [str(t) + "\t" + "\t".join(i) for t, i in zip(TS, ITEMS)]
 # ---------------------------------------------------------------- stand-ins of the GPU libraries
 
 def _bits32(words):
-    """Timestamps of a vector of 32-bit words: bit 31 - t % 32 of word t // 32 stands for timestamp t."""
+    """Set bits of a vector of 32-bit words: bit 31 - r % 32 of word r // 32 stands for position r (a transaction
+    in the order of timestamps, or a timestamp in the parquet input of cpucuGPPMiner and gdscuGPPMiner)."""
     out = []
     for w, word in enumerate(np.asarray(words, dtype=np.uint64)):
         for b in range(32):
@@ -467,12 +468,13 @@ def _bits32(words):
 
 
 def _bits64(words):
-    """Timestamps of a vector of 64-bit words: bit 63 - (t - 1) % 64 of word (t - 1) // 64 stands for t."""
+    """Set bits of a vector of 64-bit words: bit 63 - r % 64 of word r // 64 stands for the r-th transaction in the
+    order of timestamps."""
     out = []
     for w, word in enumerate(np.asarray(words, dtype=np.uint64)):
         for b in range(64):
             if int(word) >> (63 - b) & 1:
-                out.append(64 * w + b + 1)
+                out.append(64 * w + b)
     return out
 
 
@@ -498,18 +500,19 @@ class _RawKernel:
         self.code = code
 
     def __call__(self, grid, block, args):
-        if len(args) == 8:                                    # partial periodic: (..., period, maxPeriod, maxTS)
-            values, arraySize, keys, n, keySize, period, maxPeriod, maxTS = args
+        # one bit per transaction; the last argument holds the timestamps of the transactions in bit order
+        if len(args) == 9:                                    # partial periodic: (..., period, maxPeriod, maxTS, ts)
+            values, arraySize, keys, n, keySize, period, maxPeriod, maxTS, stamps = args
             support = None
         else:                                                 # periodic-frequent: (..., support, period, ...)
-            values, arraySize, keys, n, keySize, support, period, maxPeriod, maxTS = args
+            values, arraySize, keys, n, keySize, support, period, maxPeriod, maxTS, stamps = args
         values = np.asarray(values).reshape(-1, int(arraySize))
         keys = np.asarray(keys).reshape(int(n), int(keySize))
         for k in range(int(n)):
-            ts = set(_bits32(values[keys[k][0]]))
+            rows = set(_bits32(values[keys[k][0]]))
             for j in keys[k][1:]:
-                ts &= set(_bits32(values[j]))
-            ts = sorted(ts)
+                rows &= set(_bits32(values[j]))
+            ts = [int(stamps[r]) for r in sorted(rows)]
             if support is None:
                 period[k] = _ps(ts, int(maxPeriod))
             else:
@@ -563,18 +566,19 @@ def _pycuda():
 
     def kernel(*args, block=None, grid=None):
         bitArray = args[0].arr
-        if len(args) == 9:                                     # gPPMiner
-            _, period, things, index, nLoc, nBits, nElem, maxPeriod, maxTS = args
+        # one bit per transaction; the last argument holds the timestamps of the transactions in bit order
+        if len(args) == 10:                                    # gPPMiner
+            _, period, things, index, nLoc, nBits, nElem, maxPeriod, maxTS, stamps = args
             support = None
         else:                                                  # gPFMinerBit
-            _, support, period, things, index, nLoc, nBits, nElem, maxPeriod, maxTS = args
+            _, support, period, things, index, nLoc, nBits, nElem, maxPeriod, maxTS, stamps = args
         bits = bitArray.reshape(-1, int(nElem))
         for c in range(int(nLoc) - 1):
             members = things.arr[int(index.arr[c]):int(index.arr[c + 1])]
-            ts = set(_bits64(bits[int(members[0])]))
+            rows = set(_bits64(bits[int(members[0])]))
             for m in members[1:]:
-                ts &= set(_bits64(bits[int(m)]))
-            ts = sorted(ts)
+                rows &= set(_bits64(bits[int(m)]))
+            ts = [int(stamps.arr[r]) for r in sorted(rows)]
             if support is None:
                 period.arr[c] = _ps(ts, int(maxPeriod))
             else:
@@ -689,7 +693,7 @@ def test_gPPMiner_proportional_thresholds(gpu, tmp_path):
     mod = gpu("PAMI.partialPeriodicPattern.cuda.gPPMiner")
     miner = mod.gPPMiner(_write(tmp_path), 0.6, "2")      # 0.6 of 5 transactions = 3
     miner.mine()
-    assert miner.periodicSupport == pytest.approx(3.0)
+    assert miner._periodicSupport == pytest.approx(3.0)
     assert {k: int(v) for k, v in _gpuKeys(miner.getPatterns()).items()} == _bruteForcePP(DB, 3, 2)
     miner = mod.gPPMiner(_write(tmp_path), "3", 0.34)      # period 0.34 of the largest timestamp 6 = 2.04
     miner.mine()
@@ -702,7 +706,7 @@ def test_gPPMiner_largest_timestamp_of_unsorted_input(gpu, tmp_path):
     lines = LINES[::-1]
     miner = mod.gPPMiner(_write(tmp_path, lines), 2, 2)
     miner.mine()
-    assert miner.maxTimeStamp == 6
+    assert miner._maxTimeStamp == 6
     assert {k: int(v) for k, v in _gpuKeys(miner.getPatterns()).items()} == _bruteForcePP(DB, 2, 2)
     first = dict(miner.getPatterns())
     miner.mine()
@@ -835,4 +839,4 @@ def test_gPFMinerBit_thresholds_and_unsorted_input(gpu, tmp_path):
         expected = _bruteForcePF(DB, 3, 2) if minSup != 1 else _bruteForcePF(DB, 1, 3)
         got = {frozenset(k): (int(v[0]), int(v[1])) for k, v in miner.getPatterns().items()}
         assert got == expected
-        assert miner.maxTimeStamp == 6
+        assert miner._maxTimeStamp == 6

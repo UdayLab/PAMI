@@ -2,7 +2,7 @@
 
 Every algorithm in PAMI must return the **complete and correct** set of patterns of its pattern type. This folder holds
 the reference results against which that is checked, and the GitHub workflow
-[`correctness-benchmark.yml`](../.github/workflows/correctness-benchmark.yml) runs the check on every pull request. A pull
+[`correctness-benchmark.yml`](../../.github/workflows/correctness-benchmark.yml) runs the check on every pull request. A pull
 request that adds or changes an algorithm can be merged only if the algorithm reproduces the expected results.
 
 | File | Content |
@@ -38,7 +38,7 @@ the cells between 0° and 40° E and 35° and 70° N.
 |---|---|---|
 | frequent | `frequentPattern/basic` | Apriori, Aprioribitset, ECLAT, ECLATbitset, ECLATDiffset, FPGrowth |
 | periodicFrequent | `periodicFrequentPattern/basic` | PFECLAT, PFPGrowth, PFPGrowthPlus, PFPMC, PSGrowth |
-| georeferencedFrequent | `georeferencedFrequentPattern/basic` | FSPGrowth, GeoBitGrowth, GFPBitDFS, GFPBitDFSPlus, GFPCBitDFS, GFPCBitDFSPlus, GFPGrowthLocal, GFPTidDFS, GFPTidDFSPlus, PGeoBitGrowth, SpatialECLAT, and the legacy FSPGrowth_old_v1 and FSPGrowth_old_v2 |
+| georeferencedFrequent | `georeferencedFrequentPattern/basic` | FSPGrowth, GeoBitGrowth, GFPBitDFS, GFPBitDFSPlus, GFPCBitDFS, GFPCBitDFSPlus, GFPGrowthLocal, GFPTidDFS, GFPTidDFSPlus, PGeoBitGrowth, SpatialECLAT |
 | georeferencedPeriodicFrequent | `geoReferencedPeriodicFrequentPattern/basic` | GPFPMiner |
 | fuzzyFrequent | `fuzzyFrequentPattern/basic` | FFIMiner |
 | multipleFuzzyFrequent | MFFIMiner (listed explicitly) | MFFIMiner |
@@ -46,9 +46,9 @@ the cells between 0° and 40° E and 35° and 70° N.
 | fuzzyGeoreferencedFrequent | `fuzzyGeoreferencedFrequentPattern/basic` | FFSPMiner |
 | fuzzyGeoreferencedPeriodicFrequent | `fuzzyGeoreferencedPeriodicFrequentPattern/basic` | FGPFPMiner (it does not report periodicities, so only its patterns and supports are checked) |
 
-The **known failures** of a type are listed with their reasons in `registry.json` (the legacy `*_old` copies, and
-`parallelPFPGrowth`, which reads only integer items). A change that only affects them through a shared module is
-reported but does not block a pull request; a change to their own file must make them pass.
+The **known failures** of a type, if any, are listed with their reasons in `registry.json`; at present there are none.
+A change that only affects them through a shared module is reported but does not block a pull request; a change to
+their own file must make them pass.
 
 ## Checking your algorithm
 
@@ -60,8 +60,9 @@ python -m PAMI.benchmark.check --all                                          # 
 ```
 
 The constructor of an algorithm receives the case parameters by name: `iFile` (the database), `nFile` (the
-neighbourhood file), `minSup`, `maxPer` and `sep` (a tab). Use these names; a type may map other names in `aliases` (for
-example `period` to `maxPer`). `getPatterns()` must return a dictionary from patterns (a tuple of items or a string of
+neighbourhood file), `minSup`, `maxPer` and `sep` (a tab), which are the canonical parameter names of every PAMI
+algorithm (see "Names of parameters" in the user guide). A case parameter given by a deprecated name, such as `period`,
+is passed by its canonical name, `maxPer`; a type may still map other names in `aliases`. `getPatterns()` must return a dictionary from patterns (a tuple of items or a string of
 items separated by tabs or spaces) to the support, or to a list of the values of the type in the order of `values`.
 
 ## Checking an installed PAMI
@@ -123,4 +124,4 @@ type are never overwritten by `register.py` without `--replace`, which a maintai
 The GEOPAM samples in `data/geopam/` are derived from the GEOPAM records on Zenodo and are distributed under the licence
 of the processed files of their records: ODbL v1.0 with DbCL v1.0 for the Drought samples, which are derived from CRU TS,
 and CC BY-NC 4.0 for the others (see `data/geopam/README.md`). The code in this folder is part of PAMI and has its
-licence (GPL-3.0).
+licence (AGPL-3.0).

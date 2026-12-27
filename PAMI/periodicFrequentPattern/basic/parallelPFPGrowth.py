@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,9 +24,9 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.pyspark import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 # from PAMI.periodicFrequentPattern.basic
 #import abstract as _ab
@@ -213,7 +213,7 @@ class PFPTree(object):
             periodicity = max(periodicity, tids[i] - tids[i - 1])
         return max(periodicity, numTrans - tids[-1])
 
-    def extract(self, minCount, maxPer, numTrans, isResponsible=lambda x: True):
+    def extract(self, minCount, maxPer, numTrans, isResponsible=lambda x: True, tally=None, _pattern=None):
         """
         To extract the periodic frequent patterns
 
@@ -221,19 +221,54 @@ class PFPTree(object):
         :param maxPer: maximum periodicity
         :param numTrans: number of transactions
         :param isResponsible: responsible node of a tree
+        :param tally: None, or [count, list or None] that counts (and, with a list, keeps) the candidates: the
+            patterns of a projected tree whose support and periodicity are computed and compared with the thresholds
+            (the items of the local tree of a partition were tested in the first pass, and are not counted again)
+        :param _pattern: the pattern (tuple of ranks) of a projected tree; None for the local tree of a partition
         :return: generator of (items, support, periodicity) for every periodic-frequent pattern
 
         """
         for item in sorted(self.summaries, reverse=True):
             summary = self.summaries[item]
             if isResponsible(item):
+                if tally is not None and _pattern is not None:
+                    tally[0] += 1
+                    if tally[1] is not None:
+                        tally[1].append(_pattern + (item,))
                 if summary.count >= minCount and self.satisfyPer(summary.tids, maxPer, numTrans):
                     yield [item], summary.count, self.getPeriodicity(summary.tids, numTrans)
-                    for element in self.project(item).extract(minCount, maxPer, numTrans):
+                    sub = None if tally is None else (_pattern or ()) + (item,)
+                    for element in self.project(item).extract(minCount, maxPer, numTrans, tally=tally, _pattern=sub):
                         yield [item] + element[0], element[1], element[2]
             for element in summary.nodes:
                 parent = element.parent
                 parent.tids |= element.tids
+
+
+def _keptAndCount(iterator, minSup):
+    """
+    The (item, support) pairs of one partition whose support reaches minSup (the support is -1 for an aperiodic
+    item), followed by the record (None, number of items of the partition).
+    """
+    n = 0
+    for kv in iterator:
+        n += 1
+        if kv[1] >= minSup:
+            yield kv
+    yield None, n
+
+
+def _minePartition(partId_bonsai, minSup, maxPer, maxTS, numPartitions, keep):
+    """
+    Mines the local tree of one partition for the items that the partition is responsible for (rank modulo the
+    number of partitions). Produces ('P', ranks, measures...) for every pattern, then ('N', number of candidates,
+    candidates), where the candidates (tuples of ranks) are kept only if keep is True.
+    """
+    partId, tree = partId_bonsai
+    tally = [0, [] if keep else None]
+    for record in tree.extract(minSup, maxPer, maxTS, lambda x: x % numPartitions == partId, tally=tally):
+        yield ('P',) + tuple(record)
+    yield 'N', tally[0], tally[1] or ()
 
 
 class Summary(object):
@@ -245,10 +280,7 @@ class Summary(object):
         self.tids = set()
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class parallelPFPGrowth(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with a parallel PF-growth algorithm on Apache Spark.
 
     parallelPFPGrowth discovers the complete set of periodic-frequent patterns in a temporal database with Apache
@@ -261,7 +293,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     iFile : str or os.PathLike
         Input temporal database: a text file that Spark reads with ``textFile``, on the local disk or on any file
         system that Hadoop reaches (``hdfs://``, ``s3a://``, ``gs://``, ``abfss://``, ...). Every line is a
-        timestamp followed by the items, all integers separated by ``sep``. A data frame is not accepted.
+        timestamp (an integer) followed by the items, separated by ``sep``. A data frame is not accepted.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
@@ -281,6 +313,40 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("parallelPFPGrowth",
+       ...)``, which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a
+       parameter named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``numWorkers``: an int of at least 1 (workers).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -303,14 +369,67 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    A float threshold is multiplied by the number of lines of the input. The items are ranked by descending support
-    and an item of rank :math:`r` is assigned to partition :math:`r \bmod p`, where :math:`p` is the number of
-    partitions of the input. The keys of :meth:`getPatterns` are the item identifiers (str of int) joined by a tab.
-    The algorithm needs PySpark and Java; when no SparkContext is active, one is started and stopped by
-    :meth:`mine`. The Python workers must be able to import PAMI. The reference describes the parallel mining of
-    partial periodic patterns, on which this implementation is modelled.
+    A float minSup is multiplied by the number of lines of the input, and a float maxPer by the largest timestamp.
+    The keys of :meth:`getPatterns` are the item identifiers (str of int) joined by a tab. The algorithm needs
+    PySpark and Java; when no SparkContext is active, one is started and stopped by :meth:`mine`. The Python
+    workers must be able to import PAMI. The reference describes the parallel mining of partial periodic
+    patterns, on which this implementation is modelled.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the item identifiers of the pattern joined by a tab) to the
+    list ``[support, periodicity]`` of the pattern (list of int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
+    How it works
+    ------------
+    The algorithm distributes the pattern growth of PF-growth over the partitions of a Spark data set: every
+    periodic-frequent item is assigned to one partition, which receives all the prefix paths needed to mine the
+    patterns whose last (least frequent) item is that item. The algorithm has the following steps.
+
+    1. *Periodic-frequent items.* A map-reduce pass (``flatMap`` and ``aggregateByKey``) collects the timestamps
+       of every item, and an item is kept if its support is at least minSup and every period, from 0 to its
+       first timestamp, between consecutive timestamps and from its last timestamp to the largest timestamp, is
+       at most maxPer. The kept items are ranked in descending order of support.
+    2. *Conditional transactions.* Let :math:`p` be the number of partitions of the input; the item of rank
+       :math:`r` is assigned to partition :math:`r \bmod p`. Every transaction, reduced to its ranked items in
+       rank order, is sent to every partition that is responsible for one of its items, with the longest prefix
+       that ends in an item of that partition, so that a partition receives each transaction at most once.
+    3. *Local PF-trees.* Every partition inserts its conditional transactions into a local PF-tree, whose nodes
+       keep a count and, at the tail node of a transaction, its timestamp; the header table of an item keeps its
+       count, its nodes and the set of its timestamps.
+    4. *Local mining.* Every partition mines its tree for the items it is responsible for, from the least frequent to
+       the most frequent. An item that satisfies minSup and maxPer is output, and the prefix paths of its nodes, with
+       their timestamps and counts, form a projected tree, which is mined recursively for all its items. After an item
+       has been processed, the timestamps of its nodes are added to their parents, so that the tail-node timestamps of
+       the remaining tree stay complete. Since support and periodicity are anti-monotone, a branch is not grown from an
+       item that fails either threshold.
+    5. *Collection.* The patterns of all partitions are collected on the driver, decoded into item identifiers
+       and returned with their support and periodicity; since every pattern is grown only in the partition of its
+       least frequent item, no pattern is reported twice.
+
+    *Running example* (the file of the Examples, in which the items 1, 2, 3 and 4 are bread, milk, butter and
+    jam; minSup = 3, maxPer = 2, one partition). The first pass keeps item 1 (support 5) and item 2 (support 4),
+    whereas item 3 has the period 3 from timestamp 3 to 6 and item 4 first occurs at timestamp 4. The local tree
+    is the path 1, 2, with the timestamp 3 at the node of item 1 and {1, 2, 4, 6} at the node of item 2. Item 2 is
+    mined first and output with support 4 and periodicity 2; its projected tree, the path 1 with the timestamps
+    {1, 2, 4, 6}, yields the pattern (2, 1) with support 4 and periodicity 2. The timestamps of item 2 are then
+    added to its parent, and item 1 is output with support 5 and periodicity 2. :meth:`getNumberOfCandidates`
+    returns 5: the four items of the first pass and (2, 1). These numbers were obtained by running the module on
+    Spark in local mode.
+
+    *Candidates.* Every item of the database is a candidate of the first pass, since its support and periodicity
+    are computed there; every item :math:`y` of the projected tree of a pattern :math:`P` is the candidate
+    :math:`P \cup \{y\}`, whose support and periodicity are computed and compared with minSup and maxPer. A
+    projected tree keeps every item of the prefix paths, also the items that fail the thresholds together with
+    :math:`P`, and the order of its items is the global rank, whereas
+    :class:`PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth` keeps only the items that pass and reorders
+    them by their local support; the two counts therefore differ in general, although the patterns are the same.
+    Every partition returns its number of candidates with its patterns, so that :meth:`getNumberOfCandidates` does
+    not depend on ``keepCandidates`` or on Spark's scheduling.
 
     References
     ----------
@@ -340,27 +459,29 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.basic.parallelPFPGrowth inputFile outputFile minSup maxPer numWorkers [sep]
     """
-    __startTime = float()
-    __endTime = float()
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _startTime = float()
+    _endTime = float()
     _minSup = str()
     _maxPer = str()
     _numWorkers = str()
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
     # __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
     _numTrans = str()
     _maxTS = None
     _perFreqItems = None
 
     def __init__(self, iFile, minSup, maxPer, numWorkers=1, sep='\t'):
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__rank = {}
+        self.__rankDup = {}
         super().__init__(iFile, minSup, maxPer, int(numWorkers), sep)
         self._minSupInput = minSup
         self._maxPerInput = maxPer
@@ -445,9 +566,21 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                                                lambda tuple1, tuple2: self.func2(tuple1, tuple2))
         # print(freqItems.take(10))
         freqItems = freqItems.map(lambda x: (x[0], self.func3(x[1], self._maxTS.value)))
-        # print(freqItems.take(10))
-        perFreqItems = [x for (x, y) in
-                        sorted(freqItems.filter(lambda c: c[1] >= self._minSup).collect(), key=lambda x: -x[1])]
+        # every item of the database is a candidate: its support and periodicity are computed and compared with the
+        # thresholds; the number of items is obtained in the same job as the periodic-frequent items
+        minSup = self._minSup
+        if self._keepCandidates:
+            allItems = freqItems.collect()
+            self._recordCandidates((str(item),) for item, _ in allItems)
+            kept = [c for c in allItems if c[1] >= minSup]
+        else:
+            kept = []
+            for item, value in freqItems.mapPartitions(lambda it: _keptAndCount(it, minSup)).collect():
+                if item is None:
+                    self._countCandidates(value)
+                else:
+                    kept.append((item, value))
+        perFreqItems = [x for (x, y) in sorted(kept, key=lambda x: -x[1])]
         # print(perFreqItems)
         return perFreqItems
 
@@ -468,12 +601,24 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         forest = workByPartition.aggregateByKey(emptyTree,
                                                 lambda tree, transaction: tree.add(transaction[0], [transaction[1]], 1),
                                                 lambda tree1, tree2: tree1.merge(tree2))
-        itemsets = forest.flatMap(
-            lambda partId_bonsai: partId_bonsai[1].extract(self._minSup, self._maxPer, self._maxTS.value,
-                                                           lambda x: self.getPartitionId(x, numPartitions) ==
-                                                                     partId_bonsai[0]))
-        frequentItemsets = itemsets.map(
-            lambda ranks_count: ([self._perFreqItems[z] for z in ranks_count[0]], ranks_count[1], ranks_count[2]))
+        minSup, maxPer, maxTS, keep = self._minSup, self._maxPer, self._maxTS.value, self._keepCandidates
+        mined = forest.flatMap(lambda partId_bonsai: _minePartition(partId_bonsai, minSup, maxPer, maxTS,
+                                                                    numPartitions, keep))
+        names = self._perFreqItems
+        # the patterns and the candidates of the partitions; the records ('N', count, candidates) carry the
+        # candidates of the projected trees of one partition
+        self._minedPatterns = []
+        store = self._candidatePatterns
+        for record in mined.collect():
+            if record[0] == 'N':
+                store.count += record[1]
+                if store.patterns is not None:
+                    for c in record[2]:
+                        store.patterns.setdefault(tuple(str(names[z]) for z in c), None)
+            else:
+                self._minedPatterns.append(([names[z] for z in record[1]], record[2], record[3]))
+        frequentItemsets = mined.filter(lambda record: record[0] == 'P').map(
+            lambda record: ([names[z] for z in record[1]], record[2], record[3]))
         return frequentItemsets
 
     def genCondTransactions(self, tid, basket, rank, nPartitions):
@@ -485,7 +630,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :param rank: rank of a database
         :param nPartitions: number of partitions
         """
-        filtered = [rank[int(x)] for x in basket if int(x) in rank.keys()]
+        filtered = [rank[x] for x in basket if x in rank]
         filtered = sorted(filtered)
         output = {}
         for i in range(len(filtered) - 1, -1, -1):
@@ -529,15 +674,6 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of periodic-frequent patterns from the input database.
 
@@ -553,7 +689,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self.__startTime = _ab._time.time()
+        self._startTime = _ab._time.time()
         APP_NAME = "parallelPFPGrowth"
         # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
@@ -563,9 +699,10 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # have been stopped) must not be part of it.
         self._numTrans, self._maxTS, self._perFreqItems, self._finalPatterns = None, None, None, {}
         sep = self._sep
+        # a pattern is a set of items, so an item repeated within a transaction counts once
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep)])
-        # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
+            lambda x: [y.strip() for y in x.split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
+            .map(lambda x: [int(x[0]), *dict.fromkeys(x[1:])])                     # the timestamp and the items
         data.cache()
         self._numTrans = sc.broadcast(data.count())
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
@@ -575,68 +712,20 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
         self._finalPatterns = {}
-        for items, support, periodicity in freqItemsets.collect():
+        for items, support, periodicity in self._minedPatterns:
             self._finalPatterns["\t".join(str(item) for item in items)] = [support, periodicity]
+        self._minedPatterns = None
         if createdContext:
             sc.stop()
-        self.__endTime = _ab._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _ab._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _ab._psutil.Process(_ab._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     # 'Mine' was the original name of this method; kept so that existing code keeps working.
-    Mine = mine
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        data = [[pattern, values[0], values[1]] for pattern, values in self._finalPatterns.items()]
-        return _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-
+    Mine = _deprecatedMethod('mine', 'Mine')
     def save(self, outFile, fileFormat="csv"):
         """Write the periodic-frequent patterns to a file.
 
@@ -660,23 +749,6 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             for x, y in self._finalPatterns.items():
                 s1 = x + ":" + str(y[0]) + ":" + str(y[1])
                 writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the item identifiers of the pattern joined by a tab) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -137,11 +137,11 @@ import PAMI.highUtilityPattern.basic.EFIM as alg
 iFile = 'sampleUtility.txt'  #specify the input utility database <
 minUtil = 20                #specify the minSupvalue
 separator = ' '               #specify the separator. Default separator is tab space. 
-oFile = 'utilityPatterns.txt'   #specify the output file name
+outFile = 'utilityPatterns.txt'   #specify the output file name
 
 obj = alg.EFIM(iFile, minUtil, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
-obj.save(oFile)               #store the patterns in file 
+obj.save(outFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
 obj.printResults()                      #Print the stats of mining process
 ```

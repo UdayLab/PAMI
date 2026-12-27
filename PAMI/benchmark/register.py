@@ -100,7 +100,8 @@ def main():
     ap.add_argument("--algorithm", help="the algorithm to check (and, with --from-algorithm, the source of the results)")
     ap.add_argument("--values", nargs="+", required=True, help="values of a pattern, in the order the miners report them")
     ap.add_argument("--required-values", type=int, default=1, help="how many of the values every miner must report")
-    ap.add_argument("--aliases", nargs="*", default=[], help="constructor parameter=case parameter, e.g. period=maxPer")
+    ap.add_argument("--aliases", nargs="*", default=[], help="constructor parameter=case parameter, for a constructor whose parameter has another name than the case "
+                    "parameter; the canonical names (PAMI._parameterNames) need none")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--reference", help="module:function computing the expected patterns (module in PAMI/benchmark/)")
     src.add_argument("--from-algorithm", action="store_true")

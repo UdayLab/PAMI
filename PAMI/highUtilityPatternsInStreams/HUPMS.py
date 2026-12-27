@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -26,8 +26,8 @@ from PAMI.highUtilityPatternsInStreams import abstract as _hus
 import pandas as pd
 from functools import reduce
 from operator import and_ 
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 _minSup = str()
 _hus._sys.setrecursionlimit(20000)
@@ -351,10 +351,9 @@ class _HUSTree:
                 del tempNode.children[child]
 
     
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
+class HUPMS(_hus._highUtilityPatternStreamMining):
     r"""High utility pattern mining over data streams with the HUPMS algorithm.
 
     HUPMS (High Utility Pattern Mining over Stream data) [1]_ discovers the high utility itemsets (HUIs) of every
@@ -373,7 +372,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         the columns ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum``
         (transaction utilities). A stream with fewer than windowSize * paneSize transactions has no complete window,
         so that no patterns are found.
-    oFile : str or os.PathLike
+    outFile : str or os.PathLike
         Name of the output file that :meth:`save` writes by default.
     minUtil : int, float or str
         Minimum utility (minUtil) of a pattern in a window; it is converted with ``float``.
@@ -388,6 +387,42 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("HUPMS", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``outFile``: the output file, written by save().
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``windowSize``: an int of at least 1 (panes per window).
+       - ``paneSize``: an int of at least 1 (transactions per pane).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` (use ``outFile``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -416,12 +451,6 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     separately. The windows are identified by the 0-based index of their first transaction and the index after their
     last one; the last transactions that do not fill a whole pane are not mined.
 
-    The transactions of a window are inserted into the HUS-tree with their items in lexicographic order, and every
-    node adds the transaction utility of the transaction to the entry of its pane. For every window, pattern growth over
-    conditional trees yields the candidate itemsets whose TWU in the window is at least minUtil, and a scan of the
-    transactions of the window computes their exact utilities. Sliding the window shifts the pane entries of every node
-    and removes the nodes whose entries are all zero.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -441,6 +470,50 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (13).
 
     The code is written by Vipul Chhabra under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each window, a tuple ``(start, end)`` of the index of its first transaction and
+    the index after its last one, to a list of ``[pattern, utility]`` pairs, in which the pattern is a list of str and
+    the utility a float (an int for a data frame with integer utilities).
+
+    How it works
+    ------------
+    HUPMS separates the mining of every window into a generation phase, which finds by pattern growth every itemset
+    whose TWU in the window is at least minUtil, and a verification phase, which computes the exact utilities of these
+    candidates; the HUS-tree is updated incrementally between two windows. The algorithm has the following steps.
+
+    1. *Reading the stream.* The transactions, their item utilities and their transaction utilities are read into
+       lists, and every transaction is also stored as a dictionary from its items to their utilities, which the
+       verification phase uses.
+    2. *Construction of the HUS-tree.* The first windowSize * paneSize transactions are inserted into the HUS-tree, a
+       prefix tree in which every transaction is a path whose items are in lexicographic order. Every node keeps a list
+       of windowSize entries, one per pane, and adds :math:`tu(T)` to the entry of the pane of :math:`T`; a header
+       table stores, for every item, its TWU in the window and a linked list of its nodes.
+    3. *Generation of the candidates.* The items of a (conditional) tree are visited in reverse lexicographic order.
+       For an item :math:`x` whose header value is at least minUtil, the pattern :math:`\{x\} \cup S` of the current
+       suffix :math:`S` is a candidate. The prefix paths of the nodes of :math:`x`, each weighted by the sum of the
+       pane entries of its node, form the conditional pattern base of :math:`x`; the items whose TWU in this base is
+       below minUtil are removed, and the remaining paths form the conditional HUS-tree, in which the pane entries are
+       merged into one, and which is mined recursively. The pruning is safe, since
+       :math:`u_W(Y) \leq TWU_W(Y) \leq TWU_W(\{x\} \cup S)` for every :math:`Y \supseteq \{x\} \cup S`.
+    4. *Verification.* A scan of the transactions of the window computes the exact utility :math:`u_W(X)` of every
+       candidate :math:`X`, and the candidates with :math:`u_W(X) \geq minUtil` are the HUIs of the window.
+    5. *Sliding the window.* The entries of the oldest pane are subtracted from the header table, the entries of every
+       node are shifted by one position, and the nodes whose entries are all zero are removed together with their
+       header links; the transactions of the next pane are then inserted into the last entry.
+    6. *Termination.* Mining stops when the stream has no further complete pane. :meth:`getPatterns` returns the HUIs
+       of every window, keyed by the window.
+
+    *Invariant.* Before the generation phase of a window :math:`W`, the sum of the entries of a node is the sum of
+    :math:`tu(T)` over the transactions of :math:`W` whose prefix is the path from the root to the node, so that the
+    header value of an item is its TWU in :math:`W`. Since a candidate is accepted only after its exact utility is
+    computed, every reported pattern is a HUI of its window, and the TWU bound ensures that no HUI is missed.
+
+    *Running example* (the stream of the Examples, minUtil = 12, windowSize = 2, paneSize = 1). In window (0, 2), the
+    TWUs are bread 18, butter 13 and milk 18, so that no item is pruned. Pattern growth from milk, butter and bread
+    yields seven candidates, {milk}, {butter, milk}, {bread, butter, milk}, {bread, milk}, {butter}, {bread, butter}
+    and {bread}, whose exact utilities are 6, 12, 13, 10, 8, 9 and 4; hence the HUIs of the window are
+    {bread, butter, milk} (13) and {butter, milk} (12). The windows (1, 3), (2, 4) and (3, 5) give 7, 7 and 11
+    candidates, so that :meth:`getNumberOfCandidates` returns 32 and 11 patterns are found in the four windows.
 
     References
     ----------
@@ -465,7 +538,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (2, 4) [('bread jam milk', 13.0), ('jam milk', 12.0)]
     (3, 5) [('bread butter milk', 12.0), ('bread jam milk', 13.0), ('jam milk', 12.0)]
 
-    The patterns can also be written to ``oFile``, or returned as a data frame with one
+    The patterns can also be written to ``outFile``, or returned as a data frame with one
     row per pattern and window:
 
     >>> miner.save(fileFormat="txt")  # doctest: +SKIP
@@ -481,25 +554,26 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
        $ python -m PAMI.highUtilityPatternsInStreams.HUPMS inputFile outputFile minUtil windowSize paneSize [sep]
     """
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _minUtil = str()
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
-    __transactions = []
-    __utilities = []
-    __utilitySum = []
+    _memoryUSS = float()
+    _memoryRSS = float()
     __tree = None
     __windowSize = 0
     __paneSize = 0
 
-    def __init__(self, iFile, oFile, minUtil, windowSize, paneSize, sep = ","):
+    @_renamedParameters('oFile')
+    def __init__(self, iFile, outFile, minUtil, windowSize, paneSize, sep = ","):
+        self._finalPatterns = {}
+        self.__transactions = []
+        self.__utilities = []
+        self.__utilitySum = []
         super().__init__(iFile, minUtil, windowSize, paneSize, sep)
-        self._oFile = oFile
+        self._oFile = outFile
 
     def _createItemsets(self):
         """
@@ -507,11 +581,13 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         """
         self._transactions, self._utilities, self._utilitySum = [], [], []
         if isinstance(self._iFile, _hus._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'HUPMS', 'utility')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
-                self._transactions = self._iFile['Transactions'].tolist()
+                # a copy of every transaction, since the tree sorts the lists of items in place
+                self._transactions = [list(x) for x in self._iFile['Transactions'].tolist()]
             if 'Utilities' in i:
                 self._utilities = self._iFile['Utilities'].tolist()
             if 'UtilitySum' in i:
@@ -519,7 +595,9 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         if isinstance(self._iFile, str):
             if _hus._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self._sep):
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -532,7 +610,9 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self._sep):
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             items = parts[0].split(self._sep)
@@ -541,9 +621,8 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                             utilities = [float(x) for x in utilities]
                             self._utilities.append(utilities)
                             self._utilitySum.append(float(parts[1]))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def createPrefixBranch(self, root):
         """
@@ -707,16 +786,6 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 if len(conditionalTree.headerTable.table) != 0:
                     self.treeGenerations(conditionalTree, netUtil, candidatePattern, newItemset)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns of every window.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of high utility patterns of every window from the input database.
 
@@ -734,8 +803,8 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         #global _minUtil
         self._resetCandidatePatterns()
         # the patterns of an earlier run, of this object or of another one, are not kept
-        self.__finalPatterns = {}
-        self.__startTime = _hus._time.time()
+        self._finalPatterns = {}
+        self._startTime = _hus._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         if self._minUtil is None:
@@ -791,7 +860,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                     if itemSetUtility >= self._minUtil:
                         results.append([itemSet, itemSetUtility])
 
-            self.__finalPatterns[(startIndex, endIndex)] = results
+            self._finalPatterns[(startIndex, endIndex)] = results
 
             if endIndex + self.__paneSize > len(self._transactions):
                 break
@@ -804,12 +873,12 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             startIndex += self.__paneSize
             endIndex += self.__paneSize
 
-        self.__endTime = _hus._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _hus._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _hus._psutil.Process(_hus._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
         print("High Utility patterns were generated successfully using HUPMS algorithm")
 
     def printTree(self, root, level = 0):
@@ -830,38 +899,6 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         for child in root.children.values():
             self.printTree(child, level + 1)
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memoryUSS
-
-    def getPatterns(self):
-        """Return the high utility patterns of every window found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each window, a tuple ``(start, end)`` of the index of its first transaction and the index after its last
-            one, to a list of ``[pattern, utility]`` pairs, in which the pattern is a list of str and the utility a float
-            (an int for a data frame with integer utilities).
-        """
-        return self.__finalPatterns
-
     def getPatternsAsDataFrame(self):
         """Return the high utility patterns as a data frame, one row per pattern and window.
 
@@ -874,31 +911,12 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
         dataframe = {}
         data = []
-        for x, y in self.__finalPatterns.items():
+        for x, y in self._finalPatterns.items():
             for pattern in y:
                 patternString = ' '.join(pattern[0])
                 data.append([x[0], x[1], patternString, pattern[1]])
         dataframe = pd.DataFrame(data, columns=['Window Start Index', 'Window End Index', 'Pattern', 'Utility'])
         return dataframe
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def printResults(self):
-        """Print the number of high utility patterns of every window, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Windows Processed:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
-
 
     def save(self, outFile=None, fileFormat="csv"):
         """Write the high utility patterns of every window to a file.
@@ -917,7 +935,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             _dbIO.saveTable(self.getPatternsAsDataFrame(), self._oFile, fileFormat)
             return
         with open(self._oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
+            for x, y in self._finalPatterns.items():
                 writer.write("Window Start Index : %s , End Index : %s \n" % (x[0], x[1]))
                 for pattern in y:
                     patternString = '\t'.join(pattern[0])

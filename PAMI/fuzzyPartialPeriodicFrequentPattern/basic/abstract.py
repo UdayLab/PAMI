@@ -40,23 +40,22 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 import os
 import sys
 import time
-from abc import ABC, abstractmethod
 
 import numpy as np
 import pandas as pd
@@ -64,11 +63,9 @@ import psutil
 import validators
 
 from PAMI import _databaseIO as _dbIO
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-#: Tolerance of the comparisons with minSup. Fuzzy supports are sums of floating-point degrees, so a support that
-#: equals minSup mathematically can differ from it in the last bits; such a support is accepted.
-EPSILON = 1e-9
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 class _FuzzyList:
@@ -106,7 +103,7 @@ class _FuzzyList:
         return float(self.rfv.sum())
 
     def periodicSupport(self, maxIAT):
-        """Number of inter-arrival times (differences of consecutive timestamps) that do not exceed maxIAT."""
+        """Number of inter-arrival times (differences of consecutive timestamps) that do not exceed maxPer."""
         if len(self.ts) < 2:
             return 0
         return int(np.count_nonzero(np.diff(self.ts) <= maxIAT))
@@ -136,7 +133,8 @@ class _FuzzyList:
         return _FuzzyList(a[ia], np.minimum(self.ifv[ia], other.ifv[ib]), other.rfv[ib])
 
 
-class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
+@_deprecatedAttributes(representativeTerms='_representativeTerms')
+class _fuzzyPartialPeriodicFrequentPatterns(_TabularPatternMiner):
     """
     :Description:  Base class of the miners of fuzzy partial periodic-frequent patterns. It reads a fuzzy temporal
                    database, selects the representative term of every item, and builds the fuzzy lists of the
@@ -147,8 +145,8 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
     :param minSup: minimum fuzzy support. An int, or a str without '.', is a sum of membership degrees; a float, or a
                    str with '.', is a fraction of the number of transactions.
     :type minSup: int or float or str
-    :param maxIAT: maximum inter-arrival time, in the unit of the timestamps (always an absolute duration)
-    :type maxIAT: int or float or str
+    :param maxPer: maximum inter-arrival time, in the unit of the timestamps (always an absolute duration)
+    :type maxPer: int or float or str
     :param minPS: minimum periodic-support. An int, or a str without '.', is a number of inter-arrival times; a
                   float, or a str with '.', is a fraction of (number of transactions - 1).
     :type minPS: int or float or str
@@ -172,16 +170,20 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         memoryUSS, memoryRSS : float
             USS and RSS memory of the process after mining, in bytes
     """
+    _resultsTitle = 'Total number of Fuzzy Partial Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'PeriodicSupport')
+    _frameStyle = 'spaced'
 
-    def __init__(self, iFile, minSup, maxIAT, minPS, sep='\t', termOrder=None):
+    @_renamedParameters('maxIAT')
+    def __init__(self, iFile, minSup, maxPer, minPS, sep='\t', termOrder=None):
         self._iFile = iFile
         self._minSupInput = minSup
-        self._maxIATInput = maxIAT
+        self._maxIATInput = maxPer
         self._minPSInput = minPS
         self._sep = sep
         self._termOrder = list(termOrder) if termOrder is not None else None
         self._finalPatterns = {}
-        self.representativeTerms = {}
+        self._representativeTerms = {}
         self._startTime = 0.0
         self._endTime = 0.0
         self._memoryUSS = 0.0
@@ -222,6 +224,9 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         if isinstance(source, str) and validators.url(source):
             with _dbIO.openUrl(source, self._sep) as response:
                 return self._readLines(line.decode('utf-8') for line in response)
+        # the columns of a DataFrame are looked up by name, as the other fuzzy miners look them up
+        source = _dbIO.sectionColumns(source, type(self).__name__, 'fuzzy temporal',
+                                      (_dbIO.TIMESTAMP, _dbIO.TRANSACTIONS, 'fuzzyValues'))
         with _dbIO.openDatabase(source, self._sep) as stream:
             return self._readLines(stream)
 
@@ -258,7 +263,7 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         Steps:
           1. Sort the transactions by timestamp; reject two transactions with the same timestamp.
           2. In one scan, compute for every fuzzy term its fuzzy support and its periodic-support; the latter is
-             incremented whenever the term occurs again within maxIAT of its last occurrence.
+             incremented whenever the term occurs again within maxPer of its last occurrence.
           3. Select the representative term of every item (largest support, then larger periodic-support, then
              higher linguistic term).
           4. Retain the representative terms with sup >= minSup and, if retainPS, PS >= minPS. No pattern that
@@ -298,18 +303,21 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
                 last[term] = ts
 
         # step 3: representative term of every item
-        best = {}
-        for term in sup:
-            item, label = self._split(term)
-            key = (sup[term], ps[term], self._termRank(label))
-            if item not in best or key > best[item][0]:
-                best[item] = (key, term)
-        self.representativeTerms = {item: term for item, (key, term) in best.items()}
+        # (the terms are ranked by the larger periodic-support and the higher term first, which breaks the ties of
+        # the supports, and supports within their rounding errors are compared exactly)
+        exactSums = _fuzzy._exactLabelSums([row[1] for row in rows], [row[2] for row in rows])
+        order = sorted(sup, key=lambda term: (ps[term], self._termRank(self._split(term)[1])), reverse=True)
+        best = _fuzzy._rankedRegions({term: sup[term] for term in order}, 1, n, exactSums,
+                                     lambda term: self._split(term)[0])
+        items = dict.fromkeys(self._split(term)[0] for term in sup)
+        self._representativeTerms = {item: best[item][0] for item in items}
 
         # step 4: retained terms
-        minSup, minPS = self._minSup, self._minPS
-        retained = [term for term in self.representativeTerms.values()
-                    if sup[term] >= minSup - EPSILON and (not retainPS or ps[term] >= minPS)]
+        minPS = self._minPS
+        self._threshold = _fuzzy._ExactMinSup(self._minSupInput, self._minSup, n)
+        frequent = self._threshold.frequentLabels({term: sup[term] for term in self._representativeTerms.values()},
+                                                  exactSums)
+        retained = [term for term in frequent if not retainPS or ps[term] >= minPS]
         self._recordCandidates([(term,) for term in sup])
 
         # step 5: support-ascending order and fuzzy lists of the retained terms
@@ -335,34 +343,11 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
 
     # ------------------------------------------------------------------ API
 
-    @abstractmethod
-    def mine(self):
-        """Mine the complete set of FPPFPs."""
-
-    def startMine(self):
-        """Same as mine(); kept for compatibility with older PAMI code."""
-        self.mine()
-
     def _finish(self):
         self._endTime = time.time()
         process = psutil.Process(os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getPatterns(self):
-        """
-        :return: the FPPFPs: pattern (terms joined by tab) -> [fuzzy support, periodic-support]
-        :rtype: dict
-        """
-        return self._finalPatterns
-
-    def getPatternsAsDataFrame(self):
-        """
-        :return: the FPPFPs as a DataFrame with the columns Patterns, Support and PeriodicSupport
-        :rtype: pandas.DataFrame
-        """
-        data = [[pattern.replace('\t', ' '), values[0], values[1]] for pattern, values in self._finalPatterns.items()]
-        return pd.DataFrame(data, columns=['Patterns', 'Support', 'PeriodicSupport'])
 
     def save(self, outFile, fileFormat="csv"):
         """
@@ -379,22 +364,3 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         with open(outFile, 'w') as f:
             for pattern, (support, periodicSupport) in self._finalPatterns.items():
                 f.write('%s:%s:%s\n' % (pattern, support, periodicSupport))
-
-    def getMemoryUSS(self):
-        """:return: USS memory of the process after mining, in bytes"""
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """:return: RSS memory of the process after mining, in bytes"""
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """:return: runtime of the last call of mine(), in seconds"""
-        return self._endTime - self._startTime
-
-    def printResults(self):
-        """Print the number of patterns, the memory and the runtime."""
-        print("Total number of Fuzzy Partial Periodic-Frequent Patterns:", len(self._finalPatterns))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())

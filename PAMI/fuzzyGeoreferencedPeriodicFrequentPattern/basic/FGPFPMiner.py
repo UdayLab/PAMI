@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,8 +24,9 @@ Copyright (C)  2021 Rage Uday Kiran
 
 
 import PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.abstract as _ab
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 def _baseItem(label: str) -> str:
@@ -89,15 +90,19 @@ class _Element:
     :Attributes:
 
         tid : int
-            keep tact of transaction id
+            number of the transaction, in ascending order of timestamp (transactions that share a timestamp keep
+            the order of the input)
+        ts : int
+            timestamp of the transaction
         iUtils : float
             the utility of a fuzzy item in the transaction
         rUtils : float
             the neighbourhood resting value of a fuzzy item in the transaction
     """
 
-    def __init__(self, tid, iUtil, rUtil):
+    def __init__(self, tid, iUtil, rUtil, ts=None):
         self.tid = tid
+        self.ts = tid if ts is None else ts
         self.iUtils = iUtil
         self.rUtils = rUtil
 
@@ -112,10 +117,8 @@ class _Pair:
         self.quantity = 0
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
+@_deprecatedAttributes(oFile='_oFile')
+class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
     r"""Fuzzy geo-referenced periodic-frequent pattern mining with the FGPFP-Miner algorithm.
 
     FGPFP-Miner [1]_ discovers the fuzzy geo-referenced periodic-frequent patterns of a fuzzy geo-referenced temporal
@@ -132,7 +135,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         integer timestamp, the fuzzy items (labels ``item.region``, such as ``milk.L``) separated by ``sep``, a
         colon, and their membership degrees in the same order. A data frame has the columns ``TS`` (integer
         timestamps), ``Transactions`` (lists of labels) and ``fuzzyValues`` (lists of degrees). The transactions
-        must be sorted by timestamp.
+        need not be sorted by timestamp, and several may share a timestamp.
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood of the items: the name or URL of a text file, or a data frame. Each line of a file is
         ``item<sep>neighbour<sep>neighbour...``, where the items are the base items without the region (``a``, not
@@ -148,7 +151,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
-    k : int, default=1
+    numRegions : int, default=1
         Number of fuzzy regions kept per item. The label of a fuzzy item is split at its last ``.`` into the item
         and the region, and for every item only the k regions with the largest fuzzy support (scalar cardinality)
         are kept; the other regions are deleted before mining. k=1 keeps the representative region of every item; a
@@ -158,6 +161,45 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FGPFPMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
+         timestamps should not decrease from one line to the next.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -180,8 +222,9 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps of the transactions in which a pattern :math:`X` occurs,
-    and let :math:`ts_{max}` be the largest timestamp of the database. The periods of :math:`X` are :math:`ts_1 - 0`,
+    Let :math:`ts_1 \leq ts_2 \leq \dots \leq ts_m` be the timestamps of the transactions in which a pattern
+    :math:`X` occurs (two transactions with the same timestamp give a period of 0), and let :math:`ts_{max}` be the
+    largest timestamp of the database. The periods of :math:`X` are :math:`ts_1 - 0`,
     the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`; the periodicity :math:`per(X)` is the
     largest of them. Since a superset of :math:`X` occurs at a subset of these timestamps, its periodicity is not
     smaller, so that the periodicity is monotone and a pattern with :math:`per(X) > maxPer` is not extended. :math:`X`
@@ -193,17 +236,67 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     neighbourhood of every item already in the pattern; with a symmetric neighbourhood every two items of a pattern are
     neighbours. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
     one fuzzy item need no neighbour. Before mining, the label of every fuzzy item is split at its last ``.`` into the
-    item and the region, and only the ``k`` regions of each item with the largest fuzzy support are kept (``k=1`` is the
+    item and the region, and only the ``numRegions`` regions of each item with the largest fuzzy support are kept (``k=1`` is the
     maximum scalar cardinality strategy of the fuzzy-mining literature: one representative region per item). As for
     longer patterns, the periodicity of a single fuzzy item is computed from the transactions in which its degree is
     positive.
 
-    The search is depth-first over fuzzy lists, as in FFSP-Miner; a pattern below minSup or with a periodicity above
-    maxPer is neither reported nor extended. The supports in :meth:`getPatterns` are strings. The running example of
+    The fuzzy list of a pattern :math:`X` holds one element per transaction :math:`T` in which :math:`X` occurs, with
+    the number and the timestamp of :math:`T`, the degree :math:`\mu_X(T)` and the remaining degree of :math:`T`, the sum of the
+    degrees of the later fuzzy items of :math:`T` whose items are neighbours of the last item of :math:`X`. A candidate
+    is a pattern whose fuzzy support and periodicity the algorithm computes and compares with minSup and maxPer. The
+    supports in :meth:`getPatterns` are strings. The running example of
     this class adds the timestamps 1, 2, 3, 5 and 6 to the running example of the fuzzy families; a is a neighbour of b,
     and b of c.
 
     The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the fuzzy items of the pattern joined
+    by a space) and ``Support``:
+
+    * ``Support`` (str) -- fuzzy support of the pattern, as a string
+
+    How it works
+    ------------
+    FGPFP-Miner performs a depth-first search over the fuzzy lists of the patterns, as FFSP-Miner does, in which a
+    pattern is extended only by fuzzy items whose items are neighbours of all its items, and the periodicity is
+    computed together with the fuzzy support. The algorithm has the following steps.
+
+    1. *Fuzzy support and periods of the fuzzy items.* The transactions are numbered in ascending order of timestamp
+       (a stable sort, so that transactions with the same timestamp keep the order of the input). One scan of the
+       database in this order sums the degrees of every fuzzy item into its fuzzy support and records, for every
+       fuzzy item with a positive degree, the differences between its consecutive timestamps, together with the first timestamp and the gap to the last timestamp of the
+       database.
+    2. *Selection of the regions.* For every item only the k regions of largest fuzzy support are kept (with
+       :math:`k \geq 1`). The fuzzy items whose fuzzy support is below minSup are removed, since by the
+       anti-monotonicity of fuzzy support no pattern that contains them is frequent; the others are marked periodic
+       if their periodicity does not exceed maxPer, and they are sorted in ascending order of fuzzy support (ties by
+       name).
+    3. *Fuzzy lists.* A second scan builds the fuzzy list of every remaining fuzzy item; the remaining degree of an
+       element is accumulated from the end of the sorted transaction over the later fuzzy items whose items are
+       neighbours of the current item.
+    4. *Depth-first search.* For every pattern :math:`X` of a list, which is a candidate, :math:`X` is skipped if
+       :math:`fsup(X) < minSup` or :math:`per(X) > maxPer`, since by the anti-monotonicity of fuzzy support and the
+       monotonicity of periodicity no superset of :math:`X` is a desired pattern; otherwise it is output. If the sum
+       of its remaining degrees is at least minSup, :math:`X` is joined with every later fuzzy item :math:`y` of the
+       list whose item lies in the common neighbourhood of the items of :math:`X`. The join intersects the two
+       lists by the number of the transaction (binary search), takes the minimum of the two degrees, and computes the periods of
+       :math:`X \cup \{y\}` from the common timestamps, including the gap to the last timestamp of the database.
+    5. *Termination.* A branch ends when its list is empty, and the patterns, their fuzzy items separated by a tab,
+       are returned by :meth:`getPatterns` with their fuzzy supports.
+
+    *Pruning bound.* Every extension :math:`X \cup \{y\}` of the subtree of :math:`X` adds a later fuzzy item whose
+    item neighbours the last item of :math:`X`, and :math:`\mu_{X \cup \{y\}}(T) \leq \mu_y(T)`, which is at most the
+    remaining degree of :math:`T` in the list of :math:`X`. The sum of the remaining degrees therefore bounds the
+    fuzzy support of every extension, so that no desired pattern is lost when it is below minSup.
+
+    *Running example* (minSup = 1, maxPer = 3, k = 1). The first scan keeps the representative regions a.L (2.6),
+    b.M (2.2) and c.L (3.8), whereas a.M (1.4), b.H (1.8) and c.M (1.2) are deleted, and the order is b.M, a.L, c.L.
+    All three are periodic, and the remaining degree of b.M is 1.8 + 1.0 + 1.0 + 1.2 = 5.0, so b.M is joined with
+    its neighbours a.L and c.L. The pattern {b.M, a.L} occurs at the timestamps 1, 2 and 6, so that its period
+    6 - 2 = 4 exceeds maxPer and it is rejected, whereas {b.M, c.L} (2.0, timestamps 1, 2, 5 and 6) is output.
+    a.L and c.L have no later neighbour, so the search ends after five candidates, which is the value of
+    :meth:`getNumberOfCandidates`, and four patterns are found.
 
     References
     ----------
@@ -247,6 +340,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
        $ python -m PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner inputFile outputFile neighbourFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Spatial Fuzzy Periodic-Frequent Patterns'
+    _frameStyle = 'spaced'
 
     _minSup = str()
     _maxPer = float()
@@ -255,14 +350,15 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     _sep = "\t"
 
 
-    def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", k=1):
+    @_renamedParameters(k='numRegions')
+    def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", numRegions=1):
         super().__init__(iFile, nFile, minSup, maxPer, sep)
-        self.oFile = None
+        self._oFile = None
         self._mapItemNeighbours = {}
         self._startTime = 0
         self._endTime = 0
         self._itemsCnt = 0
-        self._k = k
+        self._k = numRegions
         self._minSupInput = minSup
         self._maxPerInput = maxPer
         self._itemSupData = {}
@@ -333,6 +429,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         """
         self._transactionsDB, self._fuzzyValuesDB, self._ts = [], [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'FGPFPMiner', 'fuzzy temporal')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -347,18 +444,22 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
                     items = parts[0].split(self._sep)
                     quantities = parts[1].split(self._sep)
                     self._ts.append(int(items[0]))
-                    self._transactionsDB.append([x for x in items[1:]])
-                    self._fuzzyValuesDB.append([float(x) for x in quantities])
+                    self._transactionsDB.append([x for x in items[1:] if x])
+                    self._fuzzyValuesDB.append([float(x) for x in quantities if x])
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             parts[0] = parts[0].strip()
@@ -366,11 +467,10 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             items = parts[0].split(self._sep)
                             quantities = parts[1].split(self._sep)
                             self._ts.append(int(items[0]))
-                            self._transactionsDB.append([x for x in items[1:]])
-                            self._fuzzyValuesDB.append([float(x) for x in quantities])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                            self._transactionsDB.append([x for x in items[1:] if x])
+                            self._fuzzyValuesDB.append([float(x) for x in quantities if x])
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _mapNeighbours(self):
         """
@@ -378,6 +478,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         """
         self._mapItemNeighbours = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, 'FGPFPMiner', 'neighbourhood', argument='nFile')
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")
@@ -414,20 +515,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             for i in range(1, len(parts)):
                                 neigh1.append(parts[i])
                             self._mapItemNeighbours[item] = neigh1
-                except IOError:
-                    print(self._nFile)
-                    print("File Not Found")
-                    quit()
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of fuzzy geo-referenced periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def mine(self):
         """Mine the complete set of fuzzy geo-referenced periodic-frequent patterns from the input database.
@@ -452,7 +541,11 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
         self._lastTS = max(self._ts, default=0)
         recent_occur = {}
-        for line in range(len(self._transactionsDB)):
+        # the transactions are visited in ascending order of timestamp (a stable sort), so that the periods are the
+        # gaps between consecutive occurrences whatever the order of the input, and the fuzzy lists are identified by
+        # the position of the transaction in this order, so that transactions that share a timestamp stay apart
+        self._order = sorted(range(len(self._transactionsDB)), key=lambda line: self._ts[line])
+        for line in self._order:
             item_list = self._transactionsDB[line]
             fuzzyValues_list = self._fuzzyValuesDB[line]
             ts = self._ts[line]
@@ -488,36 +581,32 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         Step3. At the end, sort the list of stored Candidate Frequent-Periodic Patterns in ascending order
         """
 
+        exactSums = _fuzzy._exactLabelSums(self._transactionsDB, self._fuzzyValuesDB)
         if self._k >= 1:
-            #default k = 1 (max cardinality)
-            labelsByBaseItem = {}
-            for label in self._itemSupData:
-                baseItem = label.rsplit('.', 1)[0] if '.' in label else label
-                labelsByBaseItem.setdefault(baseItem, []).append(label)
-            for baseItem, labels in labelsByBaseItem.items():
-                if len(labels) <= self._k:
-                    continue
-                ranked = sorted(labels, key=lambda lbl: self._itemSupData[lbl], reverse=True)
-                for lbl in ranked[self._k:]:
-                    del self._itemSupData[lbl]
+            # the default, 1, keeps the region of maximum scalar cardinality
+            kept = _fuzzy._rankedRegions(self._itemSupData, self._k, self._dbLen, exactSums).values()
+            kept = {label for labels in kept for label in labels}
+            self._itemSupData = {label: support for label, support in self._itemSupData.items() if label in kept}
 
         listOfFFList = []
         mapItemsToFFLIST = {}
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
-        for item in self._itemSupData.keys():
-            if self._itemSupData[item] >= self._minSup:
-                self._mapItemSum[item] = self._itemSupData[item]
-                fuList = _FFList(item)
-                if self._tidList.get(item) and self._maxPer >= max(self._tidList[item]):
-                    fuList.isPeriodic = True
-                mapItemsToFFLIST[item] = fuList
-                listOfFFList.append(fuList)
+        # the resting values are sums of the degrees of a transaction
+        width = max(map(len, self._transactionsDB), default=0)
+        minSup = _fuzzy._ExactMinSup(self._minSupInput, self._minSup, self._dbLen, width)
+        for item in minSup.frequentLabels(self._itemSupData, exactSums):
+            self._mapItemSum[item] = self._itemSupData[item]
+            fuList = _FFList(item)
+            if self._tidList.get(item) and self._maxPer >= max(self._tidList[item]):
+                fuList.isPeriodic = True
+            mapItemsToFFLIST[item] = fuList
+            listOfFFList.append(fuList)
         del self._itemSupData
         del self._tidList
         listOfFFList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
-        for j in range(len(self._transactionsDB)):
-            tid = self._ts[j]
+        for tid, j in enumerate(self._order):
+            ts = self._ts[j]
             revisedTransaction = []
             for item, fuzzy_ref in zip(self._transactionsDB[j], self._fuzzyValuesDB[j]):
                 if item in self._mapItemSum and fuzzy_ref > 0:
@@ -533,11 +622,11 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 remainingUtility = sum(qaunt[n] for n in self._mapItemNeighbours.get(base, ()) if n in qaunt)
                 qaunt[base] = qaunt.get(base, 0) + pair.quantity
                 FFListObject = mapItemsToFFLIST[pair.item]
-                element = _Element(tid, pair.quantity, remainingUtility)
+                element = _Element(tid, pair.quantity, remainingUtility, ts)
                 FFListObject.addElement(element)
             del qaunt
         itemNeighbours = set().union(*self._mapItemNeighbours.values())
-        self._FSFIMining(self._itemSetBuffer, 0, listOfFFList, self._minSup, itemNeighbours)
+        self._FSFIMining(self._itemSetBuffer, 0, listOfFFList, minSup, itemNeighbours)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -555,18 +644,22 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         :type prefixLen: int
         :param FSFIM: the Fuzzy list of prefix itemSets
         :type FSFIM: list
-        :param minSup: the minimum support of
-        :type minSup:int
+        :param minSup: the comparison with the minimum support
+        :type minSup: _ExactMinSup
         :param itemNeighbours: the set of common neighbours of prefix
         :type itemNeighbours: list or set
         """
         for i in range(0, len(FSFIM)):
             _FFListObject1 = FSFIM[i]
             self._recordCandidate(tuple(prefix[:prefixLen]) + (_FFListObject1.item,))
-            if _FFListObject1.sumIUtil < minSup or not _FFListObject1.isPeriodic:
-                continue   # no superset can be frequent and periodic
-            self._WriteOut(prefix, prefixLen, _FFListObject1, _FFListObject1.sumIUtil)
-            if _FFListObject1.sumRUtil >= minSup:
+            if not _FFListObject1.isPeriodic:
+                continue   # no superset can be periodic
+            support, reached = minSup.reaches(_FFListObject1.sumIUtil,
+                                              lambda: [e.iUtils for e in _FFListObject1.elements])
+            if not reached:
+                continue   # no superset can be frequent
+            self._WriteOut(prefix, prefixLen, _FFListObject1, support)
+            if _FFListObject1.sumRUtil >= minSup.lower:
                 newNeighbourList = self._Intersection(self._mapItemNeighbours.get(_baseItem(_FFListObject1.item)), itemNeighbours)
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):
@@ -592,37 +685,6 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             return set()
         return neighbourX & neighbourY
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def _construct(self, _FFListObject1, _FFListObject2):
         """
         A function to construct a new Fuzzy itemSet from 2 fuzzy itemSets
@@ -641,7 +703,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             Ob2Element = self._findElementWithTID(_FFListObject2, Ob1Element.tid)
             if Ob2Element is None:
                 continue
-            tid = Ob1Element.tid
+            tid = Ob1Element.ts
             if len(periodlist) == 0:
                 periodlist.append(abs(first_occur - tid))
                 recent_occur = tid
@@ -649,7 +711,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 periodlist.append(tid - recent_occur)
                 recent_occur = tid
             newElement = _Element(Ob1Element.tid, min([Ob1Element.iUtils, Ob2Element.iUtils], key=lambda x: float(x)),
-                                  Ob2Element.rUtils)
+                                  Ob2Element.rUtils, Ob1Element.ts)
             _newFFListObject.addElement(newElement)
 
         if periodlist:
@@ -666,7 +728,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
         :param uList:fuzzyList
         :type uList:FFI-List
-        :param tid:transaction id
+        :param tid: number of the transaction (see _Element)
         :type tid:int
         :return:element tid as given
         :rtype: element if exist or None
@@ -686,7 +748,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
     def _WriteOut(self, prefix, prefixLen, _FFListObject, sumIUtil):
         """
-        To Store the patten
+        To Store the pattern
 
         :param prefix: prefix of itemSet
         :type prefix: list
@@ -708,24 +770,6 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
         if _FFListObject.isPeriodic:
             self._finalPeriodicPatterns[res] = res1
-
-    def getPatternsAsDataFrame(self):
-        """Return the fuzzy geo-referenced periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (str) -- fuzzy support of the pattern, as a string
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPeriodicPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
 
     def getPatterns(self):
         """Return the fuzzy geo-referenced periodic-frequent patterns found by the last call of :meth:`mine`.
@@ -750,19 +794,12 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
+        self._oFile = outFile
         keylist = (self._finalPatterns.keys())
-        writer = open(self.oFile, 'w+')
+        writer = open(self._oFile, 'w+')
         for x in keylist:
             patternsAndSupport = x.strip() + ":" + str(self._finalPatterns[x])
             writer.write("%s \n" % patternsAndSupport)
-
-    def printResults(self):
-        """Print the number of fuzzy geo-referenced periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Fuzzy Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

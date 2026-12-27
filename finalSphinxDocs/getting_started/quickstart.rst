@@ -2,8 +2,9 @@ Quick start
 ===========
 
 This page mines the frequent patterns of a small database in five steps and then shows how the same code runs on a
-benchmark database and with another algorithm. Every example on this page is executed when the documentation is
-tested, so the outputs shown are the outputs that PAMI produces.
+benchmark database and with another algorithm. Every example that starts with ``>>>`` is executed by
+``tools/docstrings/run_doctests.py``, which the continuous integration runs, so that the outputs shown are the outputs
+that PAMI produces; the example of a benchmark database is not executed, since it downloads the database.
 
 1. Prepare a database
 ---------------------
@@ -31,7 +32,8 @@ Import an algorithm and give it the database and the minimum support (minSup), h
 >>> from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
 >>> miner = FPGrowth(db, minSup=3)
 
-A ``float`` in (0, 1) is read as a proportion of the transactions, so ``minSup=0.6`` is equivalent here.
+A ``float`` in (0, 1] is read as a proportion of the transactions, so that ``minSup=0.6``, that is,
+:math:`0.6 \times 5 = 3` transactions, is equivalent here.
 
 3. Mine
 -------
@@ -43,13 +45,13 @@ Frequent patterns were generated successfully using frequentPatternGrowth algori
 --------------------
 
 >>> df = miner.getPatternsAsDataFrame()
->>> print(df.sort_values("Support", ascending=False).to_string(index=False))
+>>> print(df.sort_values(["Support", "Patterns"], ascending=[False, True]).to_string(index=False))
      Patterns  Support
         bread        5
   bread\tmilk        4
          milk        4
+bread\tbutter        3
        butter        3
-butter\tbread        3
 
 The items of a pattern are joined by ``sep``, a tab by default. :meth:`~PAMI.frequentPattern.basic.FPGrowth.FPGrowth.getPatterns`
 returns the same patterns as a dictionary, and
@@ -80,14 +82,14 @@ True
 Mining a benchmark database
 ---------------------------
 
-:mod:`PAMI.datasets` downloads benchmark databases once and returns the path of the local copy:
+``PAMI.datasets`` (:doc:`../api/datasets`) downloads benchmark databases once and returns the path of the local copy:
 
 .. code-block:: python
 
    from PAMI import datasets
    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
 
-   print(datasets.available("transactional"))       # ['Accidents', 'Chainstore', 'Foodmart', 'Mushroom', ...]
+   print(datasets.available("transactional"))       # 25 names: ['Accidents', 'Air pollution Japan', 'BMS-POS', ...]
    path = datasets.load("Mushroom")
    miner = FPGrowth(path, minSup=0.3)
    miner.mine()

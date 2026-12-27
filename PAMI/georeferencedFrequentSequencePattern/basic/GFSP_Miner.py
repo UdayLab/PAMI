@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -48,7 +48,7 @@ class GFSP_Miner(GFSPminer):
         neighbours, separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row).
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1] is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of the neighbourhood file.
@@ -57,6 +57,41 @@ class GFSP_Miner(GFSPminer):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GFSP_Miner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -73,20 +108,57 @@ class GFSP_Miner(GFSPminer):
     neighbours :math:`N(i)` of every item, :math:`\alpha` is a geo-referenced frequent sequential pattern if
     :math:`sup(\alpha) \geq minSup` and its distinct items are pairwise neighbours.
 
-    The algorithm uses the vertical layout of SPADE: every frequent item is stored with, for every sequence, the
-    positions of the itemsets that contain it, and every pattern with, for every sequence that contains it, the
-    positions at which an occurrence of the pattern can end. A pattern is extended depth-first by a frequent item,
-    either in a new itemset (a sequence extension, whose end positions are the positions of the item after the first
-    end position of the pattern) or in its last itemset (an itemset extension by an item that follows the items of
-    the itemset in sorted order, whose end positions are the common positions), and the support of the extension is
-    the number of sequences with an end position. Since support is anti-monotone, an infrequent extension is not
-    extended further. An item extends a pattern only if it is one of the items of the pattern or a neighbour of each
-    of them, so that the distinct items of every pattern are pairwise neighbours; two items are neighbours only if
-    each lists the other (mutual rule), as the definition requires. A pattern is stored as the string form of a tuple
+    Two items are neighbours only if each lists the other in the neighbourhood file (mutual rule), as the definition
+    requires. A pattern is stored as the string form of a tuple
     in which every itemset (with its items in sorted order) is followed by ``-1``; for example
     ``"('a', -1, 'c', 'd', -1)"`` is the sequence ``(a)(c d)``.
 
     The complete program was written by Shota Suzuki under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the string form of a tuple of the items, in which ``-1``
+    closes each itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
+
+    How it works
+    ------------
+    The miner performs the depth-first search of SPADE over the vertical layout of the database and restricts every
+    extension to the items that keep the distinct items of the pattern pairwise neighbours. The algorithm has the
+    following steps.
+
+    1. *Id-lists.* One scan of the database builds the id-list of every item, which maps every sequence that contains
+       the item to the positions of the itemsets that contain it. Every distinct item is a candidate; the items that
+       occur in at least minSup sequences are the frequent items, which are reported and sorted by name.
+    2. *Admissible items.* For a pattern :math:`\alpha` with the set of distinct items :math:`D`, an item :math:`i` is
+       admissible if :math:`i \in D` or :math:`i \in N(x)` for every :math:`x \in D`. Only admissible frequent items are
+       used for the extensions of :math:`\alpha`.
+    3. *Sequence extension.* For every admissible item :math:`i`, the pattern :math:`\alpha` followed by the itemset
+       :math:`(i)` is a candidate. In every sequence in which :math:`\alpha` occurs, its end positions are the positions
+       of :math:`i` after the first end position of :math:`\alpha`; its support is the number of sequences with at least
+       one such position.
+    4. *Itemset extension.* For every admissible item :math:`i` that follows the items of the last itemset of
+       :math:`\alpha` in sorted order, the pattern whose last itemset is extended by :math:`i` is a candidate; its end
+       positions are the end positions of :math:`\alpha` at which :math:`i` also occurs.
+    5. *Recursion.* Every candidate whose support reaches minSup is reported and extended recursively with the
+       positions computed in step 3 or 4.
+
+    *Pruning.* Since the support of a sequence is anti-monotone with respect to containment, an infrequent candidate has
+    no frequent extension, so that its branch is not explored. Since every distinct item of an extension is admissible,
+    the distinct items of every generated pattern are pairwise neighbours, and a pattern that violates the neighbourhood
+    constraint is never generated, which implies that it is never counted.
+
+    *Invariant.* For every pattern of the search and every sequence that contains it, the stored positions are exactly
+    the positions at which an occurrence of the pattern can end; the first of them is the earliest end, which is the
+    position after which a sequence extension must occur.
+
+    *Termination.* A branch ends when no admissible extension is frequent.
+
+    *Running example* (the database and neighbourhood of the Examples, minSup = 2). The supports of the items are a 4,
+    b 3, c 4 and d 3. From (a), the sequence extensions (a)(c) and (a)(d) are frequent with support 3, whereas (a)(b)
+    occurs in one sequence and the itemset extensions (a b) and (a c) in one each. From (b), d is not admissible, since
+    b and d are not neighbours; hence (b)(d), which occurs in two sequences, is never generated. The search counts the
+    four items and 36 extensions, so :meth:`getNumberOfCandidates` returns 40, and nine patterns are reported.
 
     References
     ----------

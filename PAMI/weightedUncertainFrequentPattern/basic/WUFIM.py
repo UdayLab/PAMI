@@ -7,22 +7,21 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see `<https://www.gnu.org/licenses/>`_.    
 """
 
 from PAMI.weightedUncertainFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI.uncertainFrequentPattern.basic import abstract as _uncertain
 
@@ -236,7 +235,7 @@ class _Tree(object):
         :type support : int
         :return: tuple
         """
-        _expSup = self.miner._expSup
+        _expSup = self.miner._supThreshold.lower
         pat = []
         sup = []
         count = {}
@@ -272,7 +271,8 @@ class _Tree(object):
             pattern.append(i)
             # the weighted expected support is not anti-monotone, since the average weight can grow with the
             # pattern; it is bounded by the largest weight times the expected support, which is anti-monotone
-            if self.info.get(i) >= miner._expSup and self.info.get(i) * miner._maxWeight >= miner._expWSup:
+            if self.info.get(i) >= miner._supThreshold.lower and \
+                    self.info.get(i) * miner._maxWeight >= miner._weightedThreshold.lower:
                 miner._candidates[tuple(pattern)] = self.info.get(i)
                 patterns, support, info = self.conditionalPatterns(i)
                 conditionalTree = _Tree(miner)
@@ -283,10 +283,11 @@ class _Tree(object):
                     conditionalTree.generatePatterns(pattern)
             self.removeNode(i)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
+@_deprecatedAttributes(Database1='_database1', memoryRSS='_memoryRSS', oFile='_oFile', rank='_itemRank')
+class WUFIM(_ab._weightedFrequentPatterns):
     r"""Weighted frequent pattern mining in uncertain transactional databases with the WUFIM algorithm.
 
     WUFIM [1]_ discovers the weighted frequent patterns of an uncertain transactional database, in which every
@@ -296,7 +297,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
@@ -318,6 +319,43 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("WUFIM", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
+       - ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``expSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``expWSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -344,16 +382,58 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
 
     Since the average weight can grow when an item is added, the weighted expected support is not anti-monotone. It
     is bounded by :math:`w_{max} \cdot expSup(X)`, where :math:`w_{max}` is the largest weight of the items whose expected
-    support reaches expSup, and this bound is anti-monotone. The items whose expected support reaches expSup and
-    whose bound reaches expWSup are inserted into a prefix-capped tree, and a pattern is extended if the expected
-    support of its conditional item and the bound reach the thresholds. A final scan computes the exact expected
-    support, and a pattern is kept if both its expected support and its weighted expected support reach the
-    thresholds. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    support reaches expSup, and this bound is anti-monotone.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first; in
+    A prefix-capped tree, as in PUF-growth, is a prefix tree in which a transaction :math:`t_k`, with its items in a
+    fixed order :math:`i_1, i_2, \ldots`, adds to the node of :math:`i_j` the capped probability
+    :math:`p(i_j, t_k) \cdot \max_{l < j} p(i_l, t_k)` (or :math:`p(i_1, t_k)` for :math:`j = 1`). Since
+    :math:`P(X, t_k) \leq p(i_j, t_k) \cdot \max_{l < j} p(i_l, t_k)` for every pattern :math:`X` of two or more items
+    whose last item is :math:`i_j`, the capped values summed over the prefix paths overestimate the expected support,
+    so that they can prune but not confirm a pattern.
+
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, suffix first; in
     :meth:`getPatternsAsDataFrame` the items are separated by a space.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (float). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    separated by a space) and ``Support``:
+
+    * ``Support`` (float) -- expected support of the pattern
+
+    How it works
+    ------------
+    WUFIM generates candidates by pattern growth over a prefix-capped tree, pruning with an anti-monotone upper
+    bound of both thresholds, and confirms them with an exact count. The algorithm has the following steps.
+
+    1. *Expected supports of the items.* One scan sums the probabilities of every item that has a weight. The
+       items whose expected support is below expSup are removed; :math:`w_{max}` is the largest weight of the
+       remaining items, and the items with :math:`w_{max} \cdot expSup(i) < expWSup` are also removed, since the
+       bound covers every pattern that contains them. The remaining items are ranked in descending order of
+       expected support and are candidates.
+    2. *Construction of the tree.* Every transaction with at least two remaining items, sorted by rank, is
+       inserted into the prefix-capped tree.
+    3. *Pattern growth.* The items of a tree are processed in ascending order of their (estimated) expected
+       support. A pattern :math:`\{x\} \cup S` is extended only if its estimate reaches expSup and the estimate
+       times :math:`w_{max}` reaches expWSup; it is then recorded as a candidate, and the prefix paths of the
+       nodes of :math:`x`, with the capped values, form the conditional database. The items whose summed capped
+       value is below expSup are removed, which is safe because the capped value overestimates the expected
+       support, and the rest form the conditional tree, which is mined recursively. The node of :math:`x` is
+       then removed.
+    4. *Verification.* A final scan computes the exact expected support of every candidate of two or more items,
+       and a candidate is output if its expected support reaches expSup and its weighted expected support reaches
+       expWSup. The number of the candidates is returned by :meth:`getNumberOfCandidates`, and, when the miner is
+       constructed with ``keepCandidates=True``, the candidates themselves, including those that failed, by
+       :meth:`getCandidatePatterns`.
+
+    *Running example* (the files of the Examples, expSup = 2, expWSup = 0.25 of 6 transactions, that is, 1.5). The
+    expected supports are a 4.3, b 4.1 and c 3.0, and :math:`w_{max} = 0.8`, so that every item passes. In the
+    conditional database of c, the capped values give a the estimate 1.89 and b the estimate 1.98, both below expSup, so
+    that c is not extended. In the conditional database of b, a has the estimate 2.77 (from the capped values 0.72,
+    0.72, 0.63 and 0.70), and :math:`2.77 \cdot 0.8 \geq 1.5`, so that (b, a) becomes a candidate. The exact count
+    confirms (b, a) with expected support 2.77 and weighted expected support :math:`0.65 \cdot 2.77 = 1.80`, so that
+    four patterns are found and :meth:`getNumberOfCandidates` returns 4.
 
     References
     ----------
@@ -372,10 +452,10 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
     Weighted Frequent patterns were generated  successfully using WUFIM algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
-    'a\t' 4.3
-    'b\t' 4.1
-    'b\ta\t' 2.77
-    'c\t' 3.0
+    'a' 4.3
+    'b' 4.1
+    'b\ta' 2.77
+    'c' 3.0
 
     expWSup = 0.25 of the six transactions is 1.5. The weighted expected support of ``ab`` is
     :math:`0.65 \cdot 2.77 = 1.80`, and that of ``c`` is :math:`0.6 \cdot 3.0 = 1.80`.
@@ -389,23 +469,25 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
 
        $ python -m PAMI.weightedUncertainFrequentPattern.basic.WUFIM inputFile outputFile weightFile expSup expWSup [sep]
     """
+    _resultsTitle = 'Total number of  Weighted Uncertain Frequent Patterns'
+    _frameStyle = 'spacedStripped'
+    _textStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     _wFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
     _expSup = float()
     _expWSup = float()
     #Database1 = None
 
     def __init__(self, iFile, wFile, expSup, expWSup, sep='\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
         super().__init__(iFile, wFile, expSup, expWSup, sep)
 
     def _creatingItemSets(self) -> None:
@@ -415,7 +497,8 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         :return: None
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep,
+                                                                               algorithm=type(self).__name__)]
 
     def _scanningWeights(self) -> None:
         """
@@ -425,6 +508,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         """
         self._weights = {}
         if isinstance(self._wFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._wFile, 'WUFIM', 'weight', columns=('items', 'weights'), argument='wFile')
             weights, data = [], []
             if self._wFile.empty:
                 print("its empty..")
@@ -454,8 +538,8 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._weights[temp[0]] = float(temp[1])
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _frequentOneItem(self) -> tuple:
         """
@@ -473,12 +557,12 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                     mapSupport[j.item] += j.probability
                 else:
                     mapSupport[j.item] = j.probability
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._expSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._supThreshold.lower}
         # an item whose expected support times the largest weight fails expWSup belongs to no pattern
         self._maxWeight = max((self._weights[k] for k in mapSupport), default=0)
-        mapSupport = {k: v for k, v in mapSupport.items() if v * self._maxWeight >= self._expWSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v * self._maxWeight >= self._weightedThreshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
+        self._itemRank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
     def _buildTree(self, data, info) -> _Tree:
@@ -514,7 +598,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                     list2.append(tr[i])
             if len(list2) >= 2:
                 basket = list2
-                basket.sort(key=lambda val: self.rank[val.item])
+                basket.sort(key=lambda val: self._itemRank[val.item])
                 list2 = basket
                 list1.append(list2)
         return list1
@@ -570,23 +654,14 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
             for i in x:
                 weight += self._weights[i]
             weight = weight / len(x)
-            if y >= self._expSup and weight * y >= self._expWSup:
-                sample = str()
-                for i in x:
-                    sample = sample + i + "\t"
+            y, reached = self._supThreshold.reaches(y, x)
+            if not reached:
+                continue
+            exactWeight = sum(_uncertain._fs.decimal(self._weights[i]) for i in x) / len(x)
+            _, reached = self._weightedThreshold.reaches(weight * y, x, exactWeight)
+            if reached:
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
-
-    @deprecated(
-        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of weighted frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
 
     def mine(self) -> None:
         """Mine the complete set of weighted frequent patterns from the input database.
@@ -611,108 +686,25 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         self._Database = [[j for j in transaction if j.item in self._weights] for transaction in self._Database]
         self._expSup = self._convert(self._userExpSup)
         self._expWSup = self._convert(self._userExpWSup)
+        self._supThreshold = _uncertain._ExactMinSup(self._userExpSup, self._expSup, self._Database)
+        self._weightedThreshold = _uncertain._ExactMinSup(self._userExpWSup, self._expWSup, self._Database)
         self._finalPatterns = {}
         self._candidates = {}
         mapSupport, plist = self._frequentOneItem()
         # the frequent items are candidates even if no transaction holds two of them, so that the tree omits them
         self._candidates = {(item,): support for item, support in mapSupport.items()}
-        self.Database1 = self._updateTransactions(mapSupport)
+        self._database1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
-        Tree1 = self._buildTree(self.Database1, info)
+        Tree1 = self._buildTree(self._database1, info)
         Tree1.generatePatterns([])
         self._removeFalsePositives()
         print("Weighted Frequent patterns were generated  successfully using WUFIM algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
-        self.memoryRSS = float()
+        self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
-        self.memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the weighted frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
-
-            * ``Support`` (float) -- expected support of the pattern
-        """
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the weighted frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> dict:
-        """Return the weighted frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of weighted frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Weighted Uncertain Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        self._memoryRSS = process.memory_info().rss
 
 
 if __name__ == "__main__":

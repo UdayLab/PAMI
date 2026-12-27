@@ -7,19 +7,20 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import os
 from PAMI.extras.fuzzyTransformation import abstract as _ab
 
 
@@ -53,8 +54,8 @@ class transactionalToFuzzy(_ab._convert):
     Let the fuzzy file define the regions :math:`[l_1, u_1], \ldots, [l_m, u_m]` with the labels
     :math:`(a_j, b_j)`. The membership of a quantity :math:`q` is computed as follows:
 
-    * if :math:`l_1 < q \leq u_1`, the first label has membership 1;
-    * otherwise, if :math:`q \geq l_m`, the last label has membership 1;
+    * if :math:`l_1 < q \leq u_1`, the lower label of the first region has membership 1;
+    * otherwise, if :math:`q \geq l_m`, the upper label of the last region has membership 1;
     * otherwise, for every middle region :math:`j` (:math:`1 < j < m`) with :math:`l_j \leq q \leq u_j`,
 
       .. math:: \mu_{a_j}(q) = \frac{u_j - q}{u_j - l_j}, \qquad \mu_{b_j}(q) = \frac{q - l_j}{u_j - l_j},
@@ -91,7 +92,7 @@ class transactionalToFuzzy(_ab._convert):
 
     def __init__(self, iFile: str, fuzFile: str, oFile: str, sep: str = '\t'):
         super().__init__(iFile, fuzFile, sep)
-        self._iFile = iFile
+        self._iFile = os.fspath(iFile) if isinstance(iFile, os.PathLike) else iFile
         self._fuzFile = fuzFile
         self._oFile = oFile
         self._sep = sep
@@ -137,9 +138,8 @@ class transactionalToFuzzy(_ab._convert):
                     with open(self._iFile, 'r', encoding='utf-8') as f:
                         for line in f:
                             self._parseLine(line)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _fuzzyMembershipFunc(self) -> None:
         """
@@ -165,9 +165,8 @@ class transactionalToFuzzy(_ab._convert):
                             self._LabelKey[label] = count
                             count += 1
             self._LabelKeyOne = {v: k for k, v in self._LabelKey.items()}
-        except IOError:
-            print("File Not Found")
-            quit()
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _Regions(self, quantity: float) -> None:
         """
@@ -181,7 +180,7 @@ class transactionalToFuzzy(_ab._convert):
             self._list[0] = 1
             return
         elif quantity >= self._RegionsCal[-1][0]:
-            self._list[-1] = 1
+            self._list[self._LabelKey[self._RegionsLabel[-1][1]]] = 1
             return
         else:
             for i in range(1, len(self._RegionsCal) - 1):

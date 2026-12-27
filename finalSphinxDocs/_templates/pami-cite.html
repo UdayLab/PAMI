@@ -1,0 +1,13 @@
+{%- if pami_sections %}
+<div class="pami-panel">
+  <div class="tocsection"><i class="fa-solid fa-quote-left"></i> Cite</div>
+  {%- if pami_reference %}
+  <p class="pami-panel-text"><strong>This algorithm:</strong> {{ pami_reference[0] | e }}
+  {%- if pami_reference[1] %} <a href="{{ pami_reference[1] }}" target="_blank" rel="noopener">link</a>{% endif %}</p>
+  {%- endif %}
+  <p class="pami-panel-text"><strong>PAMI:</strong> R. Uday Kiran, V. Pamalla, M. Toyoda and M. Kitsuregawa,
+  "PAMI: An Open-Source Python Library for Pattern Mining," <em>Journal of Machine Learning Research</em>, vol. 25,
+  no. 209, pp. 1&ndash;6, 2024. <a href="https://jmlr.org/papers/v25/22-1026.html" target="_blank" rel="noopener">link</a>
+  &middot; <a href="https://jmlr.org/papers/v25/22-1026.bib" target="_blank" rel="noopener">BibTeX</a></p>
+</div>
+{%- endif %}

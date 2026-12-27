@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,15 +24,8 @@ __copyright__ = """
 
 from PAMI.recurringPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI.recurringPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
-
-_maxPer = float()
-_minPS = float()
-_minRec = float()
-_lno = int()
-
 
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
@@ -132,6 +125,10 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner; the miner sets them and every conditional tree takes them from its parent
+        self._maxPer = None
+        self._minPS = None
+        self._minRec = None
 
     def addTransaction(self, transaction, tid):
         """
@@ -218,8 +215,7 @@ class _Tree(object):
             temporary += i.timeStamps
         return temporary
 
-    @staticmethod
-    def getSupportAndPeriod(timeStamps):
+    def getSupportAndPeriod(self, timeStamps):
         """
         To calculate the recurrence and support
 
@@ -227,7 +223,6 @@ class _Tree(object):
         :return: recurring intervals with corresponding periodic support, summation of support of periodic intervals, support
         """
 
-        global _maxPer,_minPS
         timeStamps.sort()
         cur = ' '
         st = ' '
@@ -240,17 +235,17 @@ class _Tree(object):
         lps = 1
         recli = []
         for i in range(1, len(timeStamps)):
-            if abs(timeStamps[i] - cur) <= _maxPer:
+            if abs(timeStamps[i] - cur) <= self._maxPer:
                 lps += 1
             else:
-                if lps >= _minPS:
+                if lps >= self._minPS:
                     recli.append([st, end, lps])
                     ps += lps
                 lps = 1
                 st = timeStamps[i]
             cur = timeStamps[i]
             end = cur
-        if lps >= _minPS:
+        if lps >= self._minPS:
             recli.append([st, end, lps])
             ps+=lps
         # print(recli)
@@ -267,7 +262,6 @@ class _Tree(object):
         :returns: Returns conditional transactions by removing non recurring items
         """
 
-        global _maxPer, _minPS, _minRec
         pat = []
         timeStamps = []
         data1 = {}
@@ -282,7 +276,7 @@ class _Tree(object):
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
         _countCandidates(self, pattern, data1)
         # print(updatedDictionary)
-        updatedDictionary = {k: [v[0],v[2]] for k, v in updatedDictionary.items() if v[1] >= (_minPS*_minRec)}
+        updatedDictionary = {k: [v[0],v[2]] for k, v in updatedDictionary.items() if v[1] >= (self._minPS*self._minRec)}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -301,15 +295,15 @@ class _Tree(object):
         :type prefix: list
         :returns: yields patterns with their recurrence and support
         """
-        global _minRec
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x)[1], -x)):
             pattern = prefix[:]
             pattern.append(i)
-            if len(self.info.get(i)[0]) >= _minRec:
+            if len(self.info.get(i)[0]) >= self._minRec:
                 yield pattern, self.info[i]
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
             conditionalTree._store, conditionalTree._names = self._store, self._names
+            conditionalTree._maxPer, conditionalTree._minPS, conditionalTree._minRec = self._maxPer, self._minPS, self._minRec
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -319,10 +313,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
+class RPGrowth(_ab._recurringPatterns):
     r"""Recurring pattern mining with the RP-growth algorithm.
 
     RP-growth [1]_ discovers the complete set of recurring patterns in a temporal database: the patterns that occur
@@ -357,6 +348,40 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("RPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minRec``: a number in [1, inf) (periodic-intervals; it is not a proportion).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -376,10 +401,10 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
     recurrence :math:`rec(X)` is the number of interesting periodic-intervals, and :math:`X` is a recurring pattern
     if :math:`rec(X) \geq minRec`.
 
-    The recurrence is not anti-monotone. The program therefore keeps an item (or an extension in a conditional tree)
-    only if the sum of the periodic supports of its interesting intervals is at least :math:`minPS \cdot minRec`, an
-    upper bound that holds for all supersets, and reports a pattern if its recurrence reaches minRec. Every line is
-    one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
+    The recurrence is not anti-monotone: a superset of a pattern that is not recurring may be recurring, since the
+    removal of occurrences can split a long periodic-interval into several interesting ones. Let the periodic support
+    of the interesting intervals, :math:`PS(X)`, be the sum of the periodic supports of the interesting
+    periodic-intervals of :math:`X`.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 1 and minPS = 2, bread has the
@@ -390,6 +415,53 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
     and :meth:`save` write the items of a pattern joined by a tab, without the trailing tab.
 
     The complete program was written by C. Saideep under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    list ``[intervals, support]``, where ``intervals`` holds a list ``[start, end, periodic support]`` for each
+    periodic-interval (list).
+
+    How it works
+    ------------
+    RP-growth grows the recurring patterns from conditional recurring-pattern trees (RP-trees), as PF-growth does
+    for the periodic-frequent patterns, and prunes the search with an anti-monotone upper bound of the recurrence. The
+    algorithm has the following steps.
+
+    1. *Reading the database.* Every line is one transaction; the repeated items of a line are dropped, and the
+       transactions are ordered by timestamp.
+    2. *Candidate items.* One scan of the database computes, for every item, its support, its periodic-intervals
+       and :math:`PS(\{i\})`. An item is kept only if :math:`PS(\{i\}) \geq minPS \cdot minRec`. The bound is safe:
+       for :math:`X \subseteq Y`, :math:`TS^Y` is a sub-list of :math:`TS^X`, and the timestamps of :math:`X`
+       between two consecutive occurrences of :math:`Y` can only shorten the gaps; the occurrences of an
+       interesting periodic-interval of :math:`Y` therefore lie in one interesting periodic-interval of :math:`X`,
+       which implies :math:`PS(Y) \leq PS(X)`, whereas every recurring pattern :math:`Y` satisfies
+       :math:`PS(Y) \geq minPS \cdot rec(Y) \geq minPS \cdot minRec`. The kept items are ranked in descending
+       order of support (ties in descending order of name).
+    3. *Construction of the RP-tree.* Every transaction, reduced to its kept items and sorted by rank, is inserted
+       as a path from the root. Instead of counts, the last node of the path (the tail node) stores the timestamps
+       of the transactions that end there, and a header table lists the nodes of every item.
+    4. *Pattern growth.* The items of a tree are processed in ascending order of support. The pattern
+       :math:`S \cup \{i\}`, where :math:`S` is the suffix of the tree (initially empty), is reported if its
+       recurrence, the number of its interesting periodic-intervals, reaches minRec. The prefix paths of the nodes of
+       :math:`i`, each with the timestamps of its node, form the conditional pattern base; for every item of the
+       base, the union of the timestamps of its paths is the ts-list of its extension, and the item is kept only if
+       the :math:`PS` of that ts-list reaches :math:`minPS \cdot minRec`. The kept paths form the conditional
+       RP-tree, which is mined recursively.
+    5. *Removal of the processed item.* After :math:`i` is processed, the timestamps of its nodes are added to their
+       parents and its nodes are removed, so that every ts-list of the remaining items stays complete.
+    6. *Termination.* The search ends when every item of every conditional tree has been processed;
+       :meth:`getPatterns` maps every recurring pattern to its interesting periodic-intervals and its support.
+
+    *Invariant.* The tail node of every path stores the ts-list of the transactions of the (conditional) database
+    whose items are that path, so the union of the timestamps below the nodes of an item is the ts-list of the item
+    in that database.
+
+    *Running example* (the database of the Examples, maxPer = 1, minPS = 2, minRec = 2, so the bound is
+    :math:`minPS \cdot minRec = 4`). The first scan gives bread the intervals [1, 3] and [5, 6] (:math:`PS` = 5),
+    milk [1, 2] and [5, 6] (:math:`PS` = 4), butter only [2, 3] (:math:`PS` = 2) and jam none, so butter and jam are
+    removed. The RP-tree is the path bread, milk, in which bread stores the timestamp 3 and milk the timestamps
+    1, 2, 5 and 6. Milk, processed first, has recurrence 2 and is reported; its conditional pattern base,
+    {bread: 1, 2, 5, 6}, yields (milk, bread) with the intervals [1, 2] and [5, 6]. After the removal of milk, bread
+    holds the timestamps 1, 2, 3, 5 and 6 and is reported with recurrence 2, so three recurring patterns are found.
 
     References
     ----------
@@ -427,21 +499,25 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
 
        $ python -m PAMI.recurringPattern.basic.RPGrowth inputFile outputFile maxPer minPS minRec [sep]
     """
+    _resultsTitle = 'Total number of recurrent Patterns'
     _startTime = float()
     _endTime = float()
     _minPS = str()
     _maxPer = float()
     _minRec = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, maxPer, minPS, minRec, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, maxPer, minPS, minRec, sep)
 
     def _creatingItemSets(self):
         """
@@ -459,15 +535,15 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
                 self._Database.append(temp)
         else:
             try:
+                _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                 with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     for line in f:
                         line.strip()
                         temp = [i.rstrip() for i in line.split(self._sep)]
                         temp = [x for x in temp if x]
                         self._Database.append(temp)
-            except IOError:
-                print("File Not Found")
-                quit()
+            except FileNotFoundError as error:
+                raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
         # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
         self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
@@ -480,7 +556,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
 
         :return: return the RP-list
         """
-        #global rank
         data = {}
         for tr in self._Database:
             for i in range(1, len(tr)):
@@ -583,15 +658,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of recurring patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of recurring patterns from the input database.
 
@@ -607,7 +673,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minPS, _minRec, _maxPer, _lno
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -622,7 +687,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             minRec = float(minRec) if '.' in minRec else int(minRec)
         self._minRec = minRec
         self._finalPatterns = {}
-        _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
         updatedDatabases = self._updateDatabases(generatedItems)
         self._rankedUp = {}
@@ -631,6 +695,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         Tree._store, Tree._names = self._candidateStore(), self._rankedUp
+        Tree._maxPer, Tree._minPS, Tree._minRec = self._maxPer, self._minPS, self._minRec
         patterns = Tree.generatePatterns([])
         for i in patterns:
             sample = self._savePeriodic(i[0])
@@ -642,39 +707,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Recurring patterns were generated successfully using RPGrowth algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
         """Return the recurring patterns as a data frame, one row per pattern.
@@ -726,23 +758,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             s1 = s.strip() + ":" + str(y[1]) + ":" + str(len(y[0])) + ":" + str1
             writer.write("%s \n" % s1)
         writer.close()
-
-    def getPatterns(self):
-        """Return the recurring patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[intervals, support]``, where ``intervals`` holds a list ``[start, end, periodic support]`` for each periodic-interval (list).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of recurring patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of recurrent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

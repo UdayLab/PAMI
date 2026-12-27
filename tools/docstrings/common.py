@@ -39,9 +39,8 @@ MemoryError
 """
 
 SAVE_PARAMS = {
-    "oFile": ("str or os.PathLike", "Name of the output file."),
     "outFile": ("str or os.PathLike", "Name of the output file."),
-    "seperator": ("str, default='\\t'", "Separator of the items of a pattern in a csv, tsv or txt file."),
+    "sep": ("str, default='\\t'", "Separator of the items of a pattern in a csv, tsv or txt file."),
     "fileFormat": ("str, default='csv'", "Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, "
                    "``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``."),
 }
@@ -152,7 +151,7 @@ CLASS_PARAMS = {
               "Input {db}: the name or URL of a file, or a data frame. The format of a file (csv, tsv, txt, parquet, "
               "feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text."),
     "minSup": ("int, float or str",
-               "Minimum support (minSup). An int is a number of {unit}, and a float in (0, 1) is a proportion of the "
+               "Minimum support (minSup). An int is a number of {unit}, and a float in (0, 1] is a proportion of the "
                "number of {unit}. A str is read as a float if it contains a decimal point and as an int otherwise."),
     "sep": ("str, default='\\t'",
             "Separator of the items in a line of a text file, and of the items of a pattern in the output."),

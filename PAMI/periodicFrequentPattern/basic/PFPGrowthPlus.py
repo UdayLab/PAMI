@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,15 +24,10 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
-
-_maxPer = float()
-_minSup = float()
-_lno = int()
 
 
 def _countCandidates(tree, pattern, items):
@@ -118,6 +113,10 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner and the last timestamp of the database; the miner sets them
+        self._minSup = None
+        self._maxPer = None
+        self._lno = None
 
     def addTransaction(self, transaction, tid) -> None:
         """
@@ -193,26 +192,24 @@ class _Tree(object):
             temporary += i.timeStamps
         return temporary
 
-    @staticmethod
-    def getSupportAndPeriod(timeStamps):
+    def getSupportAndPeriod(self, timeStamps):
         """
         calculates the support and periodicity with list of timestamps
 
         :param timeStamps : timestamps of a pattern.
         :type timeStamps : list
         """
-        global _maxPer, _lno
         timeStamps.sort()
         cur = 0
         per = 0
         sup = 0
         for j in range(len(timeStamps)):
             per = max(per, timeStamps[j] - cur)
-            if per > _maxPer:
+            if per > self._maxPer:
                 return [0, 0]
             cur = timeStamps[j]
             sup += 1
-        per = max(per, _lno - cur)
+        per = max(per, self._lno - cur)
         return [sup, per]
 
     def conditionalTransactions(self, conditionalPatterns, conditionalTimeStamps, pattern=()):
@@ -224,7 +221,6 @@ class _Tree(object):
         :param conditionalTimeStamps : represents the timestamps of conditional patterns of a node
         :type conditionalTimeStamps : list
         """
-        global _maxPer, _minSup
         pat = []
         timeStamps = []
         data1 = {}
@@ -238,7 +234,7 @@ class _Tree(object):
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
         _countCandidates(self, pattern, data1)
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _minSup and v[1] <= _maxPer}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -263,6 +259,7 @@ class _Tree(object):
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
             conditionalTree._store, conditionalTree._names = self._store, self._names
+            conditionalTree._minSup, conditionalTree._maxPer, conditionalTree._lno = self._minSup, self._maxPer, self._lno
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -272,10 +269,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class PFPGrowthPlus(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with the PF-growth++ algorithm.
 
     PF-growth++ [1]_ discovers the complete set of periodic-frequent patterns in a temporal database with the
@@ -307,6 +301,42 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PFPGrowthPlus", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -328,13 +358,54 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    The first scan computes the support and the periodicity of every item; an item whose first timestamp, or any
-    later gap, exceeds maxPer is dropped during the scan. The periodic-frequent items are ranked by descending
-    support, inserted into a PF-tree whose last node of each path keeps the timestamps, and the tree is mined
-    bottom-up: after the conditional tree of an item has been mined, the item is removed and its timestamps are
-    pushed to the parent nodes.
+    A PF-tree is a prefix tree whose root is empty and whose every other node stores an item; the last node of
+    the path of a transaction (its tail node) stores the timestamp of the transaction. Local periodicity pruning
+    rests on the observation that :math:`per(X) > maxPer` is established as soon as one period exceeds maxPer,
+    since the periodicity is the largest period.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    list ``[support, periodicity]`` of the pattern (list of int).
+
+    How it works
+    ------------
+    PF-growth++ follows the pattern growth of PF-growth over a PF-tree whose timestamps are kept in the tail nodes,
+    and it computes every periodicity incrementally, so that an aperiodic item is rejected at its first period
+    that exceeds maxPer. The algorithm has the following steps.
+
+    1. *Support and periodicity of the items.* One scan keeps, for every item, its support, its last timestamp
+       and its largest period so far. An item that first occurs after the timestamp maxPer is never entered, and
+       an item is deleted as soon as a gap between two of its consecutive timestamps exceeds maxPer; the period
+       :math:`ts_{fin} - ts_m` is added at the end. The items with support at least minSup and periodicity at
+       most maxPer are ranked in descending order of support (ties in descending order of name).
+    2. *Construction of the PF-tree.* The ranked items of every transaction are inserted as a path from the root,
+       and the timestamp of the transaction is appended to the tail node of the path. The nodes of every item are
+       listed in a header table.
+    3. *Pattern growth.* The items are processed in ascending order of support. For an item :math:`x` of the tree
+       of a suffix :math:`S`, the pattern :math:`\{x\} \cup S` is output with the support and periodicity of
+       :math:`x` in that tree. The prefix paths of the nodes of :math:`x`, each with the timestamps of its node,
+       form the conditional database; the timestamps that it collects for an item :math:`y` are those of
+       :math:`\{y, x\} \cup S`. Their periods are computed in ascending order of time, and the computation stops
+       at the first period above maxPer; the items whose support is below minSup or whose computation stopped
+       are removed, since by the anti-monotonicity of support and periodicity no superset of them can be
+       periodic-frequent. The remaining items form the conditional tree, which is mined recursively.
+    4. *Removal of the item.* After the conditional tree of :math:`x` has been mined, every node of :math:`x`,
+       which is a leaf at that moment, is removed and its timestamps are appended to its parent, so that the
+       tail-node timestamps of the remaining tree again describe the transactions without :math:`x`.
+    5. *Termination.* A branch ends when a conditional database is empty. The patterns are decoded into item
+       names, each followed by a tab, and returned by :meth:`getPatterns`.
+
+    *Invariant.* Before an item :math:`x` is processed, all items that follow it in the rank order have been
+    removed, so that the nodes of :math:`x` are leaves and the timestamps below them are exactly those of the
+    transactions of the conditional database that contain their prefix paths together with :math:`x`.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, :math:`ts_{fin} = 6`). In the first
+    scan, jam first occurs at timestamp 4 > maxPer and is never entered, and butter is deleted at timestamp 6,
+    whose gap of 3 from timestamp 3 exceeds maxPer; bread (support 5, periodicity 2) and milk (4, 2) remain. The
+    tree is the path bread:{3}, milk:{1, 2, 4, 6}. Milk is processed first and output; its conditional database
+    {(bread):{1, 2, 4, 6}} yields (milk, bread) with support 4 and periodicity 2. Milk is then removed, so that
+    the node of bread holds {1, 2, 3, 4, 6}, and bread is output with support 5 and periodicity 2.
 
     References
     ----------
@@ -370,21 +441,25 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.basic.PFPGrowthPlus inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
 
     _minSup = str()
     _maxPer = str()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _creatingItemSets(self) -> None:
         """
@@ -404,6 +479,7 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
@@ -411,9 +487,12 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
+        # a pattern is a set of items, so an item repeated within a transaction counts once
+        self._Database = [[tr[0], *dict.fromkeys(tr[1:])] for tr in self._Database]
+        # the periods are differences of consecutive timestamps, so the transactions are read in their order
+        self._Database.sort(key=lambda tr: int(tr[0]))
 
         # the last timestamp of the database ends the periodicity of every pattern
         self._lno = max((int(x[0]) for x in self._Database), default=0)
@@ -541,7 +620,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup, _maxPer, _lno
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -550,7 +628,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput, self._lno)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedTransactions = self._updateTransactions(generatedItems)
         self._rankedUp = {}
@@ -559,6 +636,7 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedTransactions, info)
         Tree._store, Tree._names = self._candidateStore(), self._rankedUp
+        Tree._minSup, Tree._maxPer, Tree._lno = self._minSup, self._maxPer, self._lno
         patterns = Tree.generatePatterns([])
         self._finalPatterns = {}
         for i in patterns:
@@ -571,76 +649,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("periodic-frequent patterns were generated successfully using PFPGrowth++ algorithm ")
-
-    def startMine(self) -> None:
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-        # global _minSup, _maxPer, _lno
-        # self._startTime = _ab._time.time()
-        # if self._iFile is None:
-        #     raise Exception("Please enter the file path or file name:")
-        # if self._minSup is None:
-        #     raise Exception("Please enter the Minimum Support")
-        # self._creatingItemSets()
-        # self._minSup = self._convert(self._minSup)
-        # self._maxPer = self._convert(self._maxPer)
-        # _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
-        # generatedItems, pfList = self._periodicFrequentOneItem()
-        # updatedTransactions = self._updateTransactions(generatedItems)
-        # for x, y in self._rank.items():
-        #     self._rankedUp[y] = x
-        # info = {self._rank[k]: v for k, v in generatedItems.items()}
-        # Tree = self._buildTree(updatedTransactions, info)
-        # patterns = Tree.generatePatterns([])
-        # self._finalPatterns = {}
-        # for i in patterns:
-        #     x = self._savePeriodic(i[0])
-        #     self._finalPatterns[x] = i[1]
-        # self._endTime = _ab._time.time()
-        # process = _ab._psutil.Process(_ab._os.getpid())
-        # self._memoryRSS = float()
-        # self._memoryUSS = float()
-        # self._memoryUSS = process.memory_full_info().uss
-        # self._memoryRSS = process.memory_info().rss
-        # print("periodic-frequent patterns were generated successfully using PFPGrowth++ algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
         """Return the periodic-frequent patterns as a data frame, one row per pattern.
@@ -661,43 +669,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             data.append([a.rstrip('\t'), b[0], b[1]])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y[0]) + ":" + str(y[1])
-            #s1 = x.replace(' ','\t').strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[str, Tuple[int, int]]:
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -7,23 +7,22 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
 """
 from PAMI.highUtilityGeoreferencedFrequentPattern.basic import abstract as _ab
 from functools import cmp_to_key as _comToKey
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 class _Transaction:
@@ -35,7 +34,7 @@ class _Transaction:
         items: list
             A list of items in transaction 
         utilities: list
-            A list of utilites of items in transaction
+            A list of utilities of items in transaction
         transactionUtility: int
             represent total sum of all utilities in the database
         pmus: list
@@ -179,7 +178,6 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
     
     def __init__(self, datasetPath, sep):
@@ -200,6 +198,7 @@ class _Dataset:
         """
         pmuString = None
         if isinstance(datasetPath, _ab._pd.DataFrame):
+            _dbIO.checkColumns(datasetPath, 'SHUFIM', 'utility')
             utilities, data, utilitySum, pmuString = [], [], [], []
             if datasetPath.empty:
                 print("its empty..")
@@ -218,7 +217,9 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self.sep):
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
                     transactionUtility = int(trans_list[1])
@@ -233,7 +234,9 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self.sep):
+                            if not line.strip():
+                                continue
                             trans_list = line.strip().split(':')
                             transactionUtility = int(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
@@ -245,9 +248,8 @@ class _Dataset:
                                 pmuString = [x for x in pmuString if x]
                             self.transactions.append(
                                 self.createTransaction(itemsString, utilityString, transactionUtility, pmuString))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def createTransaction(self, items, utilities, utilitySum, pmustring):
         """
@@ -297,10 +299,11 @@ class _Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
+@_deprecatedAttributes(oFile='_oFile')
+class SHUFIM(_ab._utilityPatterns):
     r"""Spatial high utility-frequent pattern mining with the SHUFIM algorithm.
 
     SHUFIM (Spatial High Utility Frequent Itemset Miner) [1]_ discovers the complete set of spatial high
@@ -337,6 +340,42 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SHUFIM", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -367,10 +406,10 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     miners and is a tighter bound.
 
     The support of :math:`X`, :math:`sup(X)`, is the number of transactions that contain :math:`X`, and a spatial itemset
-    is a SHUFI if :math:`u(X) \geq minUtil` and :math:`sup(X) \geq minSup`. Items whose support is below minSup or whose
-    PMU is below minUtil are removed; the others are ordered by descending utility, and an item is used as the first item
-    of a pattern only if its utility plus that of its later neighbours (its neighbourhood suffix utility) reaches minUtil.
-    The search follows SHUIM, and an itemset is extended only if its support reaches minSup.
+    is a SHUFI if :math:`u(X) \geq minUtil` and :math:`sup(X) \geq minSup`. Since every transaction that contains a
+    superset of :math:`X` contains :math:`X`, support is anti-monotone: no superset of an infrequent itemset is frequent.
+    For an order :math:`\prec` of the items, the neighbourhood suffix utility of an item :math:`i` is
+    :math:`nsu(i) = u(\{i\}) + \sum_{j \in N(i),\, i \prec j} u(\{j\})`.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -394,6 +433,47 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     At minUtil = 20 and minSup = 2 the SHUFIs are {bread, milk} (utility 21, support 4) and {bread, butter} (21, 3).
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility and the support of the pattern (list of two int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``Support``:
+
+    * ``Utility`` (int) -- utility of the pattern
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
+    How it works
+    ------------
+    SHUFIM runs the projection-based depth-first search of SHUIM, to which it adds the support of every itemset as a
+    second pruning measure. The algorithm has the following steps.
+
+    1. *First scan.* One scan of the database computes the support, the utility and the PMU of every item, the
+       PMU from the utilities and the neighbourhood file (the ``pmus`` section of the input is ignored). The
+       items whose PMU is below minUtil or whose support is below minSup are removed, since no SHUFI contains them.
+    2. *Ordering.* The remaining items are renamed 1, 2, ... in descending order of utility, which deviates from the
+       ascending PMU order of SHUIM, and the transactions are reduced, sorted and stripped of empty ones.
+    3. *Primary items.* An item starts a branch of the search only if its neighbourhood suffix utility and its
+       spatial subtree utility (as in SHUIM) are both at least minUtil. Since every item of a spatial itemset whose
+       first item is :math:`i` is a later neighbour of :math:`i`, and :math:`u(X) \leq \sum_{j \in X} u(\{j\})`,
+       :math:`nsu(i)` bounds the utility of every such itemset.
+    4. *Depth-first search.* For every itemset :math:`P \cup \{e\}` the projected database is built, identical
+       projected transactions are merged together with their counts, and one pass yields the utility and the
+       support of the itemset. The itemset is a candidate, and it is output if its utility is at least minUtil and
+       its support is at least minSup.
+    5. *Pruning of the extensions.* An itemset whose support is below minSup is not extended, by the
+       anti-monotonicity of support. Otherwise, its extensions are the later items in the common neighbourhood of its
+       items, filtered by their local and subtree utilities exactly as in SHUIM.
+    6. *Termination.* A branch ends when no primary item remains. :meth:`getPatterns` returns every SHUFI, its items
+       in the order of the search separated by a tab, with the list [utility, support].
+
+    *Invariant.* Every itemset reached by the search is spatial, and the items of a projected database follow the
+    last item of the prefix in the order of step 2, so that every itemset is generated at most once.
+
+    *Running example* (minUtil = 20, minSup = 2). The first scan gives the supports bread 5, milk 4, butter 3 and
+    jam 1, the utilities 9, 14, 16 and 10 and the PMUs 49, 31, 21 and 13, so jam is removed, and butter, milk and
+    bread are renamed 1, 2 and 3. The neighbourhood suffix utilities are 16 + 9 = 25 for butter, 14 + 9 = 23 for
+    milk and 9 for bread, so that only butter and milk start a branch. The candidates are {butter} (16, 3),
+    {butter, bread} (21, 3), {milk} (14, 4) and {milk, bread} (21, 4), so :meth:`getNumberOfCandidates` returns 4,
+    and the two itemsets of length two are the SHUFIs.
 
     References
     ----------
@@ -434,23 +514,16 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilityGeoreferencedFrequentPattern.basic.SHUFIM inputFile outputFile neighbourFile minUtil minSup [sep]
     """
+    _resultsTitle = 'Total number of Spatial High Utility Frequent Patterns'
+    _frameColumns = ('Patterns', 'Utility', 'Support')
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _singleItemSetsSupport = {}
-    _singleItemSetsUtility = {}
-    _strToint = {}
-    _intTostr = {}
-    _Neighbours = {}
-    _temp = [0] * 5000
     _maxMemory = 0
     _startTime = float()
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
@@ -460,6 +533,17 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     _memoryRSS = float()
     
     def __init__(self, iFile, nFile, minUtil, minSup, sep="\t"):
+        self._temp = [0] * 5000
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._singleItemSetsSupport = {}
+        self._singleItemSetsUtility = {}
+        self._strToint = {}
+        self._intTostr = {}
+        self._Neighbours = {}
+        self._finalPatterns = {}
         super().__init__(iFile, nFile, minUtil, minSup, sep)
         self._userMinSup = minSup
 
@@ -483,16 +567,6 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             else:
                 value = int(value)
         return value
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of spatial high utility-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of spatial high utility-frequent patterns from the input database.
@@ -896,92 +970,6 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 else:
                     # self._utilityBinArrayLU[item] = transaction.getPmus()[idx]
                     self._utilityBinArrayLU[item] = pmu
-
-    def getPatternsAsDataFrame(self):
-        """Return the spatial high utility-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``Support``:
-
-            * ``Utility`` (int) -- utility of the pattern
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility', 'Support'])
-
-        return dataFrame
-    
-    def getPatterns(self):
-        """Return the spatial high utility-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility and the support of the pattern (list of two int).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the spatial high utility-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime-self._startTime
-    
-    def printResults(self):
-        """Print the number of spatial high utility-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial High Utility Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 if __name__ == '__main__':
     _ap = str()

@@ -1,0 +1,1061 @@
+"""The Orchestrator of PAMI.agent: from a request to a validated, reproducible mining result.
+
+An experiment moves through the states of :mod:`PAMI.agent._state`:
+
+1. CREATED: the request becomes a typed mining specification, from the user (``spec=``) or, for a request in
+   natural language, from the language model, whose answer is validated against a schema built from the registry;
+2. PROFILED: the Data Profiling agent describes the database; a kind of database that the family cannot read, or a
+   missing threshold that cannot be advised, moves the experiment to REQUIRES_USER_INPUT with the reason;
+3. PLANNED: the thresholds are checked against the validity constraints (``PAMI.constraints``), a missing minSup is
+   advised from a sample, and the candidate algorithms are measured on samples (successive halving);
+4. AWAITING_APPROVAL: in semi-autonomous mode the user approves the plan (algorithm, parameters, limits) before the
+   full run; in manual mode the trial runs and minSup probes on samples are approved as well, and a GPU or Spark
+   algorithm runs, in every mode, only after the user has approved it;
+5. EXECUTING, EVALUATING and VALIDATING: the chosen algorithm runs on the whole database, with a goal
+   (:mod:`PAMI.agent._goal`) repeatedly and within the approved budget until a run meets it; the result is summarised
+   and checked by the Validation agent, independently of the algorithm and of the language model;
+6. COMPLETED, or VALIDATION_FAILED, FAILED or CANCELLED with the reason. A completed experiment states its validation
+   status: validated, partial (only partly validated, with the reason) or, when the policy disables the Validation
+   agent (``Policy(validate=False)``), not validated; any unexpected error moves the experiment to FAILED.
+
+Every tool call is in the ledger of the experiment folder, and every number of the report cites its ledger entry.
+"""
+
+import itertools
+import json
+import shutil
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PAMI import constraints
+from PAMI._families import FAMILIES
+from PAMI._thresholds import _plain
+from PAMI.agent import (_definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select, _significance,
+                        _terms, _validate)
+from PAMI.agent._registry import compatible, registry
+from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
+
+# kind of database of a family -> kinds of the profile it can read
+_READABLE = {
+    "transactional": {"transactional", "transactional or temporal"},
+    "temporal": {"temporal", "transactional or temporal"},
+    "utility": {"utility", "temporalUtility"},
+    "fuzzy": {"fuzzy", "temporalFuzzy", "fuzzy or uncertain", "temporal fuzzy or uncertain"},
+    "uncertain": {"uncertain", "temporalUncertain", "fuzzy or uncertain", "temporal fuzzy or uncertain"},
+}
+
+
+AUTONOMY = ("semi", "full", "manual")
+BACKENDS = ("cpu", "cuda", "spark")
+
+
+@dataclass
+class Policy:
+    """What the agents may do without asking.
+
+    Attributes
+    ----------
+    autonomy : str
+        ``'semi'`` (default): the plan is approved before the full run; ``'full'``: runs within the budget start
+        without approval; ``'manual'``: every run, trial runs included, needs approval.
+    maxSeconds : float or None
+        Time limit of the full run, 300 s by default, greater than 0, whether the run is approved or not; it also
+        limits the run of a second algorithm that the Validation agent compares with the full run. None sets no
+        limit.
+    maxMemoryMB : float or None
+        Memory limit of the full run, 4096 MB by default, greater than 0, whether the run is approved or not; it also
+        limits every other run (the trial runs, the runs of the Parameter Advisor and of the Validation agent). None
+        sets no limit.
+    backends : tuple of str
+        Backends that may be used (cpu, cuda, spark); GPU and Spark runs need approval in every mode: the user is asked
+        once before the first such run, and the GPU and Spark algorithms are left out if the user refuses.
+    targetPatterns : tuple of int
+        The range of the number of patterns that the Parameter Advisor aims at when no minSup is given.
+    validate : bool
+        Run the Validation agent (always recommended). Without it the experiment still ends COMPLETED, but its
+        reason, :meth:`Result.summary` and the report say that the result was not validated.
+    trialSeconds : float
+        Time limit, 60 s by default and greater than 0, of each of the short runs that precede or check the full run:
+        a trial run of a candidate on a sample, a run of the Parameter Advisor that probes a minSup, and a run of the
+        chosen algorithm on the sub-database of the completeness check.
+    maxRounds : int
+        With a goal, the largest number of runs on the whole database, 12 by default.
+    budgetSeconds : float or None
+        With a goal, the time limit of all these runs together, 1200 s by default; each run is also subject to
+        ``maxSeconds``. The user approves the goal and this budget once, and not every run.
+
+    Raises
+    ------
+    ValueError
+        If ``autonomy`` is not semi, full or manual, a limit is not a number greater than 0 (or None for
+        ``maxSeconds`` and ``maxMemoryMB``), ``backends`` is empty or names another backend than cpu, cuda and
+        spark, or ``targetPatterns`` is not a pair of ints ``(low, high)`` with ``1 <= low <= high``,
+        or ``maxRounds`` is not an int of at least 1.
+    """
+
+    autonomy: str = "semi"
+    maxSeconds: float = 300
+    maxMemoryMB: float = 4096
+    backends: tuple = ("cpu",)
+    targetPatterns: tuple = (100, 10000)
+    validate: bool = True
+    trialSeconds: float = 60
+    maxRounds: int = 12
+    budgetSeconds: float = 1200
+
+    def __post_init__(self):
+        # a NumPy number (numpy.int64(300), numpy.float64(60.0)) stands for the Python int or float
+        for name in ("maxSeconds", "maxMemoryMB", "trialSeconds", "maxRounds", "budgetSeconds"):
+            setattr(self, name, _plain(getattr(self, name)))
+        if isinstance(self.targetPatterns, (tuple, list)):
+            self.targetPatterns = type(self.targetPatterns)(_plain(v) for v in self.targetPatterns)
+        if self.autonomy not in AUTONOMY:
+            raise ValueError(f"autonomy={self.autonomy!r} is invalid: it must be one of {', '.join(AUTONOMY)}")
+        for name, optional in (("maxSeconds", True), ("maxMemoryMB", True), ("trialSeconds", False),
+                               ("budgetSeconds", True)):
+            value = getattr(self, name)
+            if value is None and optional:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+                raise ValueError(f"{name}={value!r} is invalid: it must be a number greater than 0"
+                                 + (" (or None for no limit)" if optional else ""))
+        if isinstance(self.maxRounds, bool) or not isinstance(self.maxRounds, int) or self.maxRounds < 1:
+            raise ValueError(f"maxRounds={self.maxRounds!r} is invalid: it must be an int of at least 1")
+        backends = (self.backends,) if isinstance(self.backends, str) else tuple(self.backends)
+        if not backends or set(backends) - set(BACKENDS):
+            raise ValueError(f"backends={self.backends!r} is invalid: it must name one or more of "
+                             f"{', '.join(BACKENDS)}")
+        self.backends = backends
+        target = self.targetPatterns
+        if not (isinstance(target, (tuple, list)) and len(target) == 2
+                and all(isinstance(v, int) and not isinstance(v, bool) for v in target)
+                and 1 <= target[0] <= target[1]):
+            raise ValueError(f"targetPatterns={target!r} is invalid: it must be a pair (low, high) of ints with "
+                             "1 <= low <= high")
+        self.targetPatterns = tuple(target)
+
+
+def terminalApproval(request):
+    """Ask for approval in the terminal; refuse when no one can answer (no interactive input)."""
+    if not sys.stdin or not sys.stdin.isatty():
+        return False
+    print("\n" + request["summary"])
+    return input("Approve? [y/N] ").strip().lower() in ("y", "yes")
+
+
+@dataclass
+class Result:
+    """The outcome of :meth:`PAMIAgent.run`.
+
+    Attributes
+    ----------
+    experiment : object
+        The experiment (an instance of ``PAMI.agent._state.Experiment``), with its identifier ``id``, its folder
+        ``folder`` and its provenance ledger ``ledger``.
+    state : str
+        The final state of the experiment: COMPLETED, VALIDATION_FAILED, FAILED, CANCELLED or REQUIRES_USER_INPUT.
+    spec : dict or None
+        The mining specification (family, output, parameters and primary objective), or None if the experiment
+        stopped before one was established.
+    algorithm : str or None
+        The class path of the chosen algorithm, or None if none was chosen.
+    patterns : str or None
+        The path of the JSON Lines file with the patterns of the full run, or None if the full run did not end.
+    run : dict or None
+        The result of the full run (status, number of patterns, seconds, peak memory and output file), or None if
+        it did not start.
+    parameters : dict or None
+        The parameters of that run: those of the specification, and the threshold that a goal has determined or the
+        agent has advised.
+    selection : dict or None
+        The result of the trial runs: the ranking of the candidates, the Pareto front of runtime and memory, the
+        candidates dropped with their reasons, and the consistency of their patterns on the samples.
+    validation : dict or None
+        The status (validated, partial or failed), the checks, the note and the numbers of recomputed and reported
+        patterns, or None if the result was not validated.
+    report : str or None
+        The path of the report ``report.md``, written only when the full run has ended.
+    reason : str
+        Why the experiment stopped, or why a COMPLETED result was not validated; empty otherwise.
+    extra : dict
+        Further results; after a full run, ``extra["evaluation"]`` holds the statistics of the patterns and,
+        if a goal was given, ``extra["goal"]`` the goal, whether it is ``met``, why the search ended and its rounds;
+        if significant patterns were requested, ``extra["significance"]`` holds alpha, the numbers of tested and
+        significant patterns and the names of both files; if a raw table was prepared, ``extra["preparation"]`` lists
+        the steps, and ``database.txt`` in ``folder`` is the database.
+    folder : pathlib.Path
+        The folder of the experiment (a read-only property, ``experiment.folder``).
+    """
+
+    experiment: Experiment
+    state: str
+    spec: dict = None
+    algorithm: str = None
+    patterns: str = None
+    run: dict = None
+    parameters: dict = None
+    selection: dict = None
+    validation: dict = None
+    report: str = None
+    reason: str = ""
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def folder(self):
+        return self.experiment.folder
+
+    def getPatterns(self):
+        """{tuple(items): [values]} of the result (empty if the experiment did not run).
+
+        If significant patterns were requested, these are the significant ones; ``extra["significance"]`` names the
+        file with their corrected p-values and the file with all patterns.
+        """
+        return _execute.readPatterns(self.patterns) if self.patterns else {}
+
+    def summary(self):
+        """A few lines on what happened."""
+        lines = [f"Experiment {self.experiment.id}: {self.state}" + (f" ({self.reason})" if self.reason else "")]
+        if self.algorithm:
+            lines.append(f"Algorithm: {self.algorithm}")
+        if self.run and self.run.get("status") == "ok":
+            lines.append(f"Patterns: {self.run['patterns']} in {self.run['seconds']:.3f} s, peak memory "
+                         f"{self.run['peakMemoryMB']} MB")
+        if self.extra.get("significance"):
+            lines.append("Significance: " + _significance.describe(self.extra["significance"]))
+        if self.extra.get("goal"):
+            goal = self.extra["goal"]
+            lines.append(f"Goal: {_goal.describe(goal['goal'])}: {'met' if goal['met'] else 'NOT met'} after "
+                         f"{len(goal['rounds'])} rounds ({goal['why']})")
+        if self.validation:
+            lines.append(f"Validation: {self.validation['status']}"
+                         + (f" ({self.validation['note']})" if self.validation.get("note") else ""))
+        elif self.run and self.run.get("status") == "ok":
+            lines.append("Validation: not validated (disabled by the policy)")
+        if self.report:
+            lines.append(f"Report: {self.report}")
+        return "\n".join(lines)
+
+
+def _excludedReasons(excluded):
+    """The reasons why the candidates ``{class path: message}`` were left out, each reason given once with the
+    names of the algorithms that it concerns, e.g. ``Apriori, FPGrowth: minSup=1.5 is invalid: ...``. A message that
+    starts with the name of its algorithm, as that of :class:`PAMI.constraints.InvalidParameterError` does, loses
+    the name and its final period, so that neither is repeated."""
+    reasons = {}
+    for algorithm, why in excluded.items():
+        name = algorithm.rsplit(".", 1)[-1]
+        text = str(why)
+        if text.startswith(f"{name}: "):
+            text = text[len(name) + 2:]
+        reasons.setdefault(text.rstrip(". "), []).append(name)
+    return "; ".join(f"{', '.join(names)}: {text}" for text, names in reasons.items())
+
+
+# constructor parameters that are limits or options of a run, not thresholds of the mining task
+_NOT_TASK = {"timeout", "memoryLimitMB", "keepCandidates", "verbose"}
+
+
+def thresholdNames(entries=None):
+    """The names of the parameters of the registry's algorithms that a specification may set."""
+    from PAMI.agent._registry import NOT_THRESHOLDS
+
+    entries = entries or registry()
+    return sorted({p["name"] for entry in entries.values() for p in entry["parameters"]}
+                  - set(NOT_THRESHOLDS) - set(_execute.DATABASE_PARAMETERS) - _NOT_TASK)
+
+
+def _whole(value):
+    """An integer if ``value`` is one, up to the rounding of floating-point numbers."""
+    return round(value) if abs(value - round(value)) < 1e-9 * max(1, abs(value)) else value
+
+
+def specSchema():
+    """The JSON Schema of a mining specification, with the families, outputs and threshold names of the registry.
+
+    The thresholds are an array of ``{"name", "value"}`` objects rather than an object with free keys, since the
+    structured outputs of a model API can produce only the properties that a schema declares, and every object must
+    forbid other properties. :func:`specParameters` turns the array into a dict.
+    """
+    entries = registry()
+    return {
+        "type": "object",
+        "properties": {
+            "family": {"type": "string", "enum": sorted({e["family"] for e in entries.values()})},
+            "output": {"type": "string", "enum": sorted({e["output"] for e in entries.values()})},
+            "parameters": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"name": {"type": "string", "enum": thresholdNames(entries)},
+                               "value": {"anyOf": [{"type": "number"}, {"type": "string"}]}},
+                "required": ["name", "value"],
+                "additionalProperties": False}},
+            "primary": {"anyOf": [{"type": "string", "enum": ["runtime", "memory"]}, {"type": "null"}]},
+            "goal": {"anyOf": [_goal.SCHEMA, {"type": "null"}]},
+            "significant": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
+            "alpha": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+            "missing": {"type": "array", "items": {"type": "string"}},
+            "previous": {"type": "boolean"},
+        },
+        "required": ["family", "output", "parameters", "primary", "missing"],
+        "additionalProperties": False,
+    }
+
+
+def specParameters(parameters):
+    """The thresholds of a specification as a dict, from the array of :func:`specSchema` or from a dict.
+
+    Raises
+    ------
+    ValueError
+        If a threshold is given twice.
+    """
+    if isinstance(parameters, dict):
+        return dict(parameters)
+    found = {}
+    for item in parameters:
+        if item["name"] in found:
+            raise ValueError(f"the threshold {item['name']} is given twice")
+        found[item["name"]] = item["value"]
+    return found
+
+
+def plainParameters(parameters):
+    """The thresholds with every NumPy number (``numpy.int64``, ``numpy.float32``, ...) replaced by the Python int or
+    float it stands for, as the algorithms read it (:func:`PAMI._thresholds._plain`), so that the specification can
+    be checked, recorded and passed to the run as JSON."""
+    return {name: _plain(value) for name, value in parameters.items()}
+
+
+_HEADER = "first line that may be a header"
+
+
+def _userSpecSchema():
+    """The schema of a specification given by the user, whose thresholds may also be a dict."""
+    schema = specSchema()
+    schema["properties"]["parameters"] = {"anyOf": [{"type": "object"}, schema["properties"]["parameters"]]}
+    return schema
+
+
+_SPEC_SYSTEM = """You turn a pattern-mining request into a mining specification for the PAMI library. Choose the \
+family of patterns and the output (all, closed, maximal, topk) that the request asks for, from the lists given; \
+put only the thresholds that the user states into "parameters", as a list of {"name", "value"} objects with PAMI's \
+parameter names (minSup, maxPer, minPS, minUtil, k, ...); an int is a count and a float a proportion. Never \
+invent a threshold: list a required threshold that the user did not state in "missing". "goal" is null unless the \
+user says how many patterns the result should have, such as "about 20" (minPatterns 15, maxPatterns 25) or "at most \
+50" (maxPatterns 50); minLength is the number of items that a counted pattern must have. A number of occurrences is a \
+threshold and not a goal. "significant" is true if the user asks for statistically significant patterns, or for \
+items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
+otherwise null. "primary" is memory if the \
+user asks to save memory, otherwise runtime. "lastExperiment" is the last experiment of the user, if there is one. Set \
+"previous" to true only if the request refers to it, such as "the same as last time, but ..."; then repeat its family \
+and output unless the request changes them, and put only the thresholds that change into "parameters". In this case, \
+null for "primary", "significant", "goal" or "alpha" keeps the setting of that experiment; for example, "significant" is \
+false only if the user no longer wants the restriction to significant patterns."""
+
+
+class PAMIAgent:
+    """A semi-autonomous, multi-agent pattern miner on top of PAMI.
+
+    Parameters
+    ----------
+    provider : ModelProvider or None
+        The language model that reads requests in natural language; not needed when the specification is given.
+    policy : Policy or None
+        What may run without approval.
+    approve : collections.abc.Callable or None
+        ``approve(request) -> bool`` for the approval gates; by default the terminal is asked, and without an
+        interactive terminal every gated step is refused.
+    folder : str or None
+        Where experiments are stored; default ``<PAMI cache>/experiments``.
+
+    Examples
+    --------
+    >>> from PAMI.agent import PAMIAgent, Policy
+    >>> agent = PAMIAgent(policy=Policy(autonomy="full"))
+    >>> result = agent.run(database="transactions.txt",
+    ...                    spec={"family": "frequentPattern", "parameters": {"minSup": 0.3}})  # doctest: +SKIP
+    >>> print(result.summary())  # doctest: +SKIP
+    """
+
+    def __init__(self, provider=None, policy=None, approve=None, folder=None):
+        self.provider = provider
+        self.policy = policy or Policy()
+        self.approve = approve or terminalApproval
+        self.folder = Path(folder) if folder else _memory.defaultFolder()
+
+    # -- helpers ---------------------------------------------------------------------------------------------------
+    def _new(self, objective):
+        name = now().replace(":", "").replace("-", "")[:15] + "-" + uuid.uuid4().hex[:6]
+        return Experiment(self.folder / name, objective)
+
+    def _send(self, experiment, sender, kind, payload=None, receiver="orchestrator", evidence=None, status="ok"):
+        return experiment.send(Message(sender, receiver, kind, payload or {}, status, evidence=evidence or []))
+
+    def _stop(self, experiment, state, reason, **values):
+        experiment.ledger.record("orchestrator", "stop", {"state": state}, {"reason": reason})
+        experiment.move(state, reason)
+        return Result(experiment, state, reason=reason, **values)
+
+    @staticmethod
+    def _others(selection, chosen):
+        """The other candidates of the ranking that are defined to return the same patterns and measures."""
+        entries = registry()
+        return [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen
+                and _definitions.sameDefinition(entries[chosen], entries[row["algorithm"]])]
+
+    @staticmethod
+    def _validationRuns(entry, others):
+        """The runs of the validation of ``entry`` in words, or None if it makes none: the second implementation
+        (``others[0]``) on the full database, and the algorithm on sub-databases, compared with plain enumeration."""
+        runs = []
+        if others:
+            runs.append(f"a second implementation ({others[0].rsplit('.', 1)[-1]}) on the full database")
+        if entry["family"] != "AssociationRules":                         # rules are checked without another run
+            runs.append(f"{entry['name']} on sub-databases, compared with plain enumeration")
+        return ", and ".join(runs) or None
+
+    def _gate(self, experiment, summary, details):
+        """An approval gate; records the request and the decision."""
+        request = {"summary": summary, "details": details}
+        entry = experiment.ledger.record("orchestrator", "approvalRequest", details, None)
+        self._send(experiment, "orchestrator", "approvalRequest", request, receiver="user", evidence=[entry])
+        approved = bool(self.approve(request))
+        experiment.ledger.record("user", "approval", {"request": entry}, {"approved": approved})
+        return approved
+
+    def _specification(self, experiment, objective, spec, profileOf, overrides=None, kept=None):
+        """The mining specification: the user's, or one the model derives from the request; the thresholds of
+        ``overrides`` replace those of the model. ``kept`` is the last experiment, to which a request may refer."""
+        overrides = plainParameters(overrides) if overrides else overrides
+        if spec is not None:
+            spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "goal": None, "significant": False,
+                         "alpha": None, "missing": []}, **spec)
+            if isinstance(spec["parameters"], dict):
+                spec["parameters"] = plainParameters(spec["parameters"])
+            else:
+                spec["parameters"] = [dict(item, value=_plain(item["value"])) if isinstance(item, dict) else item
+                                      for item in spec["parameters"]]
+            problems = _providersValidate(spec, _userSpecSchema())
+            if problems:
+                raise ValueError("invalid specification: " + "; ".join(problems))
+            spec["parameters"] = dict(specParameters(spec["parameters"]), **(overrides or {}))
+            experiment.ledger.record("user", "specification", {}, spec)
+            return spec
+        if self.provider is None:
+            raise ValueError("a request in natural language needs a provider; or give spec={...}")
+        if not _terms.mayUse(self.provider):
+            raise ValueError(_terms.notAllowed(self.provider))
+        families = {name: FAMILIES[name][2][:200] for name in sorted({e["family"] for e in registry().values()})}
+        # the families come first, since they are the same in every request: a model can keep them in its cache
+        context = {"families": families,
+                   "database": {key: profileOf.get(key) for key in ("kind", "transactions", "items", "averageLength",
+                                                                    "density", "temporal")}, "request": objective}
+        if kept:
+            context["lastExperiment"] = dict({name: kept["spec"].get(name) for name in (
+                "family", "output", "goal", "primary", "significant", "alpha")}, parameters={
+                    name: value for name, value in kept["parameters"].items() if not isinstance(value, str)})
+        found = self.provider.structured([{"role": "user", "content": json.dumps(context, default=str)}],
+                                         specSchema(), system=_SPEC_SYSTEM)
+        experiment.ledger.record("planner", "specification", {"request": objective, "provider":
+                                 self.provider.metadata()}, found)
+        found = dict(found, parameters=plainParameters(specParameters(found["parameters"])))
+        if found.pop("previous", False) and kept:
+            # the model states only what changes: null and an empty list or object are no change
+            changes = {name: value for name, value in found.items() if value not in (None, [], {})}
+            changes.setdefault("parameters", {})
+            found = _memory.merge(kept, changes, _goal.CONTROLS)
+            experiment.ledger.record("orchestrator", "recall", {"experiment": kept["id"], "changes": changes}, found)
+        elif profileOf.get("recalled"):
+            raise ValueError("no database was given, and the request does not refer to the last experiment")
+        found["primary"] = found.get("primary") or "runtime"
+        if overrides:
+            found["parameters"].update(overrides)
+            found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
+            experiment.ledger.record("user", "thresholds", {"overrides": dict(overrides)}, found)
+        return found
+
+    def _goalStart(self, candidates, database, profileOf, folder, goal, control, high, parameters, record):
+        """A first value of the control, found on a sample of at most 2000 transactions within ``trialSeconds`` per
+        run; returns {"value", "probes"} or {"error"}."""
+        algorithm = next((entry for entry in candidates if entry["backend"] == "cpu"), candidates[0])["id"]
+        fraction = min(1.0, 2000 / profileOf["transactions"])
+        path = database if fraction >= 1 else _profile.sample(database, folder, [fraction], profileOf)[fraction]
+        failure = []
+
+        def measure(value):
+            result = _execute.run(algorithm, path, dict(parameters, **{control: value}), folder / "advice.jsonl",
+                                  profileOf["separator"], self.policy.trialSeconds, self.policy.maxMemoryMB)
+            record("thresholdProbe", {"algorithm": algorithm, control: value, "sample": fraction},
+                   {key: result.get(key) for key in ("status", "patterns", "seconds", "message")})
+            if result["status"] == "error":
+                failure.append(f"{result.get('error')}: {result.get('message')}")
+                raise StopIteration
+            return _goal.count(result["output"], goal["minLength"]) if result["status"] == "ok" else None
+
+        bound = max(1, round(high * fraction))
+        _, trail, _ = _goal.search(measure, goal, max(1, bound // 2), bound, 30)
+        if failure:
+            return {"error": failure[0]}
+        value = min(trail, key=lambda step: _goal.distance(goal, step[1]))[0]
+        return {"value": min(high, max(1, round(value / fraction))), "sampleFraction": round(fraction, 6),
+                "probes": [{control: value, "patterns": number} for value, number in trail]}
+
+    def _counted(self, path, goal, tester, alpha):
+        """The number of patterns of a run that count for the goal."""
+        if tester:
+            target = path.with_name(path.stem + "-significant.jsonl")
+            _significance.select(tester, path, target, alpha, self.policy.maxSeconds)
+            path = target
+        return _goal.count(path, goal["minLength"])
+
+    def _pursue(self, experiment, database, separator, goal, control, high, parameters, algorithms, output,
+                tester=None, alpha=None):
+        """Run on the whole database until the goal is met or the budget is spent; the best run becomes the result.
+
+        Returns the run, its ledger entry, its algorithm and parameters, and the outcome for ``extra["goal"]``. With a
+        ``tester``, only the significant patterns are counted; since the correction does not depend on minSup, their
+        number does not increase with minSup either.
+        """
+        started, algorithms, rounds, runs = time.monotonic(), list(algorithms), [], []
+
+        def measure(value):
+            attempt = dict(parameters, **{control: value})
+            while True:
+                limits = [self.policy.maxSeconds]
+                if self.policy.budgetSeconds is not None:
+                    limits.append(self.policy.budgetSeconds - (time.monotonic() - started))
+                limits = [limit for limit in limits if limit is not None]
+                if limits and min(limits) <= 0:
+                    raise StopIteration
+                target = output.with_name(f"round-{len(runs) + 1}.jsonl")
+                result = _execute.run(algorithms[0], database, attempt, target, separator,
+                                      min(limits) if limits else None, self.policy.maxMemoryMB)
+                entry = experiment.ledger.record("executor", "run", {
+                    "algorithm": algorithms[0], "parameters": attempt, "round": len(rounds) + 1}, result)
+                experiment.move("EVALUATING")
+                number = self._counted(target, goal, tester, alpha) if result["status"] == "ok" else None
+                runs.append((number, result, entry, algorithms[0], attempt))
+                experiment.ledger.record("evaluator", "judge", {"goal": goal, "run": entry},
+                                         {"patterns": number, "verdict": _goal.judge(goal, number)})
+                experiment.move("EXECUTING")
+                if result["status"] != "ok" and len(algorithms) > 1:   # another algorithm for this and the next runs
+                    algorithms.pop(0)
+                    if result["status"] == "error":
+                        continue
+                rounds.append({"algorithm": runs[-1][3], "parameters": attempt, "patterns": number,
+                               "status": result["status"], "seconds": result.get("seconds")})
+                if result["status"] == "error":
+                    raise StopIteration(f"{runs[-1][3].rsplit('.', 1)[-1]} stopped with an error: "
+                                        f"{result.get('message')}")
+                return number
+
+        if control == "k":
+            met, _, why = _goal.searchTopK(measure, goal, parameters["k"], self.policy.maxRounds, lambda: (
+                runs[-1][1].get("patterns") or 0) < runs[-1][4]["k"])
+        else:
+            met, _, why = _goal.search(measure, goal, parameters[control], high, self.policy.maxRounds)
+        if not runs:                                                    # a budget too small for a single run
+            runs.append((None, {"status": "timeout", "message": why}, None, algorithms[0], parameters))
+        number, result, entry, algorithm, chosen = min(runs, key=lambda run: _goal.distance(goal, run[0]))
+        if result["status"] == "ok":
+            shutil.copyfile(result["output"], output)
+            result = dict(result, output=str(output))
+        return result, entry, algorithm, chosen, {"goal": goal, "met": met, "why": why, "rounds": rounds}
+
+    # -- the workflow ----------------------------------------------------------------------------------------------
+    def run(self, objective=None, database=None, spec=None, sep=None, kind=None, parameters=None,
+            preparation=None):
+        """Run an experiment; returns a :class:`Result` whatever its outcome.
+
+        An unexpected error in any step (from an algorithm, a provider or the approval function) does not propagate:
+        it moves the experiment to FAILED, with the type and message of the error as the reason. An interruption
+        (``KeyboardInterrupt``, ``SystemExit``) is recorded in the ledger, moves the experiment to CANCELLED and is
+        raised again; a run in progress is stopped first.
+
+        Parameters
+        ----------
+        objective : str or None
+            The request in natural language.
+        database : str, pathlib.Path or pandas.DataFrame
+            The database file, or a DataFrame in the form that PAMI's miners read (a column ``Transactions`` of
+            lists of items or of strings of items joined by ``sep``, and a column ``TS`` for a temporal database),
+            which is written to ``database.txt`` in the experiment folder with ``sep`` (tab by default) and used
+            from there; the ledger records that it came from a DataFrame.
+        spec : dict or None
+            The mining specification, instead of a request: ``family`` (e.g. ``'frequentPattern'``), ``output``
+            (``'all'`` by default), ``parameters`` (thresholds, as a dict; a missing minSup is advised), ``primary``
+            (``'runtime'`` or ``'memory'``), and ``goal``, a dict with ``minPatterns``, ``maxPatterns`` or both and
+            optionally ``minLength``: the agent then adjusts minSup, minPS or minUtil, whichever is not given, until
+            the number of patterns with at least ``minLength`` items is within the bounds. ``previous`` repeats an
+            earlier experiment, the last one (True) or the one with this id: the rest of ``spec`` then states only
+            what changes, and without ``database`` the same file is mined again.
+        sep, kind : str or None
+            The separator and the kind of the database, if the profiler should not infer them.
+        parameters : dict or None
+            Thresholds given by the user with a request in natural language; they are added to the thresholds that
+            the language model reads from the request and replace those of the same name. With ``spec``, they are
+            added to the thresholds of the specification in the same way.
+        preparation : dict or None
+            How to read a raw table, that is, a csv, xlsx or parquet file with a header, or a DataFrame without the
+            column ``Transactions``. Such a table is recognised and turned into a database in steps, each of which
+            needs an approval, also in the mode ``full``. The options replace the recognition: ``layout`` (long,
+            binary, list or attributes), the columns ``transaction``, ``item``, ``time``, ``quantity`` and ``price``,
+            ``bins``, the number of ranges of a column of numbers, ``header`` (``no`` if the first line is data; the
+            columns are then ``column 1``, ``column 2``, ...) and ``encoding``; with them, a file is read as a table even
+            if it was not recognised. ``kind`` states that the file is no raw table.
+        """
+        experiment = self._new(objective or json.dumps(spec, default=str))
+        running = experiment.path(_memory.RUNNING)
+        running.write_text(json.dumps(thisProcess()))                  # so that nobody deletes it during the run
+        try:
+            return self._run(experiment, objective, database, spec, sep, kind, parameters, preparation)
+        except Exception as error:                  # noqa: BLE001 - every error ends the experiment with its reason
+            if not experiment.folder.is_dir():
+                return Result(experiment, "CANCELLED", reason="the folder of the experiment was deleted")
+            reason = f"unexpected error: {type(error).__name__}: {error}"
+            if experiment.state in FINAL or experiment.state == "REQUIRES_USER_INPUT":
+                experiment.ledger.record("orchestrator", "error", {"state": experiment.state}, {"reason": reason})
+                return Result(experiment, experiment.state, reason=reason)
+            return self._stop(experiment, "FAILED", reason)
+        except BaseException as error:              # KeyboardInterrupt, SystemExit: recorded, then propagated
+            reason = f"interrupted: {type(error).__name__}"
+            experiment.ledger.record("orchestrator", "interrupted", {"state": experiment.state}, {"reason": reason})
+            if "CANCELLED" in TRANSITIONS.get(experiment.state, ()):
+                experiment.move("CANCELLED", reason)
+            raise
+        finally:
+            running.unlink(missing_ok=True)
+
+    def _usable(self, experiment, candidates, database, parameters, separator):
+        """The candidates whose constructor accepts ``parameters``; the others are recorded in the ledger."""
+        usable, excluded = [], {}
+        for entry in candidates:
+            try:
+                _execute.arguments(entry, database, parameters, separator)
+            except _execute.ExecutionError as error:
+                excluded[entry["id"]] = str(error)
+            else:
+                usable.append(entry)
+        if excluded:
+            experiment.ledger.record("discovery", "excluded", {"parameters": parameters}, excluded)
+        return usable, excluded
+
+    def _prepared(self, experiment, table, target, options):
+        """Turn a raw table into ``database.txt`` in the experiment folder, every step after an approval.
+
+        Returns the file, its ledger entry, the steps and the scale of the utilities;
+        :class:`PAMI.agent._prepare.Refused` and :class:`PAMI.agent._prepare.PreparationError` say why there is none.
+        """
+        path, number = experiment.path("database.txt"), itertools.count(1)
+
+        def approve(step):
+            place = next(number)
+            return self._gate(experiment, f"Preparation of {table.source}, step {place} ({step.name}): {step.summary}",
+                              {"preparation": {"step": step.name, "number": place, "summary": step.summary,
+                                               "required": step.required}})
+
+        steps, scale = _prepare.prepare(table, target, path, approve, options)
+        entry = experiment.ledger.record("preparer", "prepare", {"table": table.source, "columns": table.columns,
+                                         "rows": len(table.rows), "target": target, "options": options},
+                                         {"database": str(path), "steps": steps, "scale": scale})
+        return path, entry, steps, scale
+
+    def _run(self, experiment, objective, database, spec, sep, kind, overrides=None, preparation=None):
+        frame = _profile.isDataFrame(database)
+        experiment.ledger.record("user", "request", {"objective": objective, "database": _profile.describeDataFrame(
+                                 database) if frame else str(database), "spec": spec, "parameters": overrides,
+                                 "policy": self.policy.__dict__}, None)
+        # the terms of use are asked for once per version, and the answer does not decide whether the agent runs
+        experiment.ledger.record("user", "terms", {"version": _terms.TERMS_VERSION}, {"accepted": _terms.askOnce()})
+        # memory
+        kept = recalled = None
+        databaseScale = 1
+        if spec is None or spec.get("previous"):
+            wanted = (spec or {}).get("previous")
+            kept = _memory.Memory(self.folder).recall(wanted if isinstance(wanted, str) else None)
+            if wanted and kept is None:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", "there is no earlier experiment to repeat" + (
+                    f" with the id {wanted}" if isinstance(wanted, str) else ""))
+            if wanted:
+                changes = dict(spec, parameters=dict(plainParameters(specParameters(spec.get("parameters") or {})),
+                                                     **(plainParameters(overrides) if overrides else {})))
+                spec, overrides = _memory.merge(kept, changes, _goal.CONTROLS), None
+                experiment.ledger.record("orchestrator", "recall", {"experiment": kept["id"], "changes": changes}, spec)
+            if wanted and database is not None:
+                # another file of the same form, such as the next month, is read as the first one was
+                same = not frame and Path(kept["database"]).suffix == Path(database).suffix
+                preparation = preparation or (kept["preparation"] if same or frame else None)
+                sep, kind = (sep or kept["sep"], kind or kept["kind"]) if same else (sep, kind)
+                experiment.ledger.record("orchestrator", "recallOptions", {"experiment": kept["id"]},
+                                         {"sep": sep, "kind": kind, "preparation": preparation})
+            if database is None and kept:
+                databaseScale = kept.get("databaseScale", 1)
+                database, recalled = kept["database"], kept["id"]
+                sep, kind, preparation = sep or kept["sep"], kind or kept["kind"], preparation or kept["preparation"]
+                changed = not Path(database).is_file() or sha256(database) != kept["sha256"]
+                experiment.ledger.record("orchestrator", "recallDatabase", {"experiment": recalled},
+                                         {"database": database, "changed": changed})
+                recalled += ", since which the file has changed" if changed else ""
+        # profile
+        if database is None:
+            return self._stop(experiment, "REQUIRES_USER_INPUT" if spec is None else "FAILED", "no database was given")
+        given = dict(database=database, sep=sep, kind=kind, preparation=preparation)
+        table = steps = preparationEntry = None
+        if kind is None and (spec or {}).get("output") != "binary":    # a binary miner reads a 0/1 table as it is
+            try:
+                if not frame:
+                    table = _prepare.openTable(database, sep, preparation)
+                elif "Transactions" not in [str(name) for name in database.columns]:
+                    table = _prepare.fromDataFrame(database)
+            except _prepare.PreparationError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error))
+        if preparation and table is None:
+            return self._stop(experiment, "REQUIRES_USER_INPUT", "the options of a preparation need a raw table, but "
+                              "the database is given as another kind")
+        header = _prepare.seemsHeader(database, sep) if not frame and table is None and kind is None else None
+        if table is not None:
+            # the kind of patterns decides which database is needed, so that the specification comes first
+            try:
+                spec = self._specification(experiment, objective, spec, {"kind": "raw table", "transactions":
+                                           len(table.rows), "recalled": recalled}, overrides, kept)
+            except Exception as error:              # noqa: BLE001 - every reason is reported
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
+            target = FAMILIES[spec["family"]][1]
+            try:
+                database, preparationEntry, steps, scale = self._prepared(experiment, table, target, preparation)
+            except _prepare.PreparationError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
+            except _prepare.Refused as error:
+                return self._stop(experiment, "CANCELLED", str(error), spec=spec)
+            asked = dict(spec, parameters=dict(spec["parameters"]))     # what is remembered: the table is scaled again
+            given["scale"] = scale
+            if not isinstance(given["database"], (str, Path)):         # its utilities stay multiplied in database.txt
+                databaseScale = scale
+            if scale != 1 and "minUtil" in spec["parameters"]:          # stated by the step that the user approved
+                spec["parameters"]["minUtil"] = _whole(_plain(spec["parameters"]["minUtil"]) * scale)
+                experiment.ledger.record("preparer", "minUtil", {"scale": scale}, spec["parameters"])
+            frame, sep, kind = False, "\t", None if target == "sequence" else target
+        if not isinstance(given["database"], (str, Path)):              # a DataFrame ends with the program
+            given = dict(database=database if table is not None else experiment.path("database.txt"),
+                         sep=sep or "\t", kind=kind, preparation=None,
+                         **({"scale": given["scale"]} if "scale" in given else {}))
+        if frame:
+            # a DataFrame is written in PAMI's text format, which every miner reads, and that file is profiled
+            path = experiment.path("database.txt")
+            sep = sep or "\t"
+            try:
+                _profile.writeDataFrame(database, path, sep)
+            except (TypeError, ValueError) as error:
+                return self._stop(experiment, "FAILED", f"the DataFrame cannot be written as a PAMI database: {error}")
+            experiment.ledger.record("orchestrator", "dataFrame", {"dataFrame": _profile.describeDataFrame(database),
+                                                                    "sep": sep}, {"database": str(path)})
+            database = path
+        try:
+            profileOf = _profile.profile(database, sep=sep, kind=kind)
+        except _profile.ProfileError as error:
+            return self._stop(experiment, "FAILED", str(error))
+        separator = profileOf["separator"]
+        profileEntry = experiment.ledger.record("profiler", "profile", {"database": str(database)}, profileOf)
+        self._send(experiment, "profiler", "result", {"kind": profileOf["kind"], "transactions":
+                   profileOf["transactions"]}, evidence=[profileEntry])
+        # specification
+        try:
+            if table is None:
+                spec = self._specification(experiment, objective, spec, dict(profileOf, recalled=recalled), overrides,
+                                           kept)
+        except Exception as error:                  # noqa: BLE001 - every reason is reported
+            return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
+        if "scale" not in given:
+            asked = dict(spec, parameters=dict(spec["parameters"]))
+            if databaseScale != 1 and "minUtil" in spec["parameters"]:
+                spec["parameters"]["minUtil"] = _whole(_plain(spec["parameters"]["minUtil"]) * databaseScale)
+                experiment.ledger.record("preparer", "minUtil", {"scale": databaseScale}, spec["parameters"])
+                given["scale"] = databaseScale
+        goal = None
+        if spec.get("goal"):
+            try:
+                goal = _goal.normalize(spec["goal"])
+            except ValueError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
+        alpha = None
+        if spec.get("significant"):
+            try:
+                alpha = _significance.checkAlpha(_significance.ALPHA if spec.get("alpha") is None else spec["alpha"])
+            except ValueError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
+        experiment.move("PROFILED")
+        family, output, parameters = spec["family"], spec["output"], dict(spec["parameters"])
+        if alpha:
+            reason = _significance.applicable(next(e for e in registry().values() if e["family"] == family))
+            if reason:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"no significance test: {reason}", spec=spec)
+        databaseKind = FAMILIES[family][1]
+        if databaseKind == "temporal" and profileOf["kind"] == "transactional or temporal":
+            # the miners of the family read the first column as timestamps: the items, the lengths and the sampling
+            # (by a prefix) are those of a temporal database
+            try:
+                profileOf = _profile.profile(database, sep=separator, kind="temporal")
+            except _profile.ProfileError as error:
+                return self._stop(experiment, "FAILED", str(error))
+            profileEntry = experiment.ledger.record(
+                "profiler", "profile", {"database": str(database), "kind": "temporal",
+                                        "reason": f"the kind was ambiguous (transactional or temporal) and {family} "
+                                                  "reads temporal databases, whose first column is the timestamp"},
+                profileOf)
+        if (databaseKind == "graph") != (profileOf["kind"] == "graph"):
+            if databaseKind != "graph":
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"{family} reads {databaseKind} databases, but "
+                                  "the database is a graph database", spec=spec)
+            # a graph miner reads the file as graphs: the profile counts the graphs, and the samples are whole graphs
+            try:
+                profileOf = _profile.profile(database, kind="graph")
+            except _profile.ProfileError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"{family} reads graph databases: {error}",
+                                  spec=spec)
+            profileEntry = experiment.ledger.record(
+                "profiler", "profile", {"database": str(database), "kind": "graph",
+                                        "reason": f"{family} reads graph databases"}, profileOf)
+            separator = profileOf["separator"]
+        # the transactions as the miners of the family count them: a transactional miner counts a blank line
+        counted = _profile.countedAs(profileOf, databaseKind, output)
+        if counted is not profileOf:
+            profileOf = counted
+            profileEntry = experiment.ledger.record("profiler", "profile", {"database": str(database),
+                                                                            "countedAs": databaseKind}, profileOf)
+        if profileOf.get("blankLinesNote"):
+            experiment.ledger.record("profiler", "blankLines", {"kind": databaseKind},
+                                     {"blankLines": profileOf["blankLines"], "note": profileOf["blankLinesNote"],
+                                      "transactions": profileOf["transactions"]})
+        readable = _READABLE.get(databaseKind)
+        if readable and profileOf["kind"] not in readable:
+            return self._stop(experiment, "REQUIRES_USER_INPUT",
+                              f"{family} reads {databaseKind} databases, but the database looks "
+                              f"{profileOf['kind']}; give kind= if the profile is wrong", spec=spec)
+        candidates = compatible(family, output, self.policy.backends)
+        if not candidates:
+            return self._stop(experiment, "REQUIRES_USER_INPUT",
+                              f"no available algorithm returns {output} {family} patterns on "
+                              f"{', '.join(self.policy.backends)}", spec=spec)
+        if header:
+            profileOf = dict(profileOf, problems=dict(profileOf.get("problems") or {}, **{_HEADER: 1}))
+        experiment.ledger.record("discovery", "candidates", {"family": family, "output": output},
+                                 [entry["id"] for entry in candidates])
+        # thresholds
+        required = sorted({name for entry in candidates for name in entry["thresholds"]})
+        # a threshold given by a deprecated name, such as maxLA for maxLa, is given (_execute.canonicalParameters)
+        missing = [name for name in required
+                   if all(name in entry["thresholds"] and name not in _execute.canonicalParameters(entry, parameters)
+                          for entry in candidates)]
+        control = next((name for name in _goal.CONTROLS if name in missing), None) if goal else None
+        unknown = [name for name in missing if name != (control if goal else "minSup")]
+        if unknown:
+            advised = "only minSup can be advised" if not goal else "the goal determines only one of " + \
+                ", ".join(_goal.CONTROLS)
+            return self._stop(experiment, "REQUIRES_USER_INPUT",
+                              f"give a value for {', '.join(unknown)}; {advised}", spec=spec)
+        if control == "k":                                             # it is the number of patterns itself
+            parameters["k"] = goal["maxPatterns"] or goal["minPatterns"]
+            missing, control = [], "k" if goal["minLength"] > 1 else None
+        # the candidates that accept the thresholds (a placeholder stands for a minSup still to be advised)
+        probe = dict(parameters, **({control: 1} if control else {"minSup": 0.5})) if missing else parameters
+        candidates, excluded = self._usable(experiment, candidates, database, probe, separator)
+        if not candidates:
+            return self._stop(experiment, "REQUIRES_USER_INPUT", "no candidate algorithm accepts the parameters: "
+                              + _excludedReasons(excluded), spec=spec)
+        # approvals before any run on the user's data
+        if self.policy.autonomy == "manual":
+            what = f"trial runs of {len(candidates)} algorithms" + (f" and {missing[0]} probes" if missing else "")
+            if not self._gate(experiment, f"Run {what} on samples?", {"candidates": [e["id"] for e in candidates],
+                                                                       "advice": bool(missing)}):
+                return self._stop(experiment, "CANCELLED", f"the {what} were not approved", spec=spec)
+        accelerated = [entry["id"] for entry in candidates if entry["backend"] != "cpu"]
+        if accelerated:
+            summary = (f"Use the GPU or Spark algorithms {', '.join(a.rsplit('.', 1)[-1] for a in accelerated)} in "
+                       "the trial runs on samples, in the full run and in the validation runs?")
+            if not self._gate(experiment, summary, {"algorithms": accelerated}):
+                candidates = [entry for entry in candidates if entry["backend"] == "cpu"]
+                experiment.ledger.record("discovery", "excluded", {"reason": "GPU and Spark runs not approved"},
+                                         {a: "the GPU or Spark run was not approved" for a in accelerated})
+                if not candidates:
+                    return self._stop(experiment, "CANCELLED", "the GPU and Spark runs were not approved", spec=spec)
+        workDir = experiment.folder
+        record = lambda action, arguments, result: experiment.ledger.record("optimizer", action, arguments, result)
+        high = None
+        if control and control != "k":                                 # k was already set to the goal
+            high = _goal.upperBound(control, database, profileOf["transactions"], separator)
+            advice = self._goalStart(candidates, database, profileOf, workDir, goal, control, high, parameters, record)
+            experiment.ledger.record("advisor", control, {"goal": goal}, advice)
+            if advice.get("error"):
+                return self._stop(experiment, "FAILED", f"{control} could not be advised: {advice['error']}",
+                                  spec=spec)
+            parameters[control] = advice["value"]
+        elif missing == ["minSup"]:
+            adviser = next((entry for entry in candidates if entry["backend"] == "cpu"), candidates[0])
+            advice = _select.adviseMinSup(adviser["id"], database, profileOf, workDir,
+                                          target=self.policy.targetPatterns, timeout=self.policy.trialSeconds,
+                                          memoryLimitMB=self.policy.maxMemoryMB, extra=parameters, record=record)
+            experiment.ledger.record("advisor", "minSup", {"target": list(self.policy.targetPatterns)}, advice)
+            if advice.get("error"):
+                return self._stop(experiment, "FAILED", f"minSup could not be advised: {advice['error']}", spec=spec)
+            parameters["minSup"] = advice["minSup"]
+            candidates, excluded = self._usable(experiment, candidates, database, parameters, separator)
+            if not candidates:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", "no candidate algorithm accepts the advised "
+                                  "parameters: " + _excludedReasons(excluded), spec=spec)
+        # plan: trials on samples
+        selection = _select.select(database, profileOf, family, parameters, workDir, output, self.policy.backends,
+                                   timeout=self.policy.trialSeconds, memoryLimitMB=self.policy.maxMemoryMB,
+                                   record=record, candidates=[entry["id"] for entry in candidates])
+        selectionEntry = experiment.ledger.record("optimizer", "selection", {"parameters": parameters},
+                                                  {k: selection.get(k) for k in ("ranking", "front", "dropped",
+                                                                                 "failedLater", "consistency",
+                                                                                 "disagreement")})
+        if not selection["ranking"]:
+            return self._stop(experiment, "FAILED", "no candidate algorithm finished on the samples: "
+                              + "; ".join(f"{a.rsplit('.', 1)[-1]}: {why}" for a, why in selection["dropped"].items()),
+                              spec=spec, selection=selection)
+        key = "peakMemoryMB" if spec["primary"] == "memory" else "seconds"
+        front = [row for row in selection["ranking"] if row["algorithm"] in selection["front"]]
+        chosen = min(front, key=lambda row: (row[key], row["seconds"]))["algorithm"]
+        experiment.move("PLANNED")
+        self._send(experiment, "optimizer", "proposal", {"algorithm": chosen, "parameters": parameters},
+                   evidence=[selectionEntry])
+        # approval
+        entry = registry()[chosen]
+        tester = None
+        if alpha:                                               # before any approval: the request may not be testable
+            try:
+                tester = _significance.Tester(entry, str(database), parameters, separator)
+            except ValueError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec, selection=selection,
+                                  algorithm=chosen)
+        # the second implementation of the agreement check, the best-ranked other candidate
+        others = self._others(selection, chosen)
+        if selection.get("disagreement"):
+            # the samples left a disagreement without a majority: compare with an implementation that disagreed
+            own = next((group for group in selection["disagreement"] if chosen in group), [])
+            others.sort(key=lambda algorithm: algorithm in own)
+        validationRuns = self._validationRuns(entry, others) if self.policy.validate else None
+        # a GPU or Spark algorithm was approved, for every run, before the trials: in full mode nothing is asked
+        if self.policy.autonomy in ("semi", "manual"):
+            experiment.move("AWAITING_APPROVAL")
+            seconds = "no time limit" if self.policy.maxSeconds is None else f"at most {self.policy.maxSeconds} s"
+            memory = "no memory limit" if self.policy.maxMemoryMB is None else f"at most {self.policy.maxMemoryMB} MB"
+            unit = "graphs" if profileOf["kind"] == "graph" else "transactions"
+            summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} {unit}) with "
+                       f"{parameters}, {seconds} and {memory}.")
+            if header:
+                summary += (f" The first line ({header}) may be a header, but it is mined as a transaction: if the "
+                            "file is a table, refuse, and give preparation options, such as layout=long.")
+            if recalled:
+                summary += f" The database is that of the experiment {recalled}."
+            if goal:
+                summary += f" The goal is {_goal.describe(goal)}."
+            if alpha:
+                summary += (f" Only the patterns that are statistically significant at alpha={alpha:g}, after the "
+                            "correction for multiple testing, are then kept.")
+            if control:
+                total = "" if self.policy.budgetSeconds is None else f" and {self.policy.budgetSeconds} s in all"
+                summary += (f" Until it is met, the agent changes {control}, and the algorithm if one fails, in at "
+                            f"most {self.policy.maxRounds} runs{total}; no other threshold is changed.")
+            if profileOf.get("blankLinesNote"):
+                summary += f" Blank lines: {profileOf['blankLinesNote']}."
+            if validationRuns:
+                summary += (f" The validation then runs {validationRuns}"
+                            + (", after a separate approval." if self.policy.autonomy == "manual" else "."))
+            if not self._gate(experiment, summary, {"algorithm": chosen, "parameters": parameters}):
+                return self._stop(experiment, "CANCELLED", "the plan was not approved", spec=spec,
+                                  selection=selection, algorithm=chosen)
+        experiment.move("EXECUTING")
+        output_ = workDir / "patterns.jsonl"
+        outcome = None
+        if control:
+            result, runEntry, chosen, parameters, outcome = self._pursue(
+                experiment, database, separator, goal, control, high, parameters, [chosen, *others], output_, tester,
+                alpha)
+            entry = registry()[chosen]
+            others = self._others(selection, chosen)
+        else:
+            result = _execute.run(chosen, database, parameters, output_, separator, self.policy.maxSeconds,
+                                  self.policy.maxMemoryMB)
+            runEntry = experiment.ledger.record("executor", "run", {"algorithm": chosen, "parameters": parameters},
+                                                result)
+            if goal and result["status"] == "ok":
+                number = self._counted(output_, goal, tester, alpha)
+                met = _goal.judge(goal, number) == "met"
+                outcome = {"goal": goal, "met": met, "rounds": [{"parameters": parameters, "patterns": number}],
+                           "why": "the goal is met" if met else "every threshold was given, so that none was changed"}
+        if outcome:
+            goalEntry = experiment.ledger.record("evaluator", "goal", {"goal": goal}, outcome)
+        if result["status"] != "ok":
+            return self._stop(experiment, "FAILED", f"the run stopped: {result.get('message')}", spec=spec,
+                              selection=selection, algorithm=chosen, run=result)
+        experiment.move("EVALUATING")
+        evaluation = _report.evaluate(output_)
+        evaluationEntry = experiment.ledger.record("evaluator", "evaluate", {"patterns": str(output_)}, evaluation)
+        experiment.move("VALIDATING")
+        validation = None
+        if self.policy.validate:
+            runsApproved = True
+            if self.policy.autonomy == "manual" and validationRuns:
+                # in manual mode every run needs approval, the validation runs included, in one request
+                runsApproved = self._gate(experiment, f"Run {validationRuns} for the validation?",
+                                          {"validationRuns": validationRuns, "second": others[:1]})
+            other = otherName = None
+            if others and runsApproved:
+                try:
+                    second = _execute.run(others[0], database, parameters, workDir / "agreement.jsonl", separator,
+                                          self.policy.maxSeconds, self.policy.maxMemoryMB)
+                except _execute.ExecutionError as error:
+                    # the agreement check is then skipped, with the reason in the ledger
+                    second = {"status": "error", "error": "ExecutionError", "message": str(error)}
+                experiment.ledger.record("validator", "secondRun", {"algorithm": others[0]}, second)
+                if second["status"] == "ok":
+                    other, otherName = _execute.readPatterns(second["output"]), others[0]
+            execute = lambda a, d, p, o: _execute.run(a, d, p, o, separator, self.policy.trialSeconds,
+                                                      self.policy.maxMemoryMB)
+            validation = _validate.validate(entry, result, database, parameters, workDir, execute, other, otherName,
+                                            sep=separator, runsApproved=runsApproved)
+            validationEntry = experiment.ledger.record("validator", "validate", {"algorithm": chosen}, validation)
+        else:
+            validationEntry = experiment.ledger.record("validator", "skipped", {}, {"status": "not validated"})
+        significance = significanceEntry = None
+        if alpha:
+            target = workDir / "significant.jsonl"
+            significance = _significance.select(tester, output_, target, alpha, self.policy.maxSeconds)
+            significanceEntry = experiment.ledger.record("evaluator", "significance", {"alpha": alpha}, significance)
+        state = "VALIDATION_FAILED" if validation and validation["status"] == "failed" else "COMPLETED"
+        if state == "VALIDATION_FAILED":
+            reason = "a validation check failed"
+        elif validation is None:
+            reason = "not validated: the Validation agent is disabled by the policy"
+        else:
+            reason = ""
+        values = dict(spec=spec, selection=selection, algorithm=chosen, run=result, validation=validation,
+                      patterns=significance["patterns"] if significance else str(output_), parameters=dict(parameters))
+        reportPath = _report.write(experiment, profileOf, spec, parameters, selection, chosen, result, evaluation,
+                                   validation, {"profile": profileEntry, "selection": selectionEntry,
+                                                "run": runEntry, "evaluation": evaluationEntry,
+                                                "validation": validationEntry,
+                                                "goal": goalEntry if outcome else None,
+                                                "significance": significanceEntry, "preparation": preparationEntry},
+                                   goal=outcome, significance=significance, preparation=steps,
+                                   provider=self.provider.metadata() if self.provider else None)
+        used, scale = dict(parameters), given.pop("scale", 1)
+        if scale != 1 and "minUtil" in used:
+            used["minUtil"] = _whole(used["minUtil"] / scale)
+        _memory.remember(experiment, spec=asked, databaseScale=databaseScale, parameters=used,
+                         algorithm=chosen, patterns=result["patterns"], **given)
+        experiment.move(state, reason)
+        extra = {"evaluation": evaluation, **({"goal": outcome} if outcome else {}),
+                 **({"significance": significance} if significance else {}),
+                 **({"preparation": steps} if steps is not None else {})}
+        return Result(experiment, state, report=str(reportPath), reason=reason, extra=extra, **values)
+
+
+def _providersValidate(spec, schema=None):
+    from PAMI.agent._providers import validate
+
+    return validate(spec, schema or specSchema())

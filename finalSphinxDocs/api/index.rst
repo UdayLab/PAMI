@@ -197,6 +197,12 @@ Datasets and utilities
      - ``PAMI.datasets``
    * - :doc:`Utilities: conversion, statistics, generation, plots <extras>`
      - ``PAMI.extras``
+   * - :doc:`Validity constraints of all algorithms <constraints>`
+     - ``PAMI.constraints``
+   * - :doc:`Validity constraints and PAMI.agent: the programming interface <agent>`
+     - ``PAMI.constraints``, ``PAMI.agent``
+   * - :doc:`Assistant, chat and GUI: the programming interface <chat>`
+     - ``PAMI.assistant``, ``PAMI.chat``, ``PAMI.gui``
 
 .. toctree::
    :hidden:
@@ -250,3 +256,6 @@ Datasets and utilities
    AssociationRules
    datasets
    extras
+   constraints
+   agent
+   chat

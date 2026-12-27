@@ -101,11 +101,11 @@ import PAMI.frequentPattern.basic.Apriori as alg
 iFile = 'sampleTransactionalDatabase.txt'  #specify the input transactional database 
 minSup = 5                      #specify the minSup value 
 separator = ' '                  #specify the separator. Default separator is tab space. 
-oFile = 'frequentPatterns.txt'   #specify the output file name
+outFile = 'frequentPatterns.txt'   #specify the output file name
 
 obj = alg.Apriori(iFile, minSup, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process
-obj.save(oFile)               #store the patterns in file 
+obj.save(outFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
 obj.printResults()                      #Print the stats of mining process
 ```

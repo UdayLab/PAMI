@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -29,17 +29,16 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 from PAMI.partialPeriodicPattern.closed import abstract as _abstract
 import pandas as pd
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
+class PPPClose(_abstract._partialPeriodicPatterns):
     r"""Closed partial periodic pattern mining with the PPPClose algorithm.
 
-    PPPClose discovers the closed partial periodic patterns of a temporal database [1]_: the partial periodic
-    patterns that have no proper superset with the same periodic support. The search is a depth-first search over
+    PPPClose discovers the closed partial periodic patterns of a temporal database: the partial periodic patterns
+    [1]_ that have no proper superset with the same periodic support. The search is a depth-first search over
     transaction sets; closedness is checked when the search is complete.
 
     Parameters
@@ -50,11 +49,11 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         column ``TS`` with the timestamps and a column ``Transactions`` with the items of each transaction, as a
         list or as a string joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or
         xlsx) is detected from its extension; any other extension is read as text.
-    periodicSupport : int, float or str
+    minPS : int, float or str
         Minimum periodic support (minPS): the least number of inter-arrival times of the pattern that are at most
-        ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
+        ``maxPer``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
         transactions, and a str without a decimal point is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
@@ -66,6 +65,43 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PPPClose", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``), ``period`` (use ``maxPer``) and ``oFile``
+       of save() (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a
+       future version.
 
     See Also
     --------
@@ -78,29 +114,64 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    Here the threshold minPS is the parameter ``periodicSupport``. A partial periodic pattern :math:`X` is closed if
-    no :math:`Y \supset X` has :math:`PS(Y) = PS(X)`. The items are processed in ascending order of periodic
-    support; an extension with at most minPS transactions is skipped, since :math:`m` timestamps have at most
-    :math:`m - 1` gaps. After the search, a pattern is discarded if one of its supersets with one more item has the
-    same periodic support. :meth:`mine` prints a message that speaks of closed periodic-frequent patterns.
+    Here the threshold minPS is the parameter ``minPS``. A partial periodic pattern :math:`X` is closed if
+    no :math:`Y \supset X` has :math:`PS(Y) = PS(X)`. The tid-set of a pattern is the set of the row numbers of the
+    transactions that contain it, and a candidate is a pattern whose tid-set the algorithm computes and compares
+    with minPS.
 
     The program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern in ascending order, each followed
+    by a tab) to the periodic support of the pattern (int).
+
+    How it works
+    ------------
+    PPPClose first enumerates the complete set of partial periodic patterns by a depth-first search over tid-sets,
+    and then removes the patterns that are not closed. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database stores the tid-set of every item and the timestamp of every
+       row, so that two rows with the same timestamp give an inter-arrival time of 0. Every item is a candidate; the
+       items whose periodic support reaches minPS are sorted in ascending order of periodic support (ties by name).
+    2. *Depth-first search.* Every pattern :math:`P \cup \{x_i\}` of a class is stored, with its periodic support,
+       in a table of partial periodic patterns, and is joined with every later item :math:`x_j` of the class by
+       intersecting the two tid-sets. An intersection with at most minPS rows is discarded without computing its
+       periodic support, since :math:`m` timestamps have at most :math:`m - 1` inter-arrival times; otherwise the
+       extension is kept if its periodic support reaches minPS. The kept extensions form the class of
+       :math:`P \cup \{x_i\}`, which is searched recursively.
+    3. *Closure check.* After the search, a pattern :math:`X` of the table is discarded if a pattern
+       :math:`X \cup \{i\}` of the table has the same periodic support. The remaining patterns are output with their
+       items in ascending order of name, each followed by a tab.
+
+    *Pruning and correctness.* Since the periodic support is anti-monotone (removing timestamps either drops an end
+    gap or merges two gaps, which never increases the number of gaps of at most ``maxPer``), a discarded extension
+    has no partial periodic superset, so the table holds the complete set of partial periodic patterns. Checking the
+    supersets with one more item suffices: if :math:`Y \supset X` and :math:`PS(Y) = PS(X)`, every
+    :math:`Z = X \cup \{i\}` with :math:`i \in Y \setminus X` satisfies :math:`PS(X) \geq PS(Z) \geq PS(Y)`, so that
+    :math:`Z` is in the table with the periodic support of :math:`X`. Unlike a closed-pattern miner that checks
+    closedness during the search, this implementation keeps every partial periodic pattern in memory until the
+    check.
+
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2). The items milk
+    (:math:`PS = 3`) and bread (:math:`PS = 4`) reach minPS, whereas butter (:math:`PS = 1`) and jam
+    (:math:`PS = 0`) do not. The join of milk with bread has the tid-set {0, 1, 3, 4}, with four rows, and the
+    timestamps 1, 2, 4 and 6 give :math:`PS = 3`. The table holds {milk}: 3, {bread}: 4 and {bread, milk}: 3;
+    {milk} is not closed, since {bread, milk} has the same periodic support, so two patterns are output. The
+    candidates are the four items and {milk, bread}, so :meth:`getNumberOfCandidates` returns 5.
+
     References
     ----------
-    .. [1] R. U. Kiran, J. N. Venkatesh, P. Fournier-Viger, M. Toyoda, P. K. Reddy and M. Kitsuregawa,
-       "Discovering periodic patterns in non-uniform temporal databases," in *Proc. PAKDD*, LNCS, 2017,
-       pp. 604-617. https://doi.org/10.1007/978-3-319-57529-2_47
+    .. [1] R. U. Kiran, H. Shang, M. Toyoda and M. Kitsuregawa, "Discovering partial periodic itemsets in temporal
+       databases," in *Proc. SSDBM*, 2017, article 30, pp. 1-6. https://doi.org/10.1145/3085504.3085535
 
     Examples
     --------
@@ -109,7 +180,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.closed.PPPClose import PPPClose
-    >>> miner = PPPClose(db, periodicSupport=2, period=2)
+    >>> miner = PPPClose(db, minPS=2, maxPer=2)
     >>> miner.mine()
     Closed partial periodic patterns were generated successfully using PPPClose algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -128,26 +199,33 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
        $ python -m PAMI.partialPeriodicPattern.closed.PPPClose inputFile outputFile periodicSupport period [sep]
     """
+    _resultsTitle = 'Total number of  Closed Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _textStyle = 'stripped'
 
     _periodicSupport = float()
     _period = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
-    _Database = []
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _transaction = []
-    _hashing = {}
-    _mapSupport = {}
     _itemSetCount = 0
     _maxItemId = 0
     _tableSize = 10000
-    _tidList = {}
     _lno = 0
+
+    @_renamedParameters('periodicSupport', 'period')
+    def __init__(self, iFile, minPS, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._transaction = []
+        self._hashing = {}
+        self._mapSupport = {}
+        self._tidList = {}
+        super().__init__(iFile, minPS, maxPer, sep)
 
     def _convert(self, value, size=None):
         """
@@ -190,6 +268,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                         self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             self._lno += 1
@@ -197,9 +276,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _getPeriodicSupport(self, rows):
         """
@@ -266,16 +344,6 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             if classItemSets:
                 self._processEquivalenceClass(pattern, classItemSets, classTidSets, classValues)
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of closed partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of closed partial periodic patterns from the input database.
 
@@ -317,39 +385,6 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Closed partial periodic patterns were generated successfully using PPPClose algorithm ")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self):
         """Return the closed partial periodic patterns as a data frame, one row per pattern.
 
@@ -367,42 +402,6 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             data.append([a.replace('\t', ' ').rstrip(' '), b])
         dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the closed partial periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the closed partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern in ascending order, each followed by a tab) to the periodic support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of closed partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Closed Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ PAMI
 A PAttern MIning python library.
 """
 
-__version__ = "0.9.2"
+__version__ = "2026.12.26.1"   # the version of setup.py
 __author__ = 'RAGE Uday Kiran'
 __credits__ = 'The University of Aizu'
 from PAMI._thresholds import InvalidThresholdError  # noqa: E402,F401

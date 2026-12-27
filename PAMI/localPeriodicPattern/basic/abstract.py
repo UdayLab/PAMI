@@ -1,32 +1,31 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import math as _math
 import csv as _csv
@@ -39,9 +38,10 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
-class _localPeriodicPatterns(_ABC):
+class _localPeriodicPatterns(_TabularPatternMiner):
     """
     :Description: This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
                   employ in PAMI
@@ -85,6 +85,7 @@ class _localPeriodicPatterns(_ABC):
         getRuntime()
             Total amount of runtime taken by the program will be retrieved from this function
     """
+    _resultsTitle = 'Total number of Local Periodic Patterns'
 
     def __init__(self, iFile, maxPer, maxSoPer, minDur, sep='\t'):
         """
@@ -109,119 +110,14 @@ class _localPeriodicPatterns(_ABC):
         :type sep: str
         """
 
-        self._localPeriodicPatterns__iFile = iFile
-        self._localPeriodicPatterns__maxPer = maxPer
-        self._localPeriodicPatterns__maxSoPer = maxSoPer
-        self._localPeriodicPatterns__minDur = minDur
-        self._localPeriodicPatterns__sep = sep
-
-    @_abstractmethod
-    def __iFile(self):
-        """Variable to store the input file path/file name"""
-
-        pass
-
-    @_abstractmethod
-    def __maxPer(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @_abstractmethod
-    def __maxSoPer(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @_abstractmethod
-    def __minDur(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @_abstractmethod
-    def __startTime(self):
-        """Variable to store the start time of the mining process"""
-
-        pass
-
-    @_abstractmethod
-    def __endTime(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @_abstractmethod
-    def __memoryUSS(self):
-        """Variable to store USS memory consumed by the program"""
-
-        pass
-
-    @_abstractmethod
-    def __memoryRSS(self):
-        """Variable to store RSS memory consumed by the program"""
-
-        pass
-
-    @_abstractmethod
-    def __finalPatterns(self):
-        """Variable to store the complete set of patterns in a dictionary"""
-
-        pass
-
-    @_abstractmethod
-    def __oFile(self):
-        """Variable to store the name of the output file to store the complete set of local periodic patterns"""
-
-        pass
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of local periodic patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of local periodic patterns will be saved in to an output file from this function
-
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of local periodic patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """To print all the results of execution"""
-
-        pass
+        self._iFile = iFile
+        self._maxPer = maxPer
+        self._maxSoPer = maxSoPer
+        self._minDur = minDur
+        self._sep = sep
+        self._startTime = float()
+        self._endTime = float()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._finalPatterns = {}
+        self._oFile = ' '

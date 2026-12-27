@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -47,7 +47,7 @@ class scatterPlotSpatialPoints:
     Notes
     -----
     Every point is plotted, also points with the same x, and the coordinates are read as numbers (float). A file that
-    cannot be opened prints ``File Not Found`` and ends the program.
+    does not exist raises ``FileNotFoundError``.
 
     Examples
     --------
@@ -88,9 +88,8 @@ class scatterPlotSpatialPoints:
                 try:
                     with open(self._iFile, 'r', encoding='utf-8') as f:
                         lines = f.readlines()
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
             for line in lines:
                 temp = [i.strip() for i in line.strip().split(self._sep)]
                 temp = [x for x in temp if x]

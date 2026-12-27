@@ -118,11 +118,11 @@ iFile = 'sampleTransactionalDatabase.txt'  # specify the input transactional dat
 minSup = 4  # specify the minSupvalue
 minAllConf = 0.7  # specify the minAllConf value
 separator = ' '  # specify the separator. Default separator is tab space.
-oFile = 'correlatedPattern.txt'  # specify the output file name<
+outFile = 'correlatedPattern.txt'  # specify the output file name<
 
 obj = alg.CPGrowth(iFile, minSup, minAllConf, separator)  # initialize the algorithm
 obj.mine()  # start the mining process
-obj.save(oFile)  # store the patterns in file
+obj.save(outFile)  # store the patterns in file
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe
 obj.printResults()     
 ```

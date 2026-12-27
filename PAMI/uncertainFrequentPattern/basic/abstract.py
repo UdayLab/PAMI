@@ -1,16 +1,19 @@
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import csv as _csv
 import pandas as _pd
 from collections import defaultdict as _defaultdict
+from fractions import Fraction as _Fraction
 from itertools import combinations as _c
+from math import lcm as _lcm, prod as _prod
 import os as _os
 import os.path as _ospath
 import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
 
 
 def _convertMinSup(value, size):
@@ -34,6 +37,86 @@ def _convertMinSup(value, size):
     return value
 
 
+class _ExactMinSup:
+    """
+    The comparison of expected supports with a threshold, exact at the boundary, for the miners of uncertain data.
+
+    An expected support is a sum of products of doubles and the threshold may be a rounded product, so that an expected
+    support that equals the threshold by definition can be computed on either side of it. A support outside the
+    interval [lower, upper] around the threshold is farther from it than the bound of all rounding errors and is
+    compared as it is; a support inside is recomputed from the decimal values of the probabilities with exact
+    arithmetic.
+
+    :Attributes:
+
+        lower : float
+            an expected support, or an upper bound of one, below this value is certainly below the threshold; pruning
+            compares with it, so that rounding never prunes a pattern that qualifies
+        upper : float
+            an expected support above this value certainly reaches the threshold
+        exact : fractions.Fraction
+            the exact threshold
+    """
+
+    def __init__(self, userValue, minSup, database):
+        """
+        :param userValue: the threshold as the user gave it
+        :param minSup: the threshold as the miner converted it
+        :param database: the transactions, each a sequence of objects with the attributes item and probability
+        """
+        self._database = database
+        self._index = None               # built when the first support has to be recomputed
+        self._denominator = 1
+        size, width = len(database), max(map(len, database), default=0)
+        # a term of a support passes through at most size additions and a few products on each level of the search
+        margin = float(_fs.errorBound(2.0 * minSup, (size + 4) * (width + 1), minSup))
+        self.lower = minSup - margin
+        self.upper = minSup + margin
+        if not isinstance(userValue, str) and userValue == minSup:
+            self.exact = _fs.decimal(userValue)
+        else:
+            self.exact = _fs.exactThreshold(userValue, minSup, size)
+
+    def _indexDatabase(self):
+        """Store, for every item, its transactions and its probability in each as an integer, namely the probability
+        multiplied by the common denominator of all probabilities; products and sums of integers are exact."""
+        values = {pair.probability for transaction in self._database for pair in transaction}
+        fractions = {value: _fs.decimal(value) for value in values}
+        self._denominator = _lcm(*(fraction.denominator for fraction in fractions.values()))
+        integers = {value: int(fraction * self._denominator) for value, fraction in fractions.items()}
+        self._index = {}
+        for tid, transaction in enumerate(self._database):
+            for pair in transaction:
+                self._index.setdefault(pair.item, {})[tid] = integers[pair.probability]
+
+    def expectedSupport(self, items):
+        """Return the exact expected support of a pattern (a Fraction), from the transactions of its items."""
+        if self._index is None:
+            self._indexDatabase()
+        columns = sorted((self._index.get(item, {}) for item in items), key=len)
+        tids = columns[0].keys()
+        for column in columns[1:]:
+            tids = tids & column.keys()
+        total = sum(_prod(column[tid] for column in columns) for tid in tids)
+        return _Fraction(total, self._denominator ** len(columns))
+
+    def reaches(self, support, items, weight=1):
+        """
+        Compare the expected support of a pattern with the threshold.
+
+        :param support: the expected support times weight, in double precision
+        :param items: the items of the pattern
+        :param weight: exact factor of the expected support
+        :return: ``(support, reached)``; a support that was recomputed is the double nearest to its exact value
+        """
+        if support < self.lower:
+            return support, False
+        if support > self.upper:
+            return support, True
+        exact = weight * self.expectedSupport(items)
+        return float(exact), exact >= self.exact
+
+
 def _splitValues(values, sep):
     """Return the values of a data-frame cell: a list as it is, a str split on sep."""
     if isinstance(values, str):
@@ -54,30 +137,44 @@ def _bracketItem(token):
 
 
 def _occurring(pairs):
-    """Keep the (item, probability) pairs whose probability is above 0: an item of probability 0 does not occur."""
-    return [(item, probability) for item, probability in pairs if probability > 0]
+    """
+    Keep the (item, probability) pairs whose probability is above 0: an item of probability 0 does not occur.
+
+    An item that is repeated in a transaction is kept once, with the sum of its probabilities, so that all steps of a
+    miner use the same value.
+    """
+    pairs = [(item, probability) for item, probability in pairs if probability > 0]
+    if len({item for item, _ in pairs}) == len(pairs):
+        return pairs
+    merged = {}
+    for item, probability in pairs:
+        merged[item] = merged.get(item, 0) + _fs.decimal(probability)
+    return [(item, float(probability)) for item, probability in merged.items()]
 
 
 def _parseUncertainLine(line, sep, bracketFormat):
     """
     Parse one line of an uncertain transactional database.
 
-    :param line: the line, either ``item<sep>item...:probability<sep>probability...`` or, if bracketFormat is
-        True, ``item(probability)<sep>item(probability)...``
+    :param line: the line, written ``item<sep>item...:probability<sep>probability...``
+    :param bracketFormat: True if a line may also be written ``item(probability)<sep>item(probability)...``, which
+        is recognised by the parenthesis that ends it
     :return: list of (item, probability) pairs, without the items of probability 0; None for a blank line
     """
     line = line.strip()
     if not line:
         return None
-    if bracketFormat:
+    if bracketFormat and line.endswith(')'):
         return _occurring(_bracketItem(token.strip()) for token in line.split(sep) if token.strip())
     sections = line.split(':')
     items = [item.strip() for item in sections[0].split(sep) if item.strip()]
     probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
+    if len(items) != len(probabilities):
+        raise ValueError(f"the line {line!r} has {len(items)} items but {len(probabilities)} probabilities")
     return _occurring(zip(items, probabilities))
 
 
-def _readUncertainDatabase(iFile, sep, bracketFormat=False):
+def _readUncertainDatabase(iFile, sep, bracketFormat=False, algorithm='PAMI'):
     """
     Read an uncertain transactional database from a data frame, a URL or a file.
 
@@ -87,15 +184,20 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False):
 
     :param iFile: the data frame, URL or name of the file
     :param sep: separator of the items and of the probabilities
-    :param bracketFormat: True if the lines of a file are written ``item(probability)<sep>...``
+    :param bracketFormat: True if the lines of a file may also be written ``item(probability)<sep>...``
+    :param algorithm: the name of the miner, which begins the message of a missing column
     :return: list of transactions, each a list of (item, probability) pairs
     :rtype: list
+    :raises ValueError: if a data frame lacks the column ``Transactions``, or lacks ``uncertain`` while an item of
+        ``Transactions`` is not written ``item(probability)``
     """
     database = []
     if isinstance(iFile, _pd.DataFrame):
         columns = iFile.columns.values.tolist()
+        note = ", or a column 'Transactions' whose items are written item(probability)"
         if 'Transactions' not in columns:
-            return database
+            raise ValueError(_dbIO.missingColumnsMessage(algorithm, 'uncertain', columns, ['Transactions'],
+                                                         _dbIO.dataFrameColumns['uncertain'], note=note))
         transactions = iFile['Transactions'].tolist()
         if 'uncertain' in columns:
             uncertain = iFile['uncertain'].tolist()
@@ -107,6 +209,9 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False):
         else:
             for items in transactions:
                 tokens = _splitValues(items, sep)
+                if any('(' not in str(token) or ')' not in str(token) for token in tokens):
+                    raise ValueError(_dbIO.missingColumnsMessage(algorithm, 'uncertain', columns, ['uncertain'],
+                                                                 _dbIO.dataFrameColumns['uncertain'], note=note))
                 if tokens:
                     database.append(_occurring(_bracketItem(str(token)) for token in tokens))
         return database
@@ -123,12 +228,12 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False):
                 transaction = _parseUncertainLine(line, sep, bracketFormat)
                 if transaction is not None:
                     database.append(transaction)
-    except IOError:
-        print("File Not Found")
+    except FileNotFoundError as error:
+        raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     return database
 
 
-class _frequentPatterns(_ABC):
+class _frequentPatterns(_TabularPatternMiner):
     """
     :Description: This abstract base class defines the variables and methods that every frequent pattern mining algorithm must employ in PAMI
     :Attributes:
@@ -140,7 +245,7 @@ class _frequentPatterns(_ABC):
             Otherwise, it will be treated as float.
             Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime :float
             To record the start time of the algorithm
@@ -148,7 +253,7 @@ class _frequentPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns : dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -170,6 +275,8 @@ class _frequentPatterns(_ABC):
         getRuntime()
             Total amount of runtime taken by the program will be retrieved from this function
     """
+    _resultsTitle = 'Total number of  Uncertain Frequent Patterns'
+    _textStyle = 'stripped'
 
     def __init__(self, iFile, minSup, sep = '\t'):
         """
@@ -195,54 +302,4 @@ class _frequentPatterns(_ABC):
         self._endTime = float()
         self._memoryUSS = float()
         self._memoryRSS = float()
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print all the results of execution"""
-
-        pass
 

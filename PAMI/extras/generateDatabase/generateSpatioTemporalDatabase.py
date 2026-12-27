@@ -7,20 +7,21 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
 from typing import Tuple, List, Union
+import numbers
 import pandas as pd
 import numpy as np
 import random
@@ -143,8 +144,8 @@ class generateTemporalDatabase:
         self.avgLenOfTransactions = avgLenOfTransactions
         self.numItems = numItems
         self.outputFile = outputFile
-        # an int is a percentage, a float a proportion unless it exceeds 1
-        if isinstance(percentage, int) or percentage > 1:
+        # an integer (also a NumPy one) is a percentage, a float a proportion unless it exceeds 1
+        if isinstance(percentage, numbers.Integral) or percentage > 1:
             self.percentage = percentage / 100
         else:
             self.percentage = percentage

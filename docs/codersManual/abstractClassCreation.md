@@ -2,12 +2,12 @@
 
 ## Creation of abstract.py file
 
-Abstract file is crucial to maintain consistant terms across multiple algorithms designed for a finding interesting patterns of a particular time.
+Abstract file is crucial to maintain consistent terms across multiple algorithms designed for a finding interesting patterns of a particular time.
 We now discuss the step-by-step approach to create the abstract.py file
 
-__Step 1:__ Import the abstract base class and other necessary libraries
+__Step 1:__ Import the base class of the miners and other necessary libraries
 ```Python
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 import time as _time
 import csv as _csv
 import pandas as _pd
@@ -27,7 +27,7 @@ import functools as _functools
 __Step 2:__ Define the class and provide the explanation of variables and methods used in this file
 
 ```Python
-class _theoreticalNameOfThePatterns(_ABC):
+class _theoreticalNameOfThePatterns(_TabularPatternMiner):
     """
     Describe the purpose of this abstract file.
     
@@ -54,11 +54,9 @@ __Step 3:__ Define __init__ method
         """
 ```
 
-__Step 4:__ Define @abstractethod function for each method
-```Python
-    @_abstractmethod
-    def method(self):
-        """Purpose of this method"""
-        pass
-```
+__Step 4:__ Do not declare the common methods again
+
+`TabularPatternMiner` implements `getPatterns()`, `getPatternsAsDataFrame()`, `save()`, `getRuntime()`, `getMemoryUSS()`,
+`getMemoryRSS()` and `printResults()`, so that an algorithm implements only `mine()`. Its class attributes, such as
+`_frameColumns` (the names of the columns) and `_resultsTitle` (the first words of `printResults()`), describe the output.
 

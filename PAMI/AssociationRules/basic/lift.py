@@ -7,23 +7,22 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
      
 """
 
 from PAMI.AssociationRules.basic import abstract as _ab
-from deprecated import deprecated
 # increase reucursion depth
 import os
 import sys
@@ -33,8 +32,18 @@ from itertools import combinations
 import os, time, psutil, pandas as pd, validators, urllib.request as urlopen
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+
+
+def _reaches(value, threshold):
+    """Whether a measure reaches its threshold, up to floating-point rounding.
+
+    The measures are ratios or differences of supports, so that a rule whose measure equals the threshold in exact
+    arithmetic may evaluate to a value just below it (e.g. 0.7999999999999999 for 0.8); a tolerance of 1e-12, relative
+    to the threshold, keeps such a rule, while it is far smaller than the difference between two distinct values
+    of a measure computed from supports.
+    """
+    return value >= threshold - 1e-12 * max(1.0, abs(threshold))
 
 
 def _subsetSupport(patterns, subset):
@@ -68,7 +77,7 @@ def _toProportions(fp, dbLen, countLines):
     return {k: v / denom for k, v in fp.items()}
 
 
-class lift(CandidatePatternsMixin):
+class lift(_ab._AssociationRules):
     r"""Association rule mining with the lift measure.
 
     The class derives the association rules whose lift reaches a user-specified minimum lift (minLift) from a set of
@@ -86,7 +95,7 @@ class lift(CandidatePatternsMixin):
         name contains ``support``, as returned by ``getPatternsAsDataFrame``. Every subset of a pattern must be in
         the input, which holds when the input is the complete set of frequent patterns.
     minLift : float
-        Minimum lift (minLift), a non-negative number; 1 means independence.
+        Minimum lift (minLift), a number greater than 0, without an upper bound; 1 means independence.
     sep : str, default='\t'
         Separator of the items of a pattern in the input, and of the items of a rule in the output.
     dbLen : int or None, default=None
@@ -100,6 +109,38 @@ class lift(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("lift", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minLift``: a number in (0, inf).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``dbLen``: None or an int of at least 1 (transactions; None counts the lines of dbFile).
+       - ``dbFile``: a file name or URL, used only when dbLen is None.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -118,16 +159,39 @@ class lift(CandidatePatternsMixin):
 
     and the rule is reported if :math:`lift(A \Rightarrow C) \geq minLift`.
 
-    For every input pattern :math:`X` of two or more items, every non-empty proper subset :math:`A \subset X` is taken as
-    the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
-    in the input, so that the database itself is not read.
-
-    If a support of the input exceeds 1, or every support is written as an integer, the supports are taken as counts and
-    divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines of ``dbFile``; and if both are None,
-    :meth:`mine` raises :class:`ValueError`, since the number of transactions is unknown. The supports stored with the
-    rules are therefore proportions. The results of a call of :meth:`mine` replace those of earlier calls.
-
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    The class reads the frequent patterns with their supports, converts the supports into proportions, and tests
+    every rule that can be formed by splitting a pattern into an antecedent and a consequent, without reading the
+    transactional database. The algorithm has the following steps.
+
+    1. *Reading the patterns.* The patterns of the input are stored in a dictionary from the pattern, a tuple of
+       items sorted by name, to its support.
+    2. *Conversion into proportions.* If a support exceeds 1, or every support is written as an integer, the
+       supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines
+       of ``dbFile``; and if both are None, :meth:`mine` raises :class:`ValueError`, since the number of
+       transactions is unknown. The supports stored with the rules are therefore proportions.
+    3. *Enumerating the rules.* For every pattern :math:`X` of two or more items, every non-empty proper subset
+       :math:`A \subset X` is taken as the antecedent and :math:`C = X \setminus A` as the consequent, which gives
+       :math:`2^{|X|} - 2` candidate rules per pattern; each is a candidate.
+    4. *Lift test.* The supports of :math:`A` and :math:`C` are looked up in the dictionary; they are present since
+       every subset of a frequent pattern is frequent, provided the input is the complete set of frequent patterns
+       (otherwise :class:`KeyError` is raised). The rule is kept if
+       :math:`sup(X) / (sup(A) \cdot sup(C)) \geq minLift`.
+    5. *Termination.* After the last pattern, the kept rules are returned by :meth:`getAssociationRules`.
+
+    Since lift is symmetric in the antecedent and the consequent, :math:`A \Rightarrow C` and
+    :math:`C \Rightarrow A` have the same value, and both are tested. Lift is not anti-monotone in the
+    size of the rule, so no rule is pruned: :meth:`getNumberOfCandidates` equals
+    :math:`\sum_{|X| \geq 2} (2^{|X|} - 2)`.
+
+    *Running example* (the frequent patterns of the Examples, mined at minSup = 2, ``dbLen`` = 5, minLift = 0.8).
+    The supports are counts, so they are divided by 5: bread 1.0, milk 0.8, butter 0.6, (bread, milk) 0.8,
+    (bread, butter) 0.6, (butter, milk) 0.4 and (bread, butter, milk) 0.4. The three 2-patterns and the 3-pattern
+    give 12 candidate rules. Every rule with bread alone on one side has lift 1, since :math:`sup(\{bread\}) = 1`,
+    and every other rule has lift :math:`0.4 / (0.6 \cdot 0.8) \approx 0.833`; all 12 rules reach minLift = 0.8.
 
     References
     ----------
@@ -232,8 +296,13 @@ class lift(CandidatePatternsMixin):
 
         # ▲ DataFrame ----------------------------------------------------
         if isinstance(self._iFile, pd.DataFrame):
-            pat_col = next(c for c in self._iFile.columns if 'pattern' in c.lower())
-            sup_col = next(c for c in self._iFile.columns if 'support' in c.lower())
+            pat_col = next((c for c in self._iFile.columns if 'pattern' in str(c).lower()), None)
+            sup_col = next((c for c in self._iFile.columns if 'support' in str(c).lower()), None)
+            if pat_col is None or sup_col is None:
+                missing = [text for text, column in (('Patterns', pat_col), ('Support', sup_col)) if column is None]
+                raise ValueError(_dbIO.missingColumnsMessage(
+                    'lift', 'frequent-pattern', list(self._iFile.columns), missing, ['Patterns', 'Support'],
+                    note=' (any names that contain pattern and support)'))
             for pat, sup in zip(self._iFile[pat_col], self._iFile[sup_col]):
                 fp[tuple(sorted(str(pat).split(self._sep)))] = _readSupport(sup)
 
@@ -244,6 +313,8 @@ class lift(CandidatePatternsMixin):
                   else _dbIO.openDatabase(self._iFile, self._sep))
             with fh:
                 for line in fh:
+                    if not line.strip():
+                        continue
                     line = line.decode() if not isinstance(line, str) else line
                     items, sup = [s.strip() for s in line.strip().split(':', 1)]
                     pat = tuple(sorted(it for it in items.split(self._sep) if it))
@@ -288,7 +359,7 @@ class lift(CandidatePatternsMixin):
                     pa   = _subsetSupport(self._frequentPatterns, ante)
                     pb   = _subsetSupport(self._frequentPatterns, cons)
                     lift_val = sup_xy / (pa * pb)          # ← correct formula
-                    if lift_val >= self._minLift:
+                    if _reaches(lift_val, self._minLift):
                         self._associationRules.append((ante, cons, sup_xy, lift_val))
 
         self._endTime   = time.time()
@@ -296,39 +367,6 @@ class lift(CandidatePatternsMixin):
         self._memoryUSS = proc.memory_full_info().uss
         self._memoryRSS = proc.memory_info().rss
         print("Association rules successfully generated")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
 
     def getAssociationRulesAsDataFrame(self):
         """Return the association rules as a data frame, one row per rule.
@@ -382,12 +420,18 @@ class lift(CandidatePatternsMixin):
         """
         return self._associationRules
 
-    def printResults(self):
-        """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Association Rules:", len(self.getAssociationRules()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+    def getPatterns(self):
+        """Return the association rules found by :meth:`mine` as a dictionary, as the other miners of PAMI do.
+
+        Returns
+        -------
+        dict
+            One entry per rule of :meth:`getAssociationRules`: the key is the pair ``(antecedent, consequent)`` of
+            sorted tuples of str and the value the pair ``(support, lift)``, the support of their union and the
+            lift (float) of the rule.
+        """
+        return {(antecedent, consequent): (support, value)
+                for antecedent, consequent, support, value in self._associationRules}
 
 
 if __name__ == "__main__":

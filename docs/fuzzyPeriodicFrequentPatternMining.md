@@ -122,12 +122,12 @@ iFile = 'sampleFuzzyTemporal.txt'      #specify the input temporal database
 minSup = 0.9                      #specify the minSup value
 separator = ' '                 #specify the separator. Default separator is tab space.
 maxPer = 3                      #specify the maxPer value
-oFile = 'FuzzyPeriodicPatterns.txt'   #specify the output file name
+outFile = 'FuzzyPeriodicPatterns.txt'   #specify the output file name
 
 
 obj = alg.FPFPMiner(iFile, minSup, maxPer, separator) 
 obj.mine() 
-obj.save(oFile)           #(to store the patterns in file) 
+obj.save(outFile)           #(to store the patterns in file) 
 Df = obj.getPatternsAsDataFrame() #(to store the patterns in dataframe) 
 obj.printResults()                  #(to print the no of patterns, runtime and memory consumption details)
 ```

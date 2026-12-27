@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,8 +24,8 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class _UPItem:
@@ -105,7 +105,6 @@ class _UPNode:
     itemId = -1
     count = 1
     nodeUtility = 0
-    childs = []
     nodeLink = -1
     parent = -1
 
@@ -159,11 +158,7 @@ class _UPTree:
         createHeaderList(mapItemToTwu)
             Method for creating the list of items in the header table, in descending order of TWU or path utility.
     """
-    headerList = []
     hasMoreThanOnePath = False
-    mapItemNodes = {}
-    root = _UPNode()
-    mapItemToLastNode = {}
 
     def __init__(self) -> None:
         self.headerList = []
@@ -254,17 +249,18 @@ class _UPTree:
                 NumberOfNodes += 1
                 nodeUtility = pathUtility - RemainingUtility
                 RemainingUtility = 0
-                currentLocalNode = self.insertNewNode(currentLocalNode, item, nodeUtility)
+                currentLocalNode = self.insertNewNode(currentLocalNode, item, nodeUtility, pathCount)
             else:
                 currentNU = child.nodeUtility
                 nodeUtility = currentNU + (pathUtility - RemainingUtility)
                 RemainingUtility = 0
-                child.count += 1
+                # the path stands for pathCount transactions, all of which pass through the node
+                child.count += pathCount
                 child.nodeUtility = nodeUtility
                 currentLocalNode = child
         return NumberOfNodes
 
-    def insertNewNode(self, currentlocalNode: _UPNode, itemName: int, nodeUtility: int) -> _UPNode:
+    def insertNewNode(self, currentlocalNode: _UPNode, itemName: int, nodeUtility: int, count: int = 1) -> _UPNode:
         """
         A method to Insert a new node in the UP-Tree as child of a parent node
         :param currentlocalNode: The parent Node
@@ -273,12 +269,14 @@ class _UPTree:
         :type itemName: int
         :param nodeUtility: Utility of new node
         :type nodeUtility: int
+        :param count: the number of transactions that the new node represents
+        :type count: int
         :return: The newly created UPNode
         :rtype: _UPNode
         """
         newNode = _UPNode()
         newNode.itemId = itemName
-        newNode.count = 1
+        newNode.count = count
         newNode.nodeUtility = nodeUtility
         newNode.parent = currentlocalNode
         currentlocalNode.childs.append(newNode)
@@ -305,10 +303,11 @@ class _UPTree:
         self.headerList = sorted(self.headerList, key=lambda x: (mapItemToTwu[x], x), reverse=True)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
+@_deprecatedAttributes(oFile='_oFile')
+class UPGrowth(_ab._utilityPatterns):
     r"""High utility pattern mining with the UP-Growth algorithm.
 
     UP-Growth (Utility Pattern Growth) [1]_ discovers the complete set of high utility itemsets (HUIs) in a
@@ -338,6 +337,36 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("UPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -358,13 +387,12 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    Items whose TWU is below minUtil are discarded (DGU), and the remaining items of every transaction are inserted into
-    the UP-tree in descending order of TWU, each node storing the utility of its path in the transaction minus the
-    utilities of the items below it (DGN). For every item of the header list, the prefix paths of its nodes form a
-    conditional UP-tree, in which items whose path utility is below minUtil are removed and the path utility is decreased
-    by the count of the path times their minimum item utility (DLU and DLN). An itemset whose summed node utility reaches
-    minUtil is a PHUI and is grown further. The second phase sums the exact utility of every PHUI over the database and
-    keeps those with :math:`u(X) \geq minUtil`.
+    A utility pattern tree (UP-tree) is a prefix tree whose every node stores an item, a count and a node utility,
+    an overestimate of the utility of the itemsets that end at the node in the transactions that pass through it. The
+    minimum item utility :math:`miu(i)` of an item is the smallest utility :math:`u(i, T)` over the transactions that
+    contain it. An itemset whose estimated utility, the sum of the node utilities of its last item in a conditional
+    UP-tree, is at least minUtil is a potential high utility itemset (PHUI); every HUI is a PHUI, whereas a PHUI need
+    not be a HUI.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -385,6 +413,61 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab character)
+    to the utility of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of
+    the pattern joined by a space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
+
+    How it works
+    ------------
+    UP-Growth separates the search into a first phase, which overestimates utilities on UP-trees to find the PHUIs,
+    and a second phase, which computes their exact utilities. The algorithm has the following steps.
+
+    1. *TWU of the items.* One scan of the database computes the TWU of every item. The items whose TWU is below
+       minUtil are discarded (DGU, discarding global unpromising items), since no HUI contains them, and the minimum
+       item utility :math:`miu(i)` of every remaining item is recorded.
+    2. *Global UP-tree.* Every transaction is reduced to its remaining items, whose sum of utilities is its reorganized
+       transaction utility (RTU), and sorted in descending order of TWU (ties by name). It is inserted as a path from
+       the root; the node of its :math:`k`-th item receives the RTU minus the utilities of the items after it, that
+       is, the utility of the first :math:`k` items (DGN, decreasing global node utilities), and its count grows by
+       one. A header table links the nodes of every item.
+    3. *Pattern growth (phase I).* For every item :math:`i` of the header table of the UP-tree of a prefix
+       :math:`\alpha`, in ascending order of TWU, :math:`\alpha \cup \{i\}` is a candidate, and the sum of the node
+       utilities of :math:`i` is its estimated utility. If the estimate is at least minUtil, :math:`\alpha \cup \{i\}`
+       is a PHUI and is grown; otherwise it is discarded with all its extensions in this branch, which is safe, since
+       the estimate is an upper bound of the utility of every itemset that consists of :math:`\alpha \cup \{i\}` and
+       items above the nodes of :math:`i`.
+    4. *Local UP-tree.* The prefix paths of the nodes of :math:`i` form the conditional pattern base of
+       :math:`\alpha \cup \{i\}`; the path utility of an item is the sum of the node utilities of :math:`i` over the
+       paths that contain it. The items whose path utility is below minUtil are removed from every path, and the
+       utility of a path decreases by its count times the :math:`miu` of every removed item (DLU, discarding local
+       unpromising items). The remaining items are sorted in descending order of path utility and inserted into the
+       local UP-tree, in which each node receives the path utility minus the count times the :math:`miu` of the items
+       below it (DLN, decreasing local node utilities). Since every subtracted quantity is at most the utility that the
+       removed items contribute, the node utilities remain upper bounds, which implies that no HUI is lost.
+    5. *Exact utilities (phase II).* A final scan of the database tests every PHUI for containment in every
+       transaction and sums its exact utility; the PHUIs whose utility is at least minUtil are the HUIs, which
+       :meth:`getPatterns` returns with every item followed by a tab.
+
+    *Invariant.* The utility of a node of a (local) UP-tree is at least the utility, in the transactions that the
+    node represents, of every itemset formed by the item of the node, any items on its path to the root and the
+    prefix :math:`\alpha` of the tree.
+
+    *Implementation.* In a local UP-tree the count of a node grows by the count of every prefix path inserted through
+    it, so that it is the number of transactions that the node represents, which the decrements of DLU and DLN at
+    the next level multiply by the minimum item utilities. Phase II tests every PHUI against every transaction, so
+    that its cost grows with the product of the number of PHUIs and the size of the database.
+
+    *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
+    jam 13, so jam is discarded, and the minimum item utilities are bread 1, milk 2 and butter 4. The global UP-tree
+    has the path bread (count 5, node utility 9), milk (4, 21), butter (2, 25) and the branch bread, butter (1, 6).
+    {butter} has the estimate 25 + 6 = 31 and is a PHUI; its local UP-tree, built from the paths (bread, milk) with
+    utility 25 and (bread) with utility 6, yields the PHUIs {butter, milk} (25), {butter, milk, bread} (25) and
+    {butter, bread} (27). {milk} (estimate 21) yields {milk, bread} (21), whereas {bread} (9) is not a PHUI. Of the
+    seven candidates, six are PHUIs, and phase II discards {butter} (utility 16) and {milk} (14), which leaves the
+    four HUIs.
 
     References
     ----------
@@ -423,6 +506,7 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilityPattern.basic.UPGrowth inputFile outputFile minUtil [sep]
     """
+    _frameStyle = 'spacedStripped'
 
     _maxMemory = 0
     _startTime = 0
@@ -430,21 +514,21 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     _minUtil = 0
     _memoryUSS = float()
     _memoryRSS = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _NumberOfNodes = 0
     _ParentNumberOfNodes = 0
-    _MapItemToMinimumUtility = {}
-    _MapItemsetsToUtilities = _ab._defaultdict(int)
-    _phuis = []
-    _Database = []
-    _MapItemToTwu = {}
     _sep = " "
 
     def __init__(self, iFile: str, minUtil: int, sep: str='\t') -> None:
+        self._finalPatterns = {}
+        self._MapItemToMinimumUtility = {}
+        self._MapItemsetsToUtilities = _ab._defaultdict(int)
+        self._phuis = []
+        self._Database = []
+        self._MapItemToTwu = {}
         super().__init__(iFile, minUtil, sep)
-        self.oFile = None
+        self._oFile = None
 
     def _creatingItemSets(self) -> None:
         """
@@ -453,6 +537,7 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'UPGrowth', 'utility')
             data, utilities, utilitySum = [], [], []
             if self._iFile.empty:
                 print("its empty..")
@@ -470,27 +555,20 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self._sep):
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     self._Database.append(line)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self._sep):
+                            if not line.strip():
+                                continue
                             self._Database.append(line)
-                except IOError:
-                    print("File Not Found")
-                    quit()
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def mine(self) -> None:
         """Mine the complete set of high utility patterns from the input database.
@@ -666,40 +744,14 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         localTree.createHeaderList(itemPathUtility)
         return localTree
 
-    def PrintStats(self) -> None:
+    def printStats(self) -> None:
         """
         A Method to print number of phuis
         :return: None
         """
         print('number of PHUIS are ' + str(len(self._phuis)))
 
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (int) -- utility of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.strip().replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-        return dataFrame
-
-    def getPatterns(self) -> dict:
-        """Return the high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab character) to the utility of the pattern (int).
-        """
-        return self._finalPatterns
+    PrintStats = _deprecatedMethod('printStats', 'PrintStats')
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """Write the high utility patterns to a file.
@@ -714,49 +766,11 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             patternsAndSupport = x.strip() + " : " + str(y)
             writer.write("%s\n" % patternsAndSupport)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

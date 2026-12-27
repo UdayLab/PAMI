@@ -1,4 +1,3 @@
-from abc import ABC, abstractmethod
 import time
 import math
 import csv
@@ -12,9 +11,10 @@ import psutil
 import sys
 import validators
 from urllib.request import urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
-class partialPeriodicPatterns(ABC):
+class partialPeriodicPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every partial periodic pattern mining algorithm must
                     employ in PAMI
@@ -32,7 +32,7 @@ class partialPeriodicPatterns(ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -55,6 +55,9 @@ class partialPeriodicPatterns(ABC):
         getRuntime()
             Total amount of runtime taken by the program will be retrieved from this function
     """
+    _resultsTitle = 'Total number of Partial Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodic Ratio')
+    _lineEnd = '\n'
 
     def __init__(self, iFile, minSup, maxPer, minPR, sep = '\t'):
         """
@@ -65,118 +68,14 @@ class partialPeriodicPatterns(ABC):
         :type minSup: float/int
         """
 
-        self._partialPeriodicPatterns__iFile = iFile
-        self._partialPeriodicPatterns__minSup = minSup
-        self._partialPeriodicPatterns__maxPer = maxPer
-        self._partialPeriodicPatterns__minPR = minPR
-        self._partialPeriodicPatterns__sep = sep
-
-    @abstractmethod
-    def __iFile(self):
-        """Variable to store the input file path/file name"""
-
-        pass
-
-    @abstractmethod
-    def __minSup(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @abstractmethod
-    def __maxPer(self):
-        """Variable to store the user specified maximum periodicity value"""
-
-        pass
-
-    @abstractmethod
-    def __sep(self):
-        """Variable to store the user specified maximum periodicity value"""
-
-        pass
-
-    @abstractmethod
-    def __startTime(self):
-        """Variable to store the start time of the mining process"""
-
-        pass
-
-    @abstractmethod
-    def __endTime(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def __memoryUSS(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def __memoryRSS(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def __finalPatterns(self):
-        """Variable to store the complete set of patterns in a dictionary"""
-
-        pass
-
-    @abstractmethod
-    def __oFile(self):
-        """Variable to store the name of the output file to store the complete set of frequent patterns"""
-
-        pass
-
-    @abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def printResults(self):
-        """ To print all the results of execution. """
-
-        pass
+        self._iFile = iFile
+        self._minSup = minSup
+        self._maxPer = maxPer
+        self._minPR = minPR
+        self._sep = sep
+        self._startTime = float()
+        self._endTime = float()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._finalPatterns = {}
+        self._oFile = ' '

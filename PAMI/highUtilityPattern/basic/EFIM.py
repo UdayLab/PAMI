@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,8 +24,8 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class _Transaction:
@@ -166,7 +166,6 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
     
     def __init__(self,datasetPath: Union[str, _ab._pd.DataFrame], sep: str) -> None:
@@ -188,6 +187,7 @@ class _Dataset:
         """
 
         if isinstance(datasetPath, _ab._pd.DataFrame):
+            _dbIO.checkColumns(datasetPath, 'EFIM', 'utility')
             utilities, data, transactionUtility = [], [], []
             if datasetPath.empty:
                 print("its empty..")
@@ -203,7 +203,9 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self.sep):
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
                     transactionUtility = int(trans_list[1])
@@ -215,7 +217,9 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self.sep):
+                            if not line.strip():
+                                continue
                             trans_list = line.strip().split(':')
                             transactionUtility = int(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
@@ -225,9 +229,8 @@ class _Dataset:
                             self.transactions.append(
                                 self.createTransaction(itemsString, utilityString, transactionUtility))
 
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def createTransaction(self, itemsString: list, utilityString: list, transactionUtility: int) -> '_Transaction':
         """
@@ -280,10 +283,11 @@ class _Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
+@_deprecatedAttributes(oFile='_oFile')
+class EFIM(_ab._utilityPatterns):
     r"""High utility pattern mining with the EFIM algorithm.
 
     EFIM (EFficient high-utility Itemset Mining) [1]_ discovers the complete set of high utility itemsets (HUIs) in a
@@ -312,6 +316,39 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("EFIM", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -339,9 +376,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`su(\alpha, z)` sums :math:`u(\alpha, T) + u(z, T)` and the utilities of the items after :math:`z` in the
     transactions that contain :math:`\alpha \cup \{z\}`. An item with :math:`su(\alpha, z) \geq minUtil` is a primary item
     and is used to extend :math:`\alpha`; an item with :math:`lu(\alpha, z) \geq minUtil` is a secondary item and is kept
-    in the projected database. Items whose TWU is below minUtil are removed first, the remaining items are renamed in
-    ascending order of TWU, and the transactions are sorted so that identical projected transactions are adjacent and
-    are merged.
+    in the projected database.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -363,6 +398,65 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern joined by a space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
+
+    How it works
+    ------------
+    EFIM explores the itemset lattice depth-first in a fixed total order of the items, and evaluates the extensions of
+    a prefix :math:`\alpha` in the :math:`\alpha`-projected database, whose transactions keep only the items that follow
+    the last item of :math:`\alpha`. The algorithm has the following steps.
+
+    1. *TWU of the items.* One scan of the database computes the TWU of every item in a utility-bin array (a
+       dictionary from an item to a value). The items whose TWU is below minUtil are removed from every transaction,
+       and their utilities are subtracted from its transaction utility, since no HUI contains them. The remaining
+       items are renamed 1, 2, ... in ascending order of TWU, and the items of every transaction are sorted by these
+       names, which is the processing order of the search.
+    2. *Sorting of the database and the first bounds.* The transactions are sorted by a total order that compares
+       their items from the last to the first, so that transactions with the same items are adjacent; empty
+       transactions are dropped, and the transactions with the same items are merged into one, whose utilities and
+       transaction utility are the sums of theirs. A second scan fills the utility-bin array of the subtree utility
+       :math:`su(\emptyset, z)` of every item :math:`z`. The items with :math:`su(\emptyset, z) \geq minUtil` are the
+       primary items of the first level, whereas every item kept in step 1 is a secondary item.
+    3. *Projection and transaction merging.* For a prefix :math:`\alpha` and each of its primary items :math:`e`, one
+       scan of the :math:`\alpha`-projected database sums, over the transactions that contain :math:`e`, their prefix
+       utility :math:`u(\alpha, T)` and :math:`u(e, T)`, which gives :math:`u(\alpha \cup \{e\})`. The part of each such
+       transaction after :math:`e` becomes a transaction of the :math:`(\alpha \cup \{e\})`-projected database with the
+       prefix utility :math:`u(\alpha \cup \{e\}, T)`; a transaction in which :math:`e` is the last item contributes
+       its utility but is not projected. Consecutive projected transactions with the same items are merged into one,
+       whose utilities, prefix utility and transaction utility are the sums of theirs. Every
+       :math:`\alpha \cup \{e\}` is a candidate, and it is output as a HUI if its utility is at least minUtil.
+    4. *Upper bounds and pruning.* One scan of the :math:`(\alpha \cup \{e\})`-projected database computes, with the
+       two utility-bin arrays, :math:`su(\alpha \cup \{e\}, z)` and :math:`lu(\alpha \cup \{e\}, z)` for every secondary
+       item :math:`z` after :math:`e`. An item with :math:`su \geq minUtil` becomes a primary item of the next level,
+       an item with only :math:`lu \geq minUtil` stays a secondary item, and every other item is discarded. The
+       pruning is safe, since :math:`u(Y) \leq su(\alpha, z)` for every itemset :math:`Y` that extends
+       :math:`\alpha \cup \{z\}` with items after :math:`z`, and :math:`u(Y) \leq lu(\alpha, z)` for every extension
+       :math:`Y` of :math:`\alpha` that contains :math:`z` [1]_, which implies that no HUI is lost.
+    5. *Recursion and termination.* The search recurses on every :math:`\alpha \cup \{e\}` whose projected database is
+       not empty, and a branch ends when it has no primary item. The HUIs, with their items in the processing order
+       (ascending TWU), are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every transaction of the :math:`\alpha`-projected database contains :math:`\alpha`, holds only items
+    that follow the last item of :math:`\alpha` in the processing order and stores :math:`u(\alpha, T)` as its prefix
+    utility; every itemset is therefore enumerated at most once, as an extension of its prefix in that order.
+
+    *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
+    jam 13, so jam is removed (the transaction utility of transaction 4 falls from 13 to 3), and the processing order
+    is butter, milk, bread. Transactions 2 and 5 then hold the same items, and so do transactions 1 and 4, so that
+    the sorted database is merged into three transactions: (milk 4, bread 4), (butter 12, milk 10, bread 3) and
+    (butter 4, bread 2). The subtree utilities are butter 31, milk 21 and bread 9, so butter and milk are
+    the primary items of the first level and bread is only a secondary item. The {butter}-projected database has two
+    transactions, (milk 10, bread 3), from the merged transactions 2 and 5, and (bread 2), from transaction 3;
+    although :math:`u(\{butter\}) = 16` is below minUtil, milk and bread are both primary items, which yields
+    {butter, milk} (22), {butter, bread} (21) and, in the {butter, milk}-projected database, {butter, milk, bread}
+    (25). The {milk}-projected database merges its two transactions into (bread 7), and :math:`u(\{milk\}) = 14`,
+    whereas {milk, bread} has utility 21. The candidates are {butter}, {milk} and these four extensions, so
+    :meth:`getNumberOfCandidates` returns 6, and four HUIs are found.
+
     References
     ----------
     .. [1] S. Zida, P. Fournier-Viger, J. C.-W. Lin, C.-W. Wu and V. S. Tseng, "EFIM: a fast and memory efficient
@@ -381,12 +475,12 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     High Utility patterns were generated successfully using EFIM algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
-    'butter\tbread' '21'
-    'butter\tmilk' '22'
-    'butter\tmilk\tbread' '25'
-    'milk\tbread' '21'
+    'butter\tbread' 21
+    'butter\tmilk' 22
+    'butter\tmilk\tbread' 25
+    'milk\tbread' 21
 
-    The keys of :meth:`getPatterns` are the items joined by a tab, and the utilities are strings. The patterns can also
+    The keys of :meth:`getPatterns` are the items joined by a tab, and the utilities are ints. The patterns can also
     be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Utility``:
 
     >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
@@ -400,22 +494,13 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilityPattern.basic.EFIM inputFile outputFile minUtil [sep]
     """
+    _frameStyle = 'spaced'
 
-    _highUtilityitemSets = []
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _strToInt = {}
-    _intToStr = {}
-    _Neighbours = {}
-    _temp = [0] * 5000
     _patternCount = int()
     _maxMemory = 0
     #_startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _nFile = " "
     _lno = 0
@@ -427,7 +512,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     def __init__(self, iFile, minUtil, sep="\t") -> None:
         super().__init__(iFile, minUtil, sep)
-        self.oFile = None
+        self._oFile = None
         self._dataset = None
         self._sep = sep
         self._highUtilityitemSets = []
@@ -447,16 +532,6 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._lno = 0
         self._memoryUSS = float()
         self._memoryRSS = float()
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of high utility patterns from the input database.
@@ -503,7 +578,8 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         for transaction in self._dataset.getTransactions():
             if len(transaction.getItems()) == 0:
                 emptyTransactionCount += 1
-        self._dataset.transactions = self._dataset.transactions[emptyTransactionCount:]
+        self._dataset.transactions = self._mergeIdenticalTransactions(
+            self._dataset.transactions[emptyTransactionCount:])
         self._useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(self._dataset)
         itemsToExplore = []
         for item in itemsToKeep:
@@ -532,7 +608,13 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: None
         """
         self._candidateCount += len(itemsToExplore)
-        for idx, e in enumerate(itemsToExplore):
+        # the primary items are a subsequence of the secondary items, so that the position of each primary item
+        # among the secondary items is found by advancing one pointer
+        positionInKeep = -1
+        for e in itemsToExplore:
+            positionInKeep += 1
+            while itemsToKeep[positionInKeep] != e:
+                positionInKeep += 1
             transactionsPe = []
             utilityPe = 0
             previousTransaction = transactionsOfP[0]
@@ -586,10 +668,11 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             self._recordCandidate(tuple(self._dataset.intToStr[item] for item in self._temp[:prefixLength + 1]))
             if utilityPe >= self._minUtil:
                 self._output(prefixLength, utilityPe)
-            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, idx, itemsToKeep)
+            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, positionInKeep, itemsToKeep)
             newItemsToKeep = []
             newItemsToExplore = []
-            for l in range(idx + 1, len(itemsToKeep)):
+            # the extensions of P U {e} are the secondary items after e
+            for l in range(positionInKeep + 1, len(itemsToKeep)):
                 itemK = itemsToKeep[l]
                 if self._utilityBinArraySU[itemK] >= self._minUtil:
                     newItemsToExplore.append(itemK)
@@ -599,19 +682,38 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             if len(transactionsPe) != 0:
                 self._backTrackingEFIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1)
 
+    @staticmethod
+    def _mergeIdenticalTransactions(transactions: list) -> list:
+        """
+        Merge the identical transactions of the sorted database into one, as EFIM does before the first projection
+        :param transactions: the transactions, sorted so that transactions with the same items are adjacent
+        :type transactions: list
+        :return: the transactions, each with the summed utilities of the identical transactions it replaces
+        :rtype: list
+        """
+        merged = []
+        for transaction in transactions:
+            if merged and merged[-1].items == transaction.items:
+                previous = merged[-1]
+                previous.utilities = [x + y for x, y in zip(previous.utilities, transaction.utilities)]
+                previous.transactionUtility += transaction.transactionUtility
+            else:
+                merged.append(transaction)
+        return merged
+
     def _useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe: list, j: int, itemsToKeep: list) -> None:
         """
         A method to  calculate the subtree utility and local utility of all items that can extend itemSet P U {e}
         :param transactionsPe: transactions the projected database for P U {e}
         :type transactionsPe: list
-        :param j:the position of j in the list of promising items
+        :param j: the position of e in the list of secondary items itemsToKeep
         :type j:int
         :param itemsToKeep :the list of promising items
         :type itemsToKeep: list
         :return: None
         """
-        for i in range(j + 1, len(itemsToKeep)):
-            item = itemsToKeep[i]
+        extensions = set(itemsToKeep[j + 1:])
+        for item in extensions:
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
         for transaction in transactionsPe:
@@ -619,7 +721,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             i = len(transaction.getItems()) - 1
             while i >= transaction.offset:
                 item = transaction.getItems()[i]
-                if item in itemsToKeep:
+                if item in extensions:
                     sumRemainingUtility += transaction.getUtilities()[i]
                     self._utilityBinArraySU[item] += sumRemainingUtility + transaction.prefixUtility
                     self._utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility
@@ -640,7 +742,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             s1 += self._dataset.intToStr.get((self._temp[i]))
             if i != tempPosition:
                 s1 += "\t"
-        self._finalPatterns[s1] = str(utility)
+        self._finalPatterns[s1] = utility
 
     def _isEqual(self, transaction1: '_Transaction', transaction2: '_Transaction') -> bool:
         """
@@ -691,10 +793,10 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :type transactions: Transaction
         :return: None
         """
-        cmp_items = _ab._functools.cmp_to_key(self.sort_transaction)
+        cmp_items = _ab._functools.cmp_to_key(self._sortTransaction)
         transactions.sort(key=cmp_items)
 
-    def sort_transaction(self, trans1: '_Transaction', trans2: '_Transaction') -> int:
+    def _sortTransaction(self, trans1: '_Transaction', trans2: '_Transaction') -> int:
         """
         A Method to sort transaction
         :param trans1: the first transaction
@@ -733,6 +835,8 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 pos2 -= 1
             return 0
 
+    sort_transaction = _deprecatedMethod('_sortTransaction', 'sort_transaction')
+
     def _useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset: '_Dataset') -> None:
         """
         A method to calculate local utility of single itemset
@@ -746,91 +850,6 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] += transaction.transactionUtility
                 else:
                     self._utilityBinArrayLU[item] = transaction.transactionUtility
-
-    def getPatternsAsDataFrame(self) -> '_pd.DataFrame':
-        """Return the high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (str) -- utility of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-        return dataFrame
-    
-    def getPatterns(self) -> dict:
-        """Return the high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime-self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':

@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -25,7 +25,6 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.correlatedPattern.basic import abstract as _ab
 import pandas as _pd
 from typing import List, Dict, Tuple, Union
-from deprecated import deprecated
 from collections import Counter
 from PAMI import _databaseIO as _dbIO
 
@@ -81,10 +80,9 @@ class _Node:
             node = node.parent
         return transaction[::-1], count
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
+class CoMine(_ab._correlatedPatterns):
     r"""Correlated pattern mining with the CoMine algorithm.
 
     CoMine [1]_ discovers the complete set of correlated patterns in a transactional database, i.e., the frequent
@@ -101,10 +99,10 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
         or xlsx) is detected from its extension.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minAllConf : float
-        Minimum all-confidence (minAllConf), a proportion in [0, 1]. A pattern is reported only if its all-
+        Minimum all-confidence (minAllConf), a proportion in (0, 1]. A pattern is reported only if its all-
         confidence is at least minAllConf.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -113,6 +111,40 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CoMine", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minAllConf``: a number in (0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -133,11 +165,10 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
     single item has all-confidence 1. Both measures are anti-monotone (no superset of a pattern has a larger value), so a
     pattern that fails either threshold is never extended.
 
-    The first scan counts the support of every item; the items with support below minSup are removed and the remaining
-    items of each transaction are inserted into the FP-tree in descending order of support. For every item, the
-    conditional FP-tree is built from the prefix paths of its nodes, and an extension is recorded and grown further only
-    if its support reaches minSup and its all-confidence reaches minAllConf. The items of a pattern key appear in the
-    order of the growth, i.e., the suffix item first.
+    An FP-tree is a prefix tree whose root is empty and whose every other node stores an item and a count. The
+    conditional pattern base of a pattern :math:`S` is the multiset of prefix paths, in the FP-tree from which
+    :math:`S` was grown, of the nodes of the item added last to :math:`S`, each counted as often as its node; its
+    FP-tree is the conditional FP-tree of :math:`S`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -147,6 +178,51 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     The complete program was written by B. Sai Chitra and revised by Tarun Sreepada under the supervision of
     Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the list ``[support,
+    allConfidence]`` of the pattern (list of an int and a float). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Confidence`` (float) -- all-confidence of the pattern
+
+    How it works
+    ------------
+    CoMine grows the correlated patterns from conditional FP-trees, as FP-growth grows the frequent patterns, and
+    applies the all-confidence test to every extension before it is grown. The algorithm has the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item in a counter. The items
+       whose support is below minSup are removed, since no superset of an infrequent item is frequent, and the
+       supports of the remaining items are kept as the denominators of all-confidence.
+    2. *Construction of the FP-tree.* Every transaction, reduced to its frequent items and sorted in descending
+       order of support (ties in descending order of name), is inserted as a path from the root; a header table
+       records the nodes and the total count of every item.
+    3. *Pattern growth.* Every frequent item :math:`x` is a correlated pattern with all-confidence 1. For the
+       current pattern :math:`S` (initially :math:`\{x\}`), the prefix paths of the nodes of its last item give the
+       local support of every item :math:`y` of the conditional pattern base, which equals
+       :math:`sup(S \cup \{y\})`. The items whose local support is below minSup are removed, and the remaining paths
+       form the conditional FP-tree of :math:`S`.
+    4. *All-confidence test.* For every remaining item :math:`y`,
+       :math:`allConf(S \cup \{y\}) = sup(S \cup \{y\}) / \max_{i \in S \cup \{y\}} sup(\{i\})` is computed from
+       the global item supports. The extension is recorded and grown recursively (step 3) only if its all-confidence
+       reaches minAllConf. The pruning is safe since, for :math:`X \subseteq Y`, :math:`sup(Y) \leq sup(X)` and
+       :math:`\max_{i \in Y} sup(\{i\}) \geq \max_{i \in X} sup(\{i\})`, which implies
+       :math:`allConf(Y) \leq allConf(X)`.
+    5. *Termination.* A branch ends when the conditional pattern base has no item whose local support reaches
+       minSup. The items of a pattern key are listed in the order of the growth, the suffix item first, and the
+       patterns are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every path of a (conditional) FP-tree lists its items in descending order of global support, so
+    the conditional FP-tree of :math:`S` holds only items that precede the last item of :math:`S` in that order;
+    hence every correlated pattern is generated exactly once, in the branch of its least frequent item.
+
+    *Running example* (the database of the Examples, minSup = 2, minAllConf = 0.5). The first scan gives the
+    supports bread 5, milk 4, butter 3 and jam 1, so jam is removed. The FP-tree has the path bread:5, milk:4,
+    butter:2 and the second branch bread:5, butter:1. The conditional pattern base of milk is {bread:4}, which
+    yields (milk, bread) with support 4 and all-confidence 4/5 = 0.8. The conditional pattern base of butter is
+    {(bread, milk):2, (bread):1}, which yields (butter, bread) with 3/5 = 0.6 and (butter, milk) with 2/4 = 0.5. In
+    the conditional tree of (butter, milk), bread has local support 2, but the all-confidence of
+    (butter, milk, bread) is 2/5 = 0.4 < 0.5, so it is rejected, and six correlated patterns are found.
 
     References
     ----------
@@ -193,18 +269,14 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
     _minAllConf = 0.0
-    _Database = []
-    _mapSupport = {}
     _lno = 0
     _tree = str()
     _itemSetBuffer = None
-    _fpNodeTempBuffer = []
     _itemSetCount = 0
     _maxPatternLength = 1000
     _sep = "\t"
@@ -219,6 +291,10 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         param sep: Delimiter of input file
         type sep: str
         """
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
+        self._fpNodeTempBuffer = []
 
         super().__init__(iFile, minSup, minAllConf, sep)
 
@@ -229,7 +305,7 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # a dataframe holds the transactions as lists of items or as strings joined by the separator
-            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -237,7 +313,7 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
+                    temp = list(dict.fromkeys(x for x in temp if x))
                     self._Database.append(temp)
             else:
                 try:
@@ -245,11 +321,10 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
+                            temp = list(dict.fromkeys(x for x in temp if x))
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     
     def _convert(self, value: Union[int, float, str]):
@@ -271,16 +346,6 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
             else:
                 value = int(value)
         return value
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of correlated patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def _maxSup(self, itemSet, item):
         """
@@ -424,100 +489,6 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _pd.DataFrame:
-        """Return the correlated patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Confidence`` (float) -- all-confidence of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            pat = " "
-            for i in a:
-                pat += str(i) + " "
-            data.append([pat.strip(), b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv") -> None:
-        """Write the correlated patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                pat = ""
-                for i in x:
-                    pat += str(i) + "\t"
-                patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self) -> Dict[Tuple[int], List[Union[int, float]]]:
-        """Return the correlated patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the list ``[support, allConfidence]`` of the pattern (list of an int and a float).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Correlated Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()

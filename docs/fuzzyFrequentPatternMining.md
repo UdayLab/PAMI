@@ -120,11 +120,11 @@ import PAMI.fuzzyFrequentPattern.basic.FFIMiner as alg
 iFile = 'fuzzyTransactionalDatabase.txt'  # specify the input utility database 
 minSup = 0.9  # specify the minSupvalue 
 separator = ' '  # specify the separator. Default separator is tab space. 
-oFile = 'fuzzyPatterns.txt'  # specify the output file name
+outFile = 'fuzzyPatterns.txt'  # specify the output file name
 
 obj = alg.FFIMiner(iFile, minSup, separator)  # initialize the algorithm 
 obj.mine()  # start the mining process 
-obj.save(oFile)  # store the patterns in file 
+obj.save(outFile)  # store the patterns in file 
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe 
 obj.printResults()  # Print the stats of mining process
 ```

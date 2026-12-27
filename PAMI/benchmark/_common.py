@@ -157,14 +157,19 @@ def load_class(qualified):
 def construct(cls, files, params, aliases=None):
     """Instantiate ``cls`` by the names of its constructor parameters (iFile, nFile, minSup, maxPer, sep, ...).
 
-    ``aliases`` maps a constructor parameter name to the name of the case parameter it receives, for algorithms whose
-    parameters are named differently (for example period for maxPer)."""
+    The parameters have the canonical names of ``PAMI._parameterNames`` in every algorithm, and a case parameter
+    given by a deprecated name (``period``) is passed by its canonical name (``maxPer``). ``aliases`` maps a
+    constructor parameter name to the name of the case parameter it receives; a deprecated constructor parameter name
+    in it, such as the ``period`` of earlier registries, is read as its canonical name."""
+    from PAMI._parameterNames import ALIASES
+
     sig = inspect.signature(cls.__init__)
     names = [p for p in sig.parameters if p != "self"]
-    values = dict(params)
+    values = {ALIASES.get(name, name): value for name, value in dict(params).items()}
     values.setdefault("sep", "\t")
     for name, source in (aliases or {}).items():
-        if source in values:
+        name, source = ALIASES.get(name, name), ALIASES.get(source, source)
+        if source in values and name != source:
             values.setdefault(name, values[source])
     if "database" in files:
         values["iFile"] = files["database"]

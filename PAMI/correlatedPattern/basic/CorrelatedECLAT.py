@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -25,16 +25,14 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.correlatedPattern.basic import abstract as _ab
 import pandas as _pd
 from typing import List, Dict, Tuple, Union
-from deprecated import deprecated
 
 _ab._sys.setrecursionlimit(20000)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
+class CorrelatedECLAT(_ab._correlatedPatterns):
     r"""Correlated pattern mining with the ECLAT strategy over tid-sets.
 
     CorrelatedECLAT discovers the complete set of correlated patterns in a transactional database, the patterns
@@ -51,10 +49,10 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
         or xlsx) is detected from its extension.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minAllConf : float
-        Minimum all-confidence (minAllConf), a proportion in [0, 1]. A pattern is reported only if its all-
+        Minimum all-confidence (minAllConf), a proportion in (0, 1]. A pattern is reported only if its all-
         confidence is at least minAllConf.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -63,6 +61,40 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CorrelatedECLAT", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minAllConf``: a number in (0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -83,10 +115,10 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
     single item has all-confidence 1. Both measures are anti-monotone (no superset of a pattern has a larger value), so a
     pattern that fails either threshold is never extended.
 
-    The database is scanned once to build the tid-sets of the items. The items whose support reaches minSup are
-    ordered by ascending support (ties by item), and two members of a prefix equivalence class are joined into a
-    candidate whose tid-set is the intersection of theirs. A candidate is recorded and extended only if its support
-    reaches minSup and its all-confidence reaches minAllConf.
+    The tid-set of a pattern :math:`X`, :math:`T(X)`, is the set of identifiers of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |T(X)|` and :math:`T(X \cup Y) = T(X) \cap T(Y)`. A prefix equivalence class
+    is a set of patterns that share all items but the last. A candidate is a pattern whose support the algorithm
+    computes and compares with minSup.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -95,6 +127,46 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the list ``[support,
+    allConfidence]`` of the pattern (list of an int and a float). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Confidence`` (float) -- all-confidence of the pattern
+
+    How it works
+    ------------
+    CorrelatedECLAT searches the itemset lattice depth-first over the prefix equivalence classes, as ECLAT does,
+    and computes the support of every candidate as the size of an intersection of two tid-sets. The algorithm has
+    the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database builds the tid-set of every item, in a dictionary from the
+       item to a set of transaction identifiers; every item is a candidate. The items whose support is below minSup
+       are removed, and the remaining items, each a correlated pattern with all-confidence 1, are sorted in
+       ascending order of support (ties in ascending order of name). They form the first equivalence class.
+    2. *Joining the members of a class.* For every member :math:`P_a` of a class and every later member
+       :math:`P_b`, the candidate :math:`C = P_a \cup \{last(P_b)\}` receives the tid-set
+       :math:`T(P_a) \cap T(P_b)`, whose size is :math:`sup(C)`.
+    3. *Pruning.* The candidate is recorded and kept as a member of the class of :math:`P_a` only if
+       :math:`sup(C) \geq minSup` and :math:`allConf(C) = sup(C) / \max_{i \in C} sup(\{i\}) \geq minAllConf`. Since
+       support and all-confidence are anti-monotone, no superset of a rejected candidate is correlated, so a
+       rejected candidate is never extended.
+    4. *Recursion.* The class formed by the kept extensions of :math:`P_a` is searched recursively when it has at
+       least two members; a class with a single member yields no further candidate.
+    5. *Termination.* The search ends when every class has been exhausted, and :meth:`getPatterns` returns the
+       complete set of correlated patterns.
+
+    *Invariant.* Every member of a class is a correlated pattern whose tid-set is stored with it, and the items of
+    every pattern appear in the ascending order of support of step 1, so every pattern is generated at most once.
+
+    *Running example* (the database of the Examples, minSup = 2, minAllConf = 0.5, transactions numbered from 0).
+    The tid-sets are bread {0, 1, 2, 3, 4}, milk {0, 1, 3, 4}, butter {1, 2, 4} and jam {3}, so jam is removed and
+    the first class is (butter, milk, bread). The class of butter yields (butter, milk) with tid-set {1, 4},
+    support 2 and all-confidence 2/4 = 0.5, and (butter, bread) with {1, 2, 4}, support 3 and 3/5 = 0.6; their join
+    (butter, milk, bread) has support 2 but all-confidence 2/5 = 0.4, so it is rejected. The class of milk yields
+    (milk, bread) with support 4 and 4/5 = 0.8. The candidates are the four items and these four itemsets, so
+    :meth:`getNumberOfCandidates` returns 8, and six correlated patterns are found.
 
     References
     ----------
@@ -141,17 +213,17 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
     _minAllConf = 0.0
-    _Database = []
-    _mapSupport = {}
     _sep = "\t"
 
     def __init__(self, iFile: Union[str, _pd.DataFrame], minSup: Union[int, float, str], minAllConf: float, sep: str = "\t") -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
         super().__init__(iFile, minSup, minAllConf, sep)
 
     def _creatingItemSets(self) -> None:
@@ -161,7 +233,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # a dataframe holds the transactions as lists of items or as strings joined by the separator
-            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -179,9 +251,8 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value: Union[int, float, str]):
         """
@@ -202,16 +273,6 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
             else:
                 value = int(value)
         return value
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of correlated patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def _maxSup(self, itemSet: Tuple[str, ...]) -> int:
         """
@@ -287,96 +348,6 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _pd.DataFrame:
-        """Return the correlated patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Confidence`` (float) -- all-confidence of the pattern
-        """
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            pat = " "
-            for i in a:
-                pat += str(i) + " "
-            data.append([pat.strip(), b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv") -> None:
-        """Write the correlated patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                pat = ""
-                for i in x:
-                    pat += str(i) + "\t"
-                patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self) -> Dict[Tuple[str, ...], List[Union[int, float]]]:
-        """Return the correlated patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the list ``[support, allConfidence]`` of the pattern (list of an int and a float).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Correlated Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

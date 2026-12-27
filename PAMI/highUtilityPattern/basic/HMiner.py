@@ -7,24 +7,24 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
 """
 
 from PAMI.highUtilityPattern.basic import abstract as _ab
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
 class _Element:
@@ -109,10 +109,8 @@ class _Pair:
         self.utility = 0
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
+@_deprecatedAttributes(oFile='_oFile')
+class HMiner(_ab._utilityPatterns):
     r"""High utility pattern mining with the HMiner algorithm.
 
     HMiner [1]_ discovers the complete set of high utility itemsets (HUIs) in a transactional utility database by a
@@ -123,7 +121,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile1 : str, os.PathLike or pandas.DataFrame
+    iFile : str, os.PathLike or pandas.DataFrame
         Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
         transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
         lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
@@ -141,6 +139,39 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("HMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``iFile1`` (use ``iFile``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -161,13 +192,14 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    The first scan computes the TWU of every item. Items whose TWU is below minUtil are removed, and the remaining items
-    are ordered by ascending TWU. The second scan builds the CUL of every item; each element of a CUL stores the
-    non-closed utility (nu) and the non-closed remaining utility (nru) of a group of identical transactions, and the
-    closed utilities (cu, cru) hold the utilities of the transactions that are merged into the prefix. An itemset is a HUI
-    if :math:`nu + cu \geq minUtil`, and it is extended only if :math:`nu + cu + nru + cru \geq minUtil`, which bounds
-    the utility of all its extensions. The EUCS stores the TWU of every pair of items and avoids joining two lists whose
-    pair TWU is below minUtil.
+    The compact utility list (CUL) of an itemset :math:`X` has one element per group of merged transactions that
+    contain :math:`X`; an element stores the non-closed utility (nu), the utility of :math:`X` in the group, and the
+    non-closed remaining utility (nru), the utility of the items that follow :math:`X` in the processing order. The
+    closed utility (cu) and the closed remaining utility (cru) of a CUL sum the same quantities over the transactions
+    that are closed, that is, kept only as these sums because they contain every extension item of the prefix. The
+    utility of :math:`X` is therefore the sum of nu and cu over its CUL, and :math:`nu + nru + cu + cru` is an upper
+    bound of the utility of every itemset that extends :math:`X` with later items. The estimated utility co-occurrence
+    structure (EUCS) stores the TWU of every pair of items.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -189,6 +221,63 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
 
     The complete program was written by B. Sai Chitra under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern joined by a space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
+
+    How it works
+    ------------
+    HMiner explores the itemset lattice depth-first in ascending order of TWU and represents every itemset by its CUL,
+    from which both its utility and an upper bound of the utility of its extensions are read without a database scan.
+    The algorithm has the following steps.
+
+    1. *TWU of the items.* One scan of the database sums the transaction utilities given in the input into the TWU of
+       every item. The items whose TWU is below minUtil are discarded, since no HUI contains them, and the remaining
+       items are ordered by ascending TWU (ties by the name of the item, numbers before other names).
+    2. *CULs of the items and the EUCS.* A second scan reduces every transaction to its remaining items in that
+       order. The first transaction with a given set of kept items appends one element to the CUL of each of its items,
+       holding the utility of the item (nu), the utility of the items after it (nru) and the position of the element of
+       the preceding item (ppos), which links the elements of one transaction; a later transaction with the same
+       kept items, in any input order, is added to these elements, which merges the two transactions. The same scan fills the EUCS, a nested
+       dictionary that maps every pair :math:`(x, y)`, :math:`y` after :math:`x`, to the sum of the transaction
+       utilities, after the removal of the discarded items, of the transactions that contain both.
+    3. *Search.* Every CUL :math:`X` of the extension list of the current prefix (initially the CULs of the items) is a
+       candidate. It is output as a HUI if :math:`nu(X) + cu(X) \geq minUtil`, and it is extended only if
+       :math:`nu(X) + nru(X) + cu(X) + cru(X) \geq minUtil`; this pruning is safe, since the sum bounds the utility of
+       every itemset that extends :math:`X` with later items (the remaining-utility property).
+    4. *Construction of the extension CULs.* For every later item :math:`y` of the list, the CUL of
+       :math:`X \cup \{y\}` is built by a merge of the element lists of :math:`X` and :math:`y` on the transaction
+       identifier. Two conditions discard :math:`y` before or during the merge: (i) the EUCS entry of the last item of
+       :math:`X` and :math:`y` is below minUtil, which is safe because TWU is anti-monotone; (ii) the local bound, which
+       starts at :math:`nu + nru + cu + cru` of :math:`X` and decreases by :math:`nu + nru` of every element of
+       :math:`X` whose transactions do not contain :math:`y`, falls below minUtil, which is safe because the remaining
+       value still bounds the utility of every itemset that contains :math:`X \cup \{y\}`. An element of :math:`X`
+       whose transactions contain every extension item that is still kept is closed: its utilities are added to the
+       sums :math:`cu`, :math:`cru` and :math:`cpu` (closed prefix utility) of the extension CULs instead of being
+       stored as elements. Elements with the same set of extension items are merged into one, found through a hash
+       table.
+    5. *Recursion and termination.* The search recurses on the list of the extension CULs that were kept, and a branch
+       ends when the list is empty. The HUIs, with their items in ascending order of TWU joined by a tab, are returned
+       by :meth:`getPatterns`.
+
+    *Implementation.* A third array of the code (``cutil``) holds, for every :math:`y`, the closed sums of :math:`X`
+    plus :math:`nu + nru` of every element of :math:`X` that contains at least one kept extension item. It is therefore
+    at least the local bound of condition (ii) for every :math:`y` that survives the merge, so that its final test
+    never discards an item.
+
+    *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
+    jam 13, so jam is discarded and the order is butter, milk, bread. Transactions 2 and 5, and transactions 1 and 4,
+    have the same items and are merged, which gives the CULs butter (nu 16, nru 15, two elements), milk (nu 14,
+    nru 7) and bread (nu 9, nru 0); the EUCS holds butter-milk 25, butter-bread 31 and milk-bread 33. {butter} is
+    not a HUI (16), but its bound 31 reaches minUtil. Its merged element of transactions 2 and 5 contains both milk
+    and bread, so that it is closed: the CUL of {butter, milk} has no element and :math:`cu = 22`, and that of
+    {butter, bread} has the element of transaction 3 (nu 6) and :math:`cu = 15`, so that its utility is 21; the
+    recursion yields {butter, milk, bread} with :math:`cu = 25`. {milk} (14, bound 21) yields {milk, bread} (21),
+    whereas {bread} (bound 9) is not extended. The seven CULs visited are the candidates counted by
+    :meth:`getNumberOfCandidates`, and four of them are HUIs.
+
     References
     ----------
     .. [1] S. Krishnamoorthy, "HMiner: Efficiently mining high utility itemsets," *Expert Systems with
@@ -206,10 +295,10 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     High Utility patterns were generated successfully using HMiner algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
-    'butter\tbread' '21'
-    'butter\tmilk' '22'
-    'butter\tmilk\tbread' '25'
-    'milk\tbread' '21'
+    'butter\tbread' 21
+    'butter\tmilk' 22
+    'butter\tmilk\tbread' 25
+    'milk\tbread' 21
 
     The same database can be given as a data frame with the columns ``Transactions``, ``Utilities`` and
     ``UtilitySum``. The patterns can be written to a file, or returned as a data frame with the columns ``Patterns`` and
@@ -226,16 +315,13 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilityPattern.basic.HMiner inputFile outputFile minUtil [sep]
     """
+    _frameStyle = 'spaced'
+    _lineEnd = '\n'
 
     _startTime = float()
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
-    _Database = {}
-    _transactions = []
-    _utilities = []
-    _utilitySum = []
     _iFile = " "
     _oFile = " "
     _minUtil = 0
@@ -243,9 +329,14 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     _memoryUSS = float()
     _memoryRSS = float()
 
-    def __init__(self, iFile1, minUtil, sep="\t"):
-        super().__init__(iFile1, minUtil, sep)
-        self.oFile = None
+    @_renamedParameters('iFile1')
+    def __init__(self, iFile, minUtil, sep="\t"):
+        self._Database = {}
+        self._transactions = []
+        self._utilities = []
+        self._utilitySum = []
+        super().__init__(iFile, minUtil, sep)
+        self._oFile = None
         self._huiCount = 0
         self._candidates = 0
         self._mapOfTWU = {}
@@ -279,7 +370,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
 
         :type o1: _FFList
 
-        :return: Comparision Value
+        :return: Comparison Value
 
         :rtype: int
         """
@@ -296,6 +387,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         self._transactions, self._utilities, self._utilitySum = [], [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'HMiner', 'utility')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -309,7 +401,9 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
             if _ab._validators.url(self._iFile):
                 #print("hey")
                 data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self._sep):
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -321,7 +415,9 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self._sep):
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             items = parts[0].split(self._sep)
@@ -329,19 +425,8 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                             utilities = parts[2].split(self._sep)
                             self._utilities.append(utilities)
                             self._utilitySum.append(int(parts[1]))
-                except IOError:
-                    print("File Not Found")
-                    quit()
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def mine(self):
         """Mine the complete set of high utility patterns from the input database.
@@ -393,7 +478,6 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
             utilities = self._utilities[line]
             ru = 0
             newTwu = 0
-            tx_key = []
             revisedTrans = []
             for i in range(0, len(items)):
                 pair = _Pair()
@@ -401,10 +485,11 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                 pair.utility = int(utilities[i])
                 if self._mapOfTWU.get(pair.item) >= self._minUtil:
                     revisedTrans.append(pair)
-                    tx_key.append(pair.item)
                     newTwu += pair.utility
             revisedTrans.sort(key=_ab._functools.cmp_to_key(self._HMiner))
-            tx_key1 = tuple(tx_key)
+            # the key is the sequence of the kept items in the processing order, so that transactions with the same
+            # items are merged whatever the order of their items in the input
+            tx_key1 = tuple(pair.item for pair in revisedTrans)
             if len(revisedTrans) > 0:
                 if tx_key1 not in hashTable.keys():
                     hashTable[tx_key1] = len(mapItemsToCUList[revisedTrans[len(revisedTrans) - 1].item].elements)
@@ -456,11 +541,11 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     def _ExploreSearchTree(self, prefix, uList, minutil):
         """
         A method to find all high utility itemSets
-        :parm prefix:it represents all items in prefix
+        :param prefix:it represents all items in prefix
         :type prefix:list
-        :parm uList:projected Utility list
+        :param uList:projected Utility list
         :type uList: lists
-        :parm minutil:user minUtil
+        :param minutil:user minUtil
         :type minutil:int
         """
         for i in range(0, len(uList)):
@@ -479,17 +564,17 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     def _construcCUL(self, x, culs, st, minutil, length):
         """
         A method to construct CUL's database
-        :parm x: Compact utility list
+        :param x: Compact utility list
         :type x: Node
-        :parm culs:list of Compact utility list
+        :param culs:list of Compact utility list
         :type culs:lists
-        :parm st: starting pos of culs
+        :param st: starting pos of culs
         :type st:int
-        :parm minutil: user minUtil
+        :param minutil: user minUtil
         :type minutil:int
-        :parm length: length of x
+        :param length: length of x
         :type length:int
-        :return: projectd database of list X
+        :return: projected database of list X
         :rtype: list
         """
         excul = []
@@ -572,21 +657,21 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     def _UpdateCLosed(self, x, culs, st, excul, newT, ex, ey_tid, length):
         """
         A method to update closed values
-        :parm x: Compact utility list
+        :param x: Compact utility list
         :type x: lists
-        :parm culs:list of Compact utility list
+        :param culs:list of Compact utility list
         :type culs:lists
-        :parm st: starting pos of culs
+        :param st: starting pos of culs
         :type st:int
-        :parm excul: list of culs
+        :param excul: list of culs
         :type excul: list
-        :parm newT:transaction to be updated
+        :param newT:transaction to be updated
         :type newT:list
-        :parm ex: element ex
+        :param ex: element ex
         :type ex:element
-        :parm ey_tid:list of tss
+        :param ey_tid:list of tss
         :type ey_tid:ts
-        :parm length: length of x
+        :param length: length of x
         :type length:int
         """
         nru = 0
@@ -604,21 +689,21 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
 
         :Attributes:
 
-        :parm z: Compact utility list
+        :param z: Compact utility list
         :type z: lists
-        :parm culs:list of Compact utility list
+        :param culs:list of Compact utility list
         :type culs:lists
-        :parm st: starting pos of culs
+        :param st: starting pos of culs
         :type st:int
-        :parm excul:list of culs
+        :param excul:list of culs
         :type excul:list
-        :parm newT:transaction to be updated
+        :param newT:transaction to be updated
         :type newT:list
-        :parm ex: element ex
+        :param ex: element ex
         :type ex:element
-        :parm duppos: position of z in excul
+        :param duppos: position of z in excul
         :type duppos:int
-        :parm ey_tid:list of tss
+        :param ey_tid:list of tss
         :type ey_tid:ts
         """
         nru = 0
@@ -637,13 +722,13 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     def _saveitemSet(self, prefix, prefixLen, item, utility):
         """
         A method to save itemSets
-        :parm prefix: it represents all items in prefix
+        :param prefix: it represents all items in prefix
         :type prefix :list
-        :parm prefixLen: length of prefix
+        :param prefixLen: length of prefix
         :type prefixLen:int
-        :parm item:item
+        :param item:item
         :type item: int
-        :parm utility:utility of itemSet
+        :param utility:utility of itemSet
         :type utility:int
         """
         self._huiCount += 1
@@ -651,92 +736,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         for i in range(0, prefixLen):
             res += str(prefix[i]) + "\t"
         res += str(item)
-        self._finalPatterns[str(res)] = str(utility)
-
-    def getPatternsAsDataFrame(self):
-        """Return the high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (str) -- utility of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-        return dataFrame
-
-    def getPatterns(self):
-        """Return the high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s\n" % patternsAndSupport)
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-    
-    def printResults(self):
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+        self._finalPatterns[str(res)] = utility
 
 
 if __name__ == "__main__":

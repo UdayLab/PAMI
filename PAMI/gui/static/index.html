@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PAMI</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="sidebar" aria-label="Chats">
+  <div class="brand">PAMI</div>
+  <button id="newChat" class="primary">New chat</button>
+  <div id="chats"></div>
+  <button id="memory">Memory</button>
+  <button id="manageModels">Language models</button>
+</nav>
+<main>
+  <header>
+    <button id="toggle" class="quiet" aria-label="Show or hide the chats">&#9776;</button>
+    <h1 id="title"></h1>
+    <button id="rename" class="quiet">Rename</button>
+    <button id="deleteChat" class="quiet">Delete</button>
+  </header>
+  <div id="banner" hidden></div>
+  <section id="log" aria-live="polite"></section>
+  <footer>
+    <div id="datasets"></div>
+    <form id="composer">
+      <textarea id="text" rows="2" aria-label="Message"
+                placeholder="What do you want to learn from your data?"></textarea>
+      <div class="row">
+        <button type="button" id="attach">Add dataset</button>
+        <button type="button" id="manual">Run an algorithm</button>
+        <span class="space"></span>
+        <select id="model" aria-label="Language model"></select>
+        <button type="submit" id="send" class="primary">Send</button>
+      </div>
+    </form>
+    <input type="file" id="file" multiple hidden>
+  </footer>
+</main>
+<dialog id="dialog"></dialog>
+<script src="app.js"></script>
+</body>
+</html>

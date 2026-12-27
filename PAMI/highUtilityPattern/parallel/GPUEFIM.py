@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -30,7 +30,6 @@ import mmap
 import psutil
 import cupy as cp
 import numpy as np
-from deprecated import deprecated
 
 searchGPU = cp.RawKernel(r'''
 
@@ -99,11 +98,17 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
 ''', 'searchGPU')
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
-class GPUEFIM(CandidatePatternsMixin):
+@_deprecatedAttributes(Patterns='_patterns', indexesEnd='_indexesEnd', indexesStart='_indexesStart',
+                       inputFile='_inputFile', items='_items', memoryRSS='_memoryRSS', memoryUSS='_memoryUSS',
+                       minUtil='_minUtil', numTransactions='_numTransactions', rename='_rename', runtime='_runtime',
+                       secondaryLen='_secondaryLen', sep='_sep', start='_start', utils='_utils')
+class GPUEFIM(_TabularPatternMiner):
 
     r"""High utility pattern mining with EFIM on a CUDA GPU.
 
@@ -114,7 +119,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
     Parameters
     ----------
-    inputFile : str or os.PathLike
+    iFile : str or os.PathLike
         Input utility database: the name of a file. Each line of a text file is one transaction of the form
         ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
         and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
@@ -130,6 +135,39 @@ class GPUEFIM(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with
+       ``PAMI.constraints.check("PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM", ...)``, which raises
+       :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
+       or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
+       every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can
+       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``outputFile`` of save() (use ``outFile``).
+       They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -150,12 +188,6 @@ class GPUEFIM(CandidatePatternsMixin):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    The module requires an NVIDIA GPU with CUDA and the package ``cupy``; a CUDA kernel computes, for all
-    candidates of one level at once, their utility and the local and subtree utilities of their extensions, one thread
-    per (merged) transaction. Items whose TWU is below minUtil are removed and renamed in descending order of TWU, and
-    transactions with the same items are merged. The utilities are accumulated in 32-bit unsigned integers, so that the
-    utility of a pattern must stay below :math:`2^{32}`.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -173,6 +205,48 @@ class GPUEFIM(CandidatePatternsMixin):
     :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
     {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    How it works
+    ------------
+    GPUEFIM performs the level-wise search of efimParallel without building projected databases: every level scans the
+    whole merged database on the GPU once, for all candidates of the level together. The module requires an NVIDIA GPU
+    with CUDA and the package ``cupy``. The algorithm has the following steps.
+
+    1. *TWU and renaming.* As in efimParallel, one scan of the file computes the TWU of every item, the items whose TWU
+       is below minUtil are removed, the others receive the codes :math:`n, n - 1, \ldots, 1` in descending order of
+       TWU, and the items of every transaction are sorted by ascending code (ascending TWU).
+    2. *Merged database on the GPU.* Transactions with the same set of items are merged by summing their utilities,
+       and the merged transactions are concatenated into two ``uint32`` arrays, the codes and the utilities of their
+       items, with the start and end position of every transaction; these arrays are copied to the GPU once. The same
+       pass computes the subtree utility :math:`su(\emptyset, z)` of every item; the items with
+       :math:`su(\emptyset, z) \geq minUtil` are the primary items of the first level, and every item is secondary.
+    3. *Candidates of a level.* Every itemset :math:`\alpha` of the current level carries its primary items and a 0/1
+       vector of its secondary items; each candidate is :math:`\alpha \cup \{e\}` for a primary item :math:`e` of
+       :math:`\alpha`, and it refers to the secondary vector of :math:`\alpha`.
+    4. *Kernel.* One CUDA thread processes one merged transaction :math:`T` for all candidates. Since the candidate and
+       the transaction are both sorted by code, one left-to-right scan decides whether :math:`T` contains the candidate
+       :math:`\beta` and yields :math:`u(\beta, T)`, which is added atomically to :math:`u(\beta)`. For every secondary
+       item :math:`z` of :math:`\alpha` after the last item of :math:`\beta` in :math:`T`, the thread then adds
+       :math:`u(\beta, T)` plus the utilities of all such items to :math:`lu(\beta, z)`, and :math:`u(\beta, T)` plus
+       the utilities of :math:`z` and of the items after it to :math:`su(\beta, z)`.
+    5. *Pruning.* The host copies the results back: :math:`\beta` is a HUI if :math:`u(\beta) \geq minUtil`, its items
+       with :math:`su(\beta, z) \geq minUtil` are its primary items and its items with :math:`lu(\beta, z) \geq minUtil`
+       form its secondary vector. These are the bounds of EFIM, so that the pruning loses no HUI [1]_.
+    6. *Termination.* Every :math:`\beta` with a primary item enters the next level, and the search stops when no
+       candidate has one. The codes are decoded into tuples of item names, which :meth:`getPatterns` returns.
+
+    *Implementation.* The utilities are accumulated in 32-bit unsigned integers, so that the utility of a pattern
+    must stay below :math:`2^{32}`, and every thread allocates a buffer for one candidate on the device heap. The work
+    of a level is proportional to the number of its candidates times the total length of the merged transactions,
+    since no transaction is removed from the scans of deeper levels.
+
+    *Running example* (the database of the Examples, minUtil = 20). The example was not executed here, since it needs
+    a CUDA GPU; the values below are those of efimParallel on the same database, which are the same by construction,
+    since both programs use the same renaming, merging and bounds. Jam is removed, the merged database has the three
+    transactions (milk 4, bread 4), (butter 12, milk 10, bread 3) and (butter 4, bread 2), and the subtree utilities
+    butter 31, milk 21 and bread 9 make butter and milk the primary items of the first level. The levels evaluate
+    {butter} (16) and {milk} (14); then {butter, milk} (22), {butter, bread} (21) and {milk, bread} (21); and finally
+    {butter, milk, bread} (25), so that six candidates are counted and four HUIs are found.
 
     References
     ----------
@@ -199,34 +273,36 @@ class GPUEFIM(CandidatePatternsMixin):
     >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame()  # doctest: +SKIP
 
-    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and writes the
-    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+    From a terminal, the program reads ``iFile``, mines it with the integer ``minUtil`` and writes the
+    patterns to ``outFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
        $ python -m PAMI.highUtilityPattern.parallel.GPUEFIM inputFile outputFile minUtil [sep]
     """
+    _resultsTitle = 'Total number of High Utility Patterns'
 
-    def __init__(self, inputFile, minUtil, sep = '\t'):
-        # self.runtime = None
-        # self.memoryUSS = None
-        # self.memoryRSS = None
-        # self.start = None
-        # self.numTransactions = None
-        # self.indexesEnd = None
-        # self.secondaryLen = None
-        # self.indexesStart = None
-        # self.utils = None
-        # self.items = None
-        self.inputFile = inputFile
-        self.minUtil = minUtil
-        self.sep = sep
-        self.Patterns = {}
-        self.rename = {}
+    @_renamedParameters('inputFile')
+    def __init__(self, iFile, minUtil, sep = '\t'):
+        # self._runtime = None
+        # self._memoryUSS = None
+        # self._memoryRSS = None
+        # self._start = None
+        # self._numTransactions = None
+        # self._indexesEnd = None
+        # self._secondaryLen = None
+        # self._indexesStart = None
+        # self._utils = None
+        # self._items = None
+        self._inputFile = iFile
+        self._minUtil = minUtil
+        self._sep = sep
+        self._patterns = {}
+        self._rename = {}
 
 
     # Read input file
-    def read_file(self):
+    def _readFile(self):
         """
         Read the input file and return the filtered transactions, primary items, and secondary items.
 
@@ -239,12 +315,16 @@ class GPUEFIM(CandidatePatternsMixin):
         file_data = []
         twu = {}
 
-        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
-            for line in f:
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'GPUEFIM', 'utility', _dbIO.UTILITY),
+                                self._sep) as f:
+            for line in _dbIO.utilityLines(f, self._sep):
+                if not line.strip():
+                    continue
                 line = line.strip().split(":")
                 
                 # Parse and process the line
-                line = [x.split(self.sep) for x in line]
+                line = [x.split(self._sep) for x in line]
                 weight = int(line[1][0])
 
                 # Update file data with the parsed items
@@ -257,7 +337,7 @@ class GPUEFIM(CandidatePatternsMixin):
                         twu[k] += weight
 
         # Filter TWU dictionary based on minUtil (minimum utility threshold)
-        twu = {k: v for k, v in twu.items() if v >= self.minUtil}
+        twu = {k: v for k, v in twu.items() if v >= self._minUtil}
 
         # Sort TWU items by utility
         twu = {k: v for k, v in sorted(twu.items(), key=lambda item: item[1], reverse=True)}
@@ -266,10 +346,10 @@ class GPUEFIM(CandidatePatternsMixin):
         t = len(twu)
         for k in twu.keys():
             strToInt[k] = t
-            self.rename[t] = k
+            self._rename[t] = k
             t -= 1
 
-        secondary = set(self.rename.keys())
+        secondary = set(self._rename.keys())
 
         # Filter and sort transactions
         subtree = {}
@@ -318,20 +398,22 @@ class GPUEFIM(CandidatePatternsMixin):
 
         indexesStart.pop()
 
-        self.items = cp.array(items, dtype=np.uint32)
-        self.utils = cp.array(utils, dtype=np.uint32)
-        self.indexesStart = cp.array(indexesStart, dtype=np.uint32)
-        self.indexesEnd = cp.array(indexesEnd, dtype=np.uint32)
+        self._items = cp.array(items, dtype=np.uint32)
+        self._utils = cp.array(utils, dtype=np.uint32)
+        self._indexesStart = cp.array(indexesStart, dtype=np.uint32)
+        self._indexesEnd = cp.array(indexesEnd, dtype=np.uint32)
 
-        primary = [key for key in subtree.keys() if subtree[key] >= self.minUtil]
+        primary = [key for key in subtree.keys() if subtree[key] >= self._minUtil]
 
         # secondary is from 0 to len(secondary) - 1
         secondary = [i for i in range(len(secondary) + 1)]
 
-        self.secondaryLen = len(secondary)
-        self.numTransactions = len(filtered_transactions)
+        self._secondaryLen = len(secondary)
+        self._numTransactions = len(filtered_transactions)
         
         return primary, secondary
+
+    read_file = _deprecatedMethod('_readFile', 'read_file')
 
     def search(self, collection):
         """
@@ -356,7 +438,7 @@ class GPUEFIM(CandidatePatternsMixin):
                 secondaries.extend(item[2])
 
             candidateSize = len(collection[0][0]) + 1
-            self._recordCandidates(tuple(self.rename[x] for x in candidate) for candidate in candidates)
+            self._recordCandidates(tuple(self._rename[x] for x in candidate) for candidate in candidates)
             numCandidates = len(candidates)
             # print("Candidates: ", numCandidates)
 
@@ -369,8 +451,8 @@ class GPUEFIM(CandidatePatternsMixin):
             secondaryReference = cp.array(secondaryReference, dtype=np.uint32)
 
             costs = cp.zeros(numCandidates, dtype=np.uint32)
-            localUtil = cp.zeros(numCandidates * self.secondaryLen, dtype=np.uint32)
-            subtreeUtil = cp.zeros(numCandidates * self.secondaryLen, dtype=np.uint32)
+            localUtil = cp.zeros(numCandidates * self._secondaryLen, dtype=np.uint32)
+            subtreeUtil = cp.zeros(numCandidates * self._secondaryLen, dtype=np.uint32)
 
             # items, utils, indexesStart, indexesEnd, numTransactions
             # candidates, candidateSize, numCandidates,
@@ -378,13 +460,13 @@ class GPUEFIM(CandidatePatternsMixin):
             # secondaryReference, secondaries, numSecondaries
 
             numOfThreads = 32
-            numOfBlocks = self.numTransactions // numOfThreads + 1
+            numOfBlocks = self._numTransactions // numOfThreads + 1
 
             searchGPU((numOfBlocks,), (numOfThreads,), 
-                    (self.items, self.utils, self.indexesStart, self.indexesEnd, self.numTransactions,
+                    (self._items, self._utils, self._indexesStart, self._indexesEnd, self._numTransactions,
                         candidates, candidateSize, numCandidates,  
                         costs, localUtil, subtreeUtil,
-                        secondaryReference, secondaries, self.secondaryLen))
+                        secondaryReference, secondaries, self._secondaryLen))
             cp.cuda.runtime.deviceSynchronize()
 
             # get results from GPU
@@ -395,25 +477,25 @@ class GPUEFIM(CandidatePatternsMixin):
 
             # resize candidates
             candidates = np.resize(candidates, (numCandidates, candidateSize))
-            localUtil = np.resize(localUtil, (numCandidates, self.secondaryLen))
-            subtreeUtil = np.resize(subtreeUtil, (numCandidates, self.secondaryLen))
+            localUtil = np.resize(localUtil, (numCandidates, self._secondaryLen))
+            subtreeUtil = np.resize(subtreeUtil, (numCandidates, self._secondaryLen))
 
             newCollections = []
             #  collection = [[[], primary, secondary]]  
 
             for i in range(numCandidates):
                 # print(candidates[i], costs[i], subtreeUtil[i], localUtil[i])
-                if costs[i] >= self.minUtil:
-                    self.Patterns[tuple(candidates[i])] = costs[i]
+                if costs[i] >= self._minUtil:
+                    self._patterns[tuple(candidates[i])] = costs[i]
                 
                 newSubtreeUtil = []
                 for j in range(len(subtreeUtil[i])):
-                    if subtreeUtil[i][j] >= self.minUtil:
+                    if subtreeUtil[i][j] >= self._minUtil:
                         newSubtreeUtil.append(j)
                 if len(newSubtreeUtil) > 0:
                     newLocalUtil = []
                     for j in range(len(localUtil[i])):
-                        if localUtil[i][j] >= self.minUtil:
+                        if localUtil[i][j] >= self._minUtil:
                             newLocalUtil.append(1)
                         else:
                             newLocalUtil.append(0)
@@ -425,21 +507,22 @@ class GPUEFIM(CandidatePatternsMixin):
             collection = newCollections
 
 
-    def save(self, outputFile, fileFormat="csv"):
+    @_renamedParameters('outputFile')
+    def save(self, outFile, fileFormat="csv"):
         """Write the high utility patterns to a file.
 
         Parameters
         ----------
-        outputFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outputFile, fileFormat)
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        with open(outputFile, 'w') as f:
-            for key, value in self.Patterns.items():
+        with open(outFile, 'w') as f:
+            for key, value in self._patterns.items():
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 f.write(joined)
 
@@ -454,19 +537,8 @@ class GPUEFIM(CandidatePatternsMixin):
             * ``Utility`` (numpy.uint32) -- utility of the pattern
         """
         import pandas as pd
-        data = [[" ".join(key), value] for key, value in self.Patterns.items()]
+        data = [[" ".join(key), value] for key, value in self._patterns.items()]
         return pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of high utility patterns from the input database.
@@ -486,28 +558,28 @@ class GPUEFIM(CandidatePatternsMixin):
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
-        self.start = time.time()
-        self.Patterns = {}
-        self.rename = {}
+        self._start = time.time()
+        self._patterns = {}
+        self._rename = {}
 
-        primary, secondary = self.read_file()
+        primary, secondary = self._readFile()
 
         collection = [[[], primary, secondary]]
 
         self.search(collection)
 
-        self.memoryRSS = ps.memory_info().rss
-        self.memoryUSS = ps.memory_full_info().uss
+        self._memoryRSS = ps.memory_info().rss
+        self._memoryUSS = ps.memory_full_info().uss
 
         end = time.time()
-        self.runtime = end - self.start
+        self._runtime = end - self._start
 
         newPatterns = {}
-        for key, value in self.Patterns.items():
-            newKey = tuple([self.rename[x] for x in key])
+        for key, value in self._patterns.items():
+            newKey = tuple([self._rename[x] for x in key])
             newPatterns[newKey] = value
 
-        self.Patterns = newPatterns
+        self._patterns = newPatterns
         print("High Utility patterns were generated successfully using GPUEFIM algorithm")
 
 
@@ -519,7 +591,7 @@ class GPUEFIM(CandidatePatternsMixin):
         dict
             Maps each pattern (tuple of str, the items of the pattern) to the utility of the pattern (numpy.uint32).
         """
-        return self.Patterns
+        return self._patterns
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -529,35 +601,7 @@ class GPUEFIM(CandidatePatternsMixin):
         float
             Runtime in seconds.
         """
-        return self.runtime
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.memoryUSS
-
-    
-    def printResults(self):
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+        return self._runtime
 
 
 if __name__ == "__main__":

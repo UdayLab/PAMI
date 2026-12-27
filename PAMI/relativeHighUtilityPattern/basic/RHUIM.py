@@ -7,25 +7,25 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
 """
 
 import pandas as pd
-from deprecated import deprecated
 from PAMI.relativeHighUtilityPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class _Transaction:
@@ -164,10 +164,10 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
 
     def __init__(self, datasetPath: str, sep: str) -> None:
+        self.transactions = []
         self.strToInt = {}
         self.intToStr = {}
         self.cnt = 1
@@ -182,6 +182,7 @@ class _Dataset:
         self.transactions = []
         itemsets, utilities, utilityValues = [], [], []
         if isinstance(datasetPath, _ab._pd.DataFrame):
+            _dbIO.checkColumns(datasetPath, 'RHUIM', 'utility')
             utilities, data, utilityValues = [], [], []
             if datasetPath.empty:
                 print("its empty..")
@@ -197,7 +198,9 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self.sep):
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
                     transactionUtility = int(trans_list[1])
@@ -209,7 +212,9 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self.sep):
+                            if not line.strip():
+                                continue
                             trans_list = line.strip().split(':')
                             transactionUtility = int(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
@@ -218,9 +223,8 @@ class _Dataset:
                             utilityString = [x for x in utilityString if x]
                             self.transactions.append(
                                 self.createTransaction(itemsString, utilityString, transactionUtility))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def createTransaction(self, itemSet: list, utilities: list, utilitySum: int) -> _Transaction:
         """
@@ -269,10 +273,11 @@ class _Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
-class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
+@_deprecatedAttributes(oFile='_oFile')
+class RHUIM(_ab._utilityPatterns):
     r"""Relative high utility pattern mining with the RHUIM algorithm.
 
     RHUIM (Relative High Utility Itemset Miner) [1]_ discovers the complete set of relative high utility itemsets
@@ -304,6 +309,40 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("RHUIM", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``minUR``: a number in (0, 100] (percent).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -330,10 +369,6 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     none of the items (it is null-invariant). In this implementation the ratio of a single item is 1. An itemset is an RHUI if
     :math:`u(X) \geq minUtil` and :math:`100 \cdot ur(X) \geq minUR`.
 
-    The search is that of EFIM, with transaction merging and the local and subtree utilities as bounds. In addition, an
-    item is kept as a primary (secondary) item of a projection only if its subtree (local) utility divided by the summed
-    utilities of the prefix and of the item reaches minUR / 100.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -356,6 +391,60 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     and {butter, milk} (22/30 = 0.733), whereas {bread, butter, milk} (25/39 = 0.641) fails minUR.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility and the utility ratio of the pattern (list of an int and a float). :meth:`getPatternsAsDataFrame` returns
+    the columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``UtilityRatio``:
+
+    * ``Utility`` (int) -- utility of the pattern
+    * ``UtilityRatio`` (float) -- utility ratio of the pattern
+
+    How it works
+    ------------
+    RHUIM performs the depth-first search of EFIM over projected databases, using transaction merging and the
+    local and subtree utilities as upper bounds, and it additionally divides these bounds by the summed item
+    utilities of each extension so that minUR prunes the search as well. The algorithm has the following steps.
+
+    1. *Local utility of the items.* One scan of the database computes, with a utility-bin array, the TWU (the
+       local utility at the root) of every item. The items whose TWU is below minUtil are removed from the
+       transactions, since no superset of them is a HUI, and the remaining items are renamed in ascending order of
+       TWU, which fixes the order :math:`\succ` in which the patterns are extended.
+    2. *Sorting and subtree utility.* The transactions are sorted so that identical transactions are adjacent, and
+       empty transactions are dropped. A second utility-bin scan computes the utility :math:`u(\{i\})` of every
+       item and its subtree utility :math:`su(\{i\})`, the sum, over the transactions that contain :math:`i`, of the
+       utility of :math:`i` and of the items that follow it. The tests of step 4 are applied with the empty prefix,
+       for which :math:`U_i = u(\{i\})`: an item is a primary item of the root if :math:`su(\{i\}) \geq minUtil` and
+       :math:`100 \cdot su(\{i\}) / u(\{i\}) \geq minUR`, and a secondary item if its TWU satisfies the same two
+       conditions.
+    3. *Projection and merging.* For every primary item :math:`e` of a prefix :math:`P`, the transactions of
+       :math:`P` that contain :math:`e` are projected onto the items after :math:`e`, and consecutive projected
+       transactions with the same items are merged by adding their utilities. The utility :math:`u(P \cup \{e\})` is
+       accumulated during the projection, and :math:`P \cup \{e\}` is the candidate whose utility and utility ratio
+       are tested; it is output if :math:`u(P \cup \{e\}) \geq minUtil` and
+       :math:`100 \cdot ur(P \cup \{e\}) \geq minUR`.
+    4. *Bounds of the extensions.* A utility-bin scan of the projected database computes, for every secondary item
+       :math:`k` after :math:`e`, the local utility :math:`lu(P \cup \{e\}, k)` and the subtree utility
+       :math:`su(P \cup \{e\}, k)`. With :math:`U_k = \sum_{i \in P \cup \{e, k\}} u(\{i\})`, the item :math:`k` becomes
+       a primary item if :math:`su \geq minUtil` and :math:`100 \cdot su / U_k \geq minUR`, and it remains a
+       secondary item if the same two conditions hold for :math:`lu`; otherwise it is removed from the branch.
+    5. *Recursion and termination.* The search recurses on :math:`P \cup \{e\}` with the new primary and secondary
+       items, and a branch ends when it has no primary item.
+
+    *Pruning.* The bounds are safe because, for every extension :math:`Z` of :math:`P \cup \{e, k\}` in the order
+    :math:`\succ`, :math:`u(Z) \leq su(P \cup \{e\}, k) \leq lu(P \cup \{e\}, k)`, as in EFIM, whereas the
+    denominator of :math:`ur(Z)` is at least :math:`U_k`, since it adds the utilities of more items. Hence
+    :math:`ur(Z) \leq su / U_k`, and an item that fails either condition cannot complete an RHUI. At the root both
+    ratio bounds are at least 1, since :math:`su(\{i\}) \geq u(\{i\})`, so that the ratio test prunes there only
+    if minUR exceeds 100, in which case no itemset is an RHUI.
+
+    *Running example* (the database of the Examples, minUtil = 20, minUR = 70). The TWUs are bread 49, milk 43,
+    butter 31 and jam 13, so jam is removed and the order is butter, milk, bread. The subtree utilities are butter 31,
+    milk 21 and bread 9, so butter and milk are the primary items. In the projection of {butter}, milk has subtree
+    utility 25 and ratio bound :math:`25 / (16 + 14) = 0.83`, and bread has 21 and :math:`21 / (16 + 9) = 0.84`; both
+    are explored, yielding {butter, milk} (22, 0.733) and {butter, bread} (21, 0.84). In the projection of
+    {butter, milk}, bread has subtree utility 25 but ratio bound :math:`25 / 39 = 0.64`, so {butter, milk, bread} is
+    pruned without being tested. The projection of {milk} yields {milk, bread} (21, 0.913). The candidates are
+    {butter}, {milk} and these three pairs, so :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------
@@ -395,24 +484,16 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.relativeHighUtilityPattern.basic.RHUIM inputFile outputFile minUtil minUR [sep]
     """
+    _resultsTitle = 'Total number of Relative Utility Patterns'
+    _textStyle = 'stripped'
 
-    _relativeHighUtilityItemSets = []
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _singleItemSetsUtilities = {}
-    _strToInt = {}
-    _intToStr = {}
-    _temp = [0] * 5000
     _patternCount = int()
     _maxMemory = 0
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
-    oFile = " "
+    _oFile = " "
     _nFile = " "
     _lno = 0
     _sep = "\t"
@@ -423,15 +504,17 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     _dataset = None
 
     def __init__(self, iFile: str, minUtil: int, minUR: float, sep: str = "\t") -> None:
+        self._temp = [0] * 5000
+        self._relativeHighUtilityItemSets = []
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._singleItemSetsUtilities = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._finalPatterns = {}
         super().__init__(iFile, minUtil, minUR, sep)
-
-    def startMine(self) -> None:
-        """Mine the complete set of relative high utility patterns.
-
-        Kept for compatibility; it calls :meth:`mine`.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of relative high utility patterns from the input database.
@@ -484,10 +567,20 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 emptyTransactionCount += 1
         self._dataset.transactions = self._dataset.transactions[emptyTransactionCount:]
         self._useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(self._dataset)
+        # the ratio test of the extensions is applied at the root as well: with an empty prefix, the summed utility
+        # of the items of an extension of {item} is at least u({item})
+        rootItemsToKeep = []
         itemsToExplore = []
         for item in itemsToKeep:
-            if self._utilityBinArraySU[item] >= _minUtil:
+            singleUtility = self._singleItemSetsUtilities[item]
+            if self._utilityBinArraySU[item] >= _minUtil and \
+                    self._utilityBinArraySU[item] / singleUtility * 100 >= _minUR:
                 itemsToExplore.append(item)
+                rootItemsToKeep.append(item)
+            # at the root the local utility is the TWU, stored under the name of the item before the renaming
+            elif self._utilityBinArrayLU[self._newNamesToOldNames[item]] / singleUtility * 100 >= _minUR:
+                rootItemsToKeep.append(item)
+        itemsToKeep = rootItemsToKeep
         utilitySum = 0
         self._backTrackingRHUIM(self._dataset.getTransactions(), itemsToKeep, itemsToExplore, 0, utilitySum)
         self._endTime = _ab._time.time()
@@ -518,7 +611,13 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: None
         """
         self._candidateCount += len(itemsToExplore)
-        for idx, e in enumerate(itemsToExplore):
+        # the primary items are a subsequence of the secondary items, so that the position of each primary item
+        # among the secondary items is found by advancing one pointer
+        positionInKeep = -1
+        for e in itemsToExplore:
+            positionInKeep += 1
+            while itemsToKeep[positionInKeep] != e:
+                positionInKeep += 1
             transactionsPe = []
             utilityPe = 0
             utilitySumPe = utilitySumP + self._singleItemSetsUtilities[e]
@@ -575,10 +674,11 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             utility_ratio_pe = float(utilityPe / utilitySumPe)
             if (utilityPe >= self._minUtil) and (utility_ratio_pe * 100 >= self._minUR):
                 self._output(prefixLength, utilityPe, utility_ratio_pe)
-            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, idx, itemsToKeep)
+            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, positionInKeep, itemsToKeep)
             newItemsToKeep = []
             newItemsToExplore = []
-            for l in range(idx + 1, len(itemsToKeep)):
+            # the extensions of P U {e} are the secondary items after e
+            for l in range(positionInKeep + 1, len(itemsToKeep)):
                 itemK = itemsToKeep[l]
                 utility_sum_pek = utilitySumPe + self._singleItemSetsUtilities[itemK]
                 subtree_utility_ratio = float(self._utilityBinArraySU[itemK] / utility_sum_pek)
@@ -588,7 +688,9 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     newItemsToKeep.append(itemK)
                 elif self._utilityBinArrayLU[itemK] >= self._minUtil and local_utility_ratio * 100 >= self._minUR:
                     newItemsToKeep.append(itemK)
-            self._backTrackingRHUIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1, utilitySumPe)
+            if len(transactionsPe) != 0:
+                self._backTrackingRHUIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1,
+                                        utilitySumPe)
 
     def _useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe: list, j: int, itemsToKeep: list) -> None:
         """
@@ -598,14 +700,14 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
         :param transactionsPe: transactions the projected database for P U {e}
         :type transactionsPe: list or Dataset
-        :param j: the position of j in the list of promising items
+        :param j: the position of e in the list of secondary items itemsToKeep
         :type j:int
         :param itemsToKeep :the list of promising items
         :type itemsToKeep: list or Dataset
         :return: None
         """
-        for i in range(j + 1, len(itemsToKeep)):
-            item = itemsToKeep[i]
+        extensions = set(itemsToKeep[j + 1:])
+        for item in extensions:
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
         for transaction in transactionsPe:
@@ -613,7 +715,7 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             i = len(transaction.getItems()) - 1
             while i >= transaction.offset:
                 item = transaction.getItems()[i]
-                if item in itemsToKeep:
+                if item in extensions:
                     sumRemainingUtility += transaction.getUtilities()[i]
                     self._utilityBinArraySU[item] += sumRemainingUtility + transaction.prefixUtility
                     self._utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility
@@ -702,10 +804,10 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: sorted transactions.
         :rtype: Transactions or list
         """
-        cmp_items = _ab._functools.cmp_to_key(self.sort_transaction)
+        cmp_items = _ab._functools.cmp_to_key(self._sortTransaction)
         transactions.sort(key=cmp_items)
 
-    def sort_transaction(self, trans1: _Transaction, trans2: _Transaction) -> int:
+    def _sortTransaction(self, trans1: _Transaction, trans2: _Transaction) -> int:
         """Compare two transactions for sorting, by their items from the last to the first.
 
         Parameters
@@ -747,6 +849,8 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 pos2 -= 1
             return 0
 
+    sort_transaction = _deprecatedMethod('_sortTransaction', 'sort_transaction')
+
     def _useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset: _Dataset) -> None:
         """
         A method to calculate local utility of single itemSets
@@ -764,92 +868,6 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] += transaction.transactionUtility
                 else:
                     self._utilityBinArrayLU[item] = transaction.transactionUtility
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the relative high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``UtilityRatio``:
-
-            * ``Utility`` (int) -- utility of the pattern
-            * ``UtilityRatio`` (float) -- utility ratio of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
-
-        return dataFrame
-
-    def getPatterns(self) -> dict:
-        """Return the relative high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility and the utility ratio of the pattern (list of an int and a float).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the relative high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of relative high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Relative Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':

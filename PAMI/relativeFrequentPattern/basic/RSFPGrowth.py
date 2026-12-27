@@ -7,16 +7,16 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -28,7 +28,6 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 
 from PAMI.relativeFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
@@ -223,10 +222,7 @@ class _Tree:
                     current = child
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
+class RSFPGrowth(_ab._frequentPatterns):
     r"""Relative frequent pattern mining with the RSFP-growth algorithm.
 
     RSFPGrowth discovers the frequent patterns with relative support [1]_ in a transactional database. The relative
@@ -243,10 +239,10 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
         or xlsx) is detected from its extension.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minRS : float or str
-        Minimum relative support (minRS), a proportion in [0, 1]; it is converted with ``float``.
+        Minimum relative support (minRS), a proportion in (0, 1]; it is converted with ``float``.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
     timeout : float or None, default=2700
@@ -254,6 +250,37 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("RSFPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minRS``: a number in (0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -273,11 +300,9 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     and :math:`X` is a relative frequent pattern if :math:`sup(X) \geq minSup` and :math:`RS(X) \geq minRS`. A single
     item has relative support 1.
 
-    The items whose support reaches minSup are inserted into a frequent-pattern tree (FP-tree) in descending order of
-    support. For the conditional tree of a pattern :math:`X`, an item of a prefix path is kept only if its conditional
-    support reaches :math:`\max(minSup, minRS \cdot sup(X))`, which is necessary for any extension to reach minRS. When a
-    conditional tree is a single path, all combinations of its nodes are generated at once. The items of a pattern key
-    appear in the order of the growth, i.e., the suffix item first.
+    An FP-tree is a prefix tree whose root is empty and whose every other node stores an item and a count; the
+    conditional pattern base of an item :math:`x` in the FP-tree of a suffix :math:`S` is the multiset of the prefix
+    paths of the nodes of :math:`x`, and its FP-tree is the conditional FP-tree of :math:`\{x\} \cup S`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -286,6 +311,53 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by B. Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    RSFP-growth follows FP-growth, but tests the relative support of every pattern that it generates and raises the
+    support threshold of the items of each conditional pattern base with minRS. The algorithm has the following
+    steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item (an item repeated in a
+       transaction is counted once). The items whose support is below minSup are removed, since no superset of them
+       is frequent, and the others are ranked in descending order of support (ties in order of first occurrence).
+    2. *Construction of the FP-tree.* Every transaction, reduced to its frequent items and sorted by rank, is inserted
+       as a path from the root; the nodes of every item are chained by node links from a header table, so that the
+       ancestors of a node are always more frequent items than the item of the node.
+    3. *Pattern growth.* The items of the FP-tree of a suffix :math:`S` (initially empty) are visited from the least
+       to the most frequent. For an item :math:`x`, the pattern :math:`X = \{x\} \cup S` has the support
+       :math:`sup(X)` stored in the support map of the tree, and it is output if
+       :math:`RS(X) = sup(X) / \min_{i \in X} sup(\{i\}) \geq minRS`. Its conditional pattern base is collected
+       through the node links, but an ancestor :math:`y` is kept only if
+       :math:`sup(\{y\} \cup S) \geq CminSup = \max(minSup, minRS \cdot sup(X))`, and the items of the base whose
+       local support is below minSup are not inserted into the conditional FP-tree of :math:`X`, which is mined
+       recursively.
+    4. *Single paths.* When an FP-tree is one path, every combination of its nodes, together with the suffix, is
+       generated at once with the count of its deepest selected node as support, and is output if its relative
+       support reaches minRS.
+    5. *Termination.* A branch ends when the conditional FP-tree is empty. The items of a pattern key appear in the
+       order of the growth, the suffix item first, each followed by ``sep``.
+
+    *Pruning.* Every extension :math:`Z \supseteq X \cup \{y\}` of the branch adds only ancestors, which are
+    more frequent than :math:`x`, so that :math:`\min_{i \in Z} sup(\{i\}) = \min_{i \in X} sup(\{i\}) \geq
+    sup(X)`. Hence :math:`RS(Z) \geq minRS` implies :math:`sup(\{y\} \cup S) \geq sup(Z) \geq minRS \cdot
+    sup(X)`, which shows that an ancestor below CminSup belongs to no relative frequent extension and that the
+    pruning is safe. The code tests the support of :math:`\{y\} \cup S` rather than the tighter support of
+    :math:`\{y\} \cup X`, and the measure :math:`sup(X)` rather than :math:`\min_{i \in X} sup(\{i\})`, so that
+    the bound is looser than possible but complete. A candidate is a pattern whose support and relative support
+    are computed and tested: every item of the first scan, every item of a conditional pattern base (with the
+    suffix) and every combination of two or more nodes of a single-path conditional tree;
+    :meth:`getNumberOfCandidates` counts them.
+
+    *Running example* (the database of the Examples, minSup = 2, minRS = 0.5). The first scan gives the supports
+    bread 5, milk 4, butter 3 and jam 1, so that jam is removed. The FP-tree has the path bread:5, milk:4, butter:2
+    and the branch bread:5, butter:1. For butter, :math:`CminSup = \max(2, 0.5 \cdot 3) = 2`, and its conditional
+    FP-tree is the single path bread:3, milk:2, which yields (butter, bread) with support 3 and relative support 1,
+    and (butter, milk) and (butter, bread, milk), each with support 2 and relative support 2/3. For milk the
+    conditional FP-tree is bread:4, which yields (milk, bread) with relative support 1. Together with the three
+    items, seven patterns are found. The candidates are the four items, (butter, milk) and (butter, bread) of the
+    conditional base of butter, the combination (butter, bread, milk) of its single path and (milk, bread), so
+    :meth:`getNumberOfCandidates` returns 8.
 
     References
     ----------
@@ -326,34 +398,34 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.relativeFrequentPattern.basic.RSFPGrowth inputFile outputFile minSup minRS [sep]
     """
+    _resultsTitle = 'Total number of Relative Frequent Patterns'
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _minSup = str()
     _minRS = float()
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
-    __tree = _Tree()
     __itemSetBuffer = None
-    __fpNodeTempBuffer = []
     __itemSetCount = 0
     __maxPatternLength = 1000
     __oFile = None
 
     def __init__(self, iFile: Union[str, pd.DataFrame], minSup: Union[int, float, str], minRS: float, sep: str='\t') -> None:
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
+        self.__fpNodeTempBuffer = []
         super().__init__(iFile, minSup, minRS, sep)
         # the abstract class keeps the threshold as _minRatio, while this class reads _minRS
         self._minRS = minRS
         # the user's threshold, converted to a count at every run of mine()
         self.__minSupInput = minSup
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
 
     def __creatingItemSets(self) -> None:
         """
@@ -363,7 +435,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self.__Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # a dataframe holds the transactions as lists of items or as strings joined by the separator
-            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -381,9 +453,8 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def __frequentOneItem(self) -> None:
         """
@@ -416,7 +487,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         for i in range(prefixLength):
             sample.append(prefix[i])
         self.__itemSetCount += 1
-        self.__finalPatterns[tuple(sample)] = str(support) + " : " + str(ratio)
+        self._finalPatterns[tuple(sample)] = str(support) + " : " + str(ratio)
 
     def __saveAllCombinations(self, tempBuffer: List['_Node'], s: int, position: int, prefix: List[int], prefixLength: int) -> None:
         """
@@ -557,17 +628,6 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of relative frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
             """Mine the complete set of relative frequent patterns from the input database.
 
@@ -584,7 +644,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             """
 
             self._resetCandidatePatterns()
-            self.__startTime = _ab._time.time()
+            self._startTime = _ab._time.time()
             if self._iFile is None:
                 raise Exception("Please enter the file path or file name:")
             if self._minSup is None:
@@ -593,7 +653,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             self._minSup = self.__convert(self.__minSupInput)
             self._minRS = float(self._minRS)
             self.__frequentOneItem()
-            self.__finalPatterns = {}
+            self._finalPatterns = {}
             # a new tree and buffers for every run, since a second run must not reuse the first one's
             self.__tree = _Tree()
             self.__fpNodeTempBuffer = []
@@ -618,34 +678,12 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                 self.__frequentPatternGrowthGenerate(self.__tree, self.__itemSetBuffer, 0, self.__mapSupport,
                                                      self._minRS)
             print("Relative support frequent patterns were generated successfully using RSFPGrowth algorithm")
-            self.__endTime = _ab._time.time()
+            self._endTime = _ab._time.time()
             process = _ab._psutil.Process(_ab._os.getpid())
-            self.__memoryRSS = float()
-            self.__memoryUSS = float()
-            self.__memoryUSS = process.memory_full_info().uss
-            self.__memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
+            self._memoryRSS = float()
+            self._memoryUSS = float()
+            self._memoryUSS = process.memory_full_info().uss
+            self._memoryRSS = process.memory_info().rss
 
     def __getMinItem(self, prefix: List[str], prefixLength: int) -> str:
         """
@@ -656,17 +694,6 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             if self.__mapSupport[minItem] > self.__mapSupport[prefix[i]]:
                 minItem = prefix[i]
         return minItem
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
         """Return the relative frequent patterns as a data frame, one row per pattern.
@@ -681,7 +708,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
         dataframe = {}
         data = []
-        for a, b in self.__finalPatterns.items():
+        for a, b in self._finalPatterns.items():
             pattern = str()
             for i in a:
                 pattern = pattern + i + " "
@@ -704,7 +731,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             return
         self.__oFile = outFile
         with open(self.__oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
+            for x, y in self._finalPatterns.items():
                 pattern = str()
                 for i in x:
                     pattern = pattern + i + "\t"
@@ -720,20 +747,13 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             Maps each pattern (str, the items of the pattern, each followed by a tab) to a string ``'<support> : <relative support>'`` (str).
         """
         res = dict()
-        for x, y in self.__finalPatterns.items():
+        for x, y in self._finalPatterns.items():
             pattern = str()
             for i in x:
                 pattern = pattern + i + "\t"
             s1 = str(y)
             res[pattern] = s1
         return res
-
-    def printResults(self) -> None:
-        """Print the number of relative frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Relative Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

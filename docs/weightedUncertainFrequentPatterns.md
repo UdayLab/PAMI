@@ -118,11 +118,11 @@ wFile = 'HEWIWeightSample.txt'  #specify the input transactional database <br>
 minSup = 1.4  #specify the minSupvalue <br>
 minWeight = 1.5    #specify the minWeight value <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
-oFile = 'weightedPatterns.txt'   #specify the output file name<br>
+outFile = 'weightedPatterns.txt'   #specify the output file name<br>
 
 obj = alg.WUFIM(iFile, wFile, minSup, minWeight, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.savePatterns(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printStats()                      #Print the stats of mining process
 ```

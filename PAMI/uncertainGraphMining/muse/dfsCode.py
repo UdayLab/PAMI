@@ -5,7 +5,7 @@ class DFSCode:
     def __init__(self):
         self.code = []
 
-    def addEdge(self, v1, v2, v1Label, v2Label, eLabel, eProb):
+    def addEdge(self, v1, v2, v1Label, v2Label, eLabel, eProb=1.0):
         self.code.append((v1, v2, v1Label, v2Label, eLabel, eProb))
 
     def buildCode(self, graph):

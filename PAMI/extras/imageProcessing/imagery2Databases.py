@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
@@ -64,8 +64,8 @@ class createDatabase:
     1	dog:1:1
     >>> db.saveAsUncertainTransactionalDB("uncertain.txt", "\t")
     >>> print(open("uncertain.txt").read(), end="")
-    car	person:1:0.9	0.95
-    dog:1:0.8
+    car	person:0.9	0.95
+    dog:0.8
 
     From a terminal, the program reads one image per line of ``iFile``, every detection written as
     ``objectClass:score`` and the detections separated by ``sep``, and writes an uncertain temporal database:
@@ -219,7 +219,7 @@ class createDatabase:
     # creating uncertain transactional database
 
     def saveAsUncertainTransactionalDB(self, outputFile: str, sep: str) -> None:
-        """Write an uncertain transactional database ``items:1:probabilities``.
+        """Write an uncertain transactional database ``items:probabilities``.
 
         Parameters
         ----------
@@ -237,13 +237,13 @@ class createDatabase:
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
                 writeLine2 = sep.join(map(str, self.probabilityValuesList[i]))
-                writeFile.write(writeLine + ":1:" + writeLine2 + '\n')
+                writeFile.write(writeLine + ":" + writeLine2 + '\n')
         writeFile.close()
 
     # creating uncertain Temporal database
 
     def saveAsUncertainTemporalDB(self, outputFile: str, sep: str) -> None:
-        """Write an uncertain temporal database ``ts<sep>items:1:probabilities``.
+        """Write an uncertain temporal database ``ts<sep>items:probabilities``.
 
         Parameters
         ----------
@@ -261,7 +261,7 @@ class createDatabase:
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
                 writeLine2 = sep.join(map(str, self.probabilityValuesList[i]))
-                writeFile.write(str(i) + str(sep) + writeLine + ":1:" + writeLine2 + '\n')
+                writeFile.write(str(i) + str(sep) + writeLine + ":" + writeLine2 + '\n')
         writeFile.close()
 
 def _readDetections(iFile: str, sep: str) -> list:

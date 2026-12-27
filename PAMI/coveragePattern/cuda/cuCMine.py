@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
@@ -24,15 +24,13 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.coveragePattern.cuda import abstract as _ab
 from typing import List, Dict, Tuple, Union
-from deprecated import deprecated
 
 
 import numbers as _numbers
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
+class cuCMine(_ab._coveragePatterns):
     r"""Coverage pattern mining with CMine on a CUDA GPU (cuCMine).
 
     cuCMine discovers the coverage patterns of CMine [1]_ in a transactional database on a graphics processing unit.
@@ -49,13 +47,13 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
         text.
     minRF : int, float or str
         Minimum relative frequency (minRF) of an item: an item is a coverage item if it occurs in at least minRF of
-        the transactions. An int is a number of transactions, and a float in [0, 1] is a proportion of the number of
+        the transactions. An int is a number of transactions, and a float in (0, 1] is a proportion of the number of
         transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minCS : int, float or str
         Minimum coverage support (minCS): a pattern is reported if at least minCS of the transactions contain at
         least one of its items. It is converted like minRF.
     maxOR : int, float or str
-        Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
+        Maximum overlap ratio (maxOR), a proportion in (0, 1]: a pattern is extended with an item only if at most
         maxOR of the transactions of the item are already covered by the pattern.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -64,6 +62,41 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cuCMine", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxOR``: a number in (0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -84,20 +117,77 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
        OR(X) = \frac{|CSet(\{i_1, \ldots, i_{k-1}\}) \cap T^{i_k}|}{|T^{i_k}|}.
 
     :math:`X` is a coverage pattern if all its items are coverage items, :math:`CS(X) \geq minCS` and
-    :math:`OR(X) \leq maxOR`. The overlap ratio satisfies the sorted closure property: if a sorted pattern violates
-    maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
-    Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
+    :math:`OR(X) \leq maxOR`. The overlap ratio satisfies the sorted closure property: removing from a sorted pattern
+    any item but its last one cannot increase the overlap ratio, whereas the coverage support only grows with more
+    items. Like :class:`CMine`, the search extends a sorted pattern only if it satisfies maxOR, so that a pattern is
+    reported only if each of its sorted prefixes of two or more items satisfies maxOR as well; a pattern whose
+    overlap ratio satisfies maxOR but one of whose prefixes does not (for example {c, e, b} in the transactions
+    {c, e, a} and {b, a}, with maxOR = 0) is not reported. minCS decides only which visited patterns are reported.
 
-    The union is never counted directly: since :math:`|A \cup B| = |A| + |B| - |A \cap B|`, the coverage of an
-    extension follows from the overlap count that the pruning test needs, so one population count per candidate
-    suffices. Candidates are processed in chunks of :math:`2^{20}`. A data frame holds one transaction per row, as a
-    list of items or as a string of items joined by ``sep``.
+    A data frame holds one transaction per row, as a list of items or as a string of items joined by ``sep``.
 
     The program requires an NVIDIA GPU with CUDA and the package ``cupy``; it compiles its kernels with NVRTC when the
     module is imported. The output below was derived from the code, not from a run, since the examples are skipped
     when no GPU is available.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int). :meth:`getPatternsAsDataFrame`
+    returns the columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
+
+    How it works
+    ------------
+    cuCMine evaluates the candidates of CMine level by level on the GPU, where the frontier of a level is the set of
+    patterns of :math:`k` items that satisfy maxOR, each stored with the bit vector of its coverage set. The algorithm
+    has the following steps.
+
+    1. *Coverage items.* One scan of the database builds the tid-set :math:`T^{i}` of every item on the host; the items
+       with :math:`RF(i) < minRF` are removed, the remaining coverage items are sorted by decreasing :math:`|T^{i}|` and
+       counted as candidates, and those with :math:`CS(\{i\}) \geq minCS` are reported.
+    2. *Bit matrix.* The tid-sets are converted into a matrix on the GPU with one row of 64-bit words per coverage item.
+       The first frontier consists of the single items.
+    3. *Candidate generation.* Every pattern of the frontier is extended by every coverage item ranked after its last
+       item; an extension that passes the prune step below is a candidate. The candidates are processed in chunks of :math:`2^{20}`.
+    4. *Overlap kernel.* One thread block per candidate computes :math:`|CSet(X) \cap T^{j}|` as the population count of
+       the bitwise AND of the row of :math:`X` and the row of :math:`j`, reduced in shared memory. The candidates whose
+       overlap exceeds :math:`maxOR \cdot |T^{j}|` are discarded.
+    5. *Union kernel.* For every surviving candidate, a second kernel writes the bitwise OR of the two rows, which is
+       the coverage set of the next frontier. The size of the union is not counted again, since
+       :math:`|A \cup B| = |A| + |B| - |A \cap B|` follows from the overlap of step 4; the survivors whose coverage reaches
+       :math:`minCS \cdot |TDB|` are reported.
+
+    *Pruning.* An extension that violates maxOR is discarded together with its branch, as the sorted closure property
+    of the overlap ratio [1]_ prescribes. Consequently, a reported pattern is one in which every sorted prefix of two
+    or more items, and the pattern itself, satisfies maxOR; the search visits exactly these patterns. The coverage
+    support, in contrast, does not decrease when items are added, so that a pattern with :math:`CS(X) < minCS` is not
+    reported but is still extended.
+
+    *Prune step.* Before an extension :math:`X \cup \{j\}` of a pattern :math:`X` of :math:`k \geq 2` items is
+    counted, it is discarded unless every subset :math:`(X \setminus \{x\}) \cup \{j\}`, :math:`x \in X`, is in the
+    frontier, as in the prune step of Apriori. Although the overlap ratio is not anti-monotone, the test is sound:
+    every subset :math:`S` of a visited pattern :math:`Y` is visited, since a prefix :math:`P` of :math:`S` that ends
+    with an item :math:`l` is a subset, with the same last item, of the prefix :math:`Q` of :math:`Y` that ends with
+    :math:`l`, so that :math:`OR(P) \leq OR(Q) \leq maxOR` by the sorted closure property. A discarded extension
+    would therefore violate maxOR, and cuCMine still reports the patterns of :class:`CMine`, with fewer candidates.
+
+    *Termination.* The search ends when the frontier is empty or no pattern of the frontier has a later item. Since the
+    frontier holds exactly the sorted patterns that the search visits, cuCMine reports the same patterns as
+    :class:`CMine`, whose search is depth-first; it tests the candidates of CMine except those removed by the prune
+    step.
+
+    *Running example* (the database of the Examples, minRF = 0.2, minCS = 0.8, maxOR = 0.5). All four items are
+    coverage items, in the order bread (5), milk (4), butter (3) and jam (1). Every extension of bread overlaps too much,
+    since bread occurs in all transactions; for instance, (bread, jam) has the overlap 1 and :math:`OR = 1 > 0.5`.
+    (milk, butter) has the overlap 2 > :math:`0.5 \cdot 3`, and (milk, jam) has the overlap 1 > :math:`0.5 \cdot 1`.
+    butter and jam share no transaction, so that (butter, jam) has :math:`OR = 0` and covers the transactions 2 to 5,
+    :math:`CS = 0.8`. The first level examines the six pairs, of which only (butter, jam) survives, and the second level
+    is empty, since jam is the last item. The candidates are the four items and the six pairs, so :meth:`getNumberOfCandidates` returns 10,
+    and bread (CS = 1.0), milk (0.8) and (butter, jam) (0.8) are reported.
+    These numbers were obtained by running the CUDA C source of the kernels on the CPU, since no GPU was available;
+    the prune step removes no candidate here, as no pattern of three items is generated.
 
     References
     ----------
@@ -127,19 +217,20 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
 
        $ python -m PAMI.coveragePattern.cuda.cuCMine inputFile outputFile minRF minCS maxOR [sep]
     """
+    _resultsTitle = 'Total number of Coverage Patterns'
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
 
     _startTime = float()
     _endTime = float()
     _minCS = str()
     _maxOR = str()
     _minRF = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
     _lno = 0
     _threadsPerBlock = 256
     _chunk = 1 << 20
@@ -197,6 +288,11 @@ extern "C" __global__ void unionBits(
     _overlapCounts = _kernels.get_function("overlapCounts")
     _unionBits = _kernels.get_function("unionBits")
 
+    def __init__(self, iFile, minRF, minCS, maxOR, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        super().__init__(iFile, minRF, minCS, maxOR, sep)
+
     def _proportion(self, value) -> float:
         """
         To convert a user-specified minRF or minCS to a proportion of the database: an int is a number of
@@ -219,7 +315,7 @@ extern "C" __global__ void unionBits(
         self._lno = 0
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # the shared reader accepts a column of item lists or of strings of items joined by sep
-            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
             self._lno = len(self._Database)
 
         if isinstance(self._iFile, str):
@@ -240,8 +336,8 @@ extern "C" __global__ void unionBits(
                             splitter = [i.rstrip() for i in line.split(self._sep)]
                             splitter = [x for x in splitter if x]
                             self._Database.append(splitter)
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def creatingCoverageItems(self) -> Dict[str, List[int]]:
         """
@@ -319,6 +415,22 @@ extern "C" __global__ void unionBits(
             offsets = _ab._np.repeat(_ab._np.cumsum(counts) - counts, counts)
             candItemAll = last[candNodeAll] + 1 + (_ab._np.arange(total, dtype=_ab._np.int64) - offsets)
 
+            if prefix.shape[1] > 1:
+                # the prune step of Apriori: the extension of X by j is discarded before it is counted unless every
+                # subset X - {x} + {j} is in the frontier. It is sound, since every subset of a pattern that the
+                # search visits is visited as well (removing an item other than the last one of a sorted pattern
+                # cannot increase its overlap ratio), so that a discarded extension would violate maxOR
+                level = set(map(tuple, prefix.tolist()))
+                keep = _ab._np.fromiter(
+                    (all(node[:m] + node[m + 1:] + (item,) in level for m in range(len(node)))
+                     for node, item in zip(map(tuple, prefix[candNodeAll].tolist()), candItemAll.tolist())),
+                    dtype=bool, count=total)
+                candNodeAll = candNodeAll[keep]
+                candItemAll = candItemAll[keep]
+                total = int(candNodeAll.shape[0])
+                if total == 0:
+                    break
+
             self._recordCandidates(tuple(itemNames[c] for c in prefix[node]) + (itemNames[item],)
                                    for node, item in zip(candNodeAll, candItemAll))
             nextPrefix = []
@@ -382,16 +494,6 @@ extern "C" __global__ void unionBits(
             frontBits = _ab._cp.concatenate(nextBits)
             frontUnion = _ab._cp.concatenate(nextUnion)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of coverage patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of coverage patterns from the input database.
 
@@ -454,89 +556,6 @@ extern "C" __global__ void unionBits(
             else:
                 value = int(value)
         return value
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the coverage patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the coverage patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                patternsAndSupport = x.strip() + ":" + str(y)
-                writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the coverage patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of coverage patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Coverage Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

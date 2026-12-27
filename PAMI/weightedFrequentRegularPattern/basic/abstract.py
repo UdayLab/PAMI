@@ -1,33 +1,32 @@
 #  Copyright (C)  2021 Rage Uday Kiran
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 #      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
+#      it under the terms of the GNU Affero General Public License as published by
 #      the Free Software Foundation, either version 3 of the License, or
 #      (at your option) any later version.
 #
 #      This program is distributed in the hope that it will be useful,
 #      but WITHOUT ANY WARRANTY; without even the implied warranty of
 #      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
+#      GNU Affero General Public License for more details.
 #
-#      You should have received a copy of the GNU General Public License
+#      You should have received a copy of the GNU Affero General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 
 import time as _time
 import csv as _csv
@@ -41,9 +40,11 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 import functools as _functools
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class _weightedFrequentRegularPatterns(_ABC):
+class _weightedFrequentRegularPatterns(_TabularPatternMiner):
     """
     :Description: This abstract base class defines the variables and methods that every frequent pattern mining algorithm must employ in PAMI
 
@@ -58,14 +59,14 @@ class _weightedFrequentRegularPatterns(_ABC):
 
             Example: ws=10 will be treated as integer, while ws=10.0 will be treated as float
 
-        :param regularity: The user can specify regularity either in count or proportion of database size.
+        :param maxPer: The user can specify regularity either in count or proportion of database size.
             If the program detects the data type of regularity is integer, then it treats regularity is expressed in count.
             Otherwise, it will be treated as float.
 
             Example: regularity=10 will be treated as integer, while regularity=10.0 will be treated as float
 
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
 
         startTime : float
@@ -77,7 +78,7 @@ class _weightedFrequentRegularPatterns(_ABC):
         finalPatterns : dict
             Storing the complete set of patterns in a dictionary variable
 
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
 
         memoryUSS : float
@@ -111,7 +112,8 @@ class _weightedFrequentRegularPatterns(_ABC):
 
     """
 
-    def __init__(self, iFile, wFile, weightSupport, regularity, sep="\t"):
+    @_renamedParameters('regularity')
+    def __init__(self, iFile, wFile, weightSupport, maxPer, sep="\t"):
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str or DataFrame
@@ -122,11 +124,11 @@ class _weightedFrequentRegularPatterns(_ABC):
             Otherwise, it will be treated as float.
             Example: ws=10 will be treated as integer, while ws=10.0 will be treated as float
         :type weightSupport: int or float or str
-        :param regularity: The user can specify regularity either in count or proportion of database size.
+        :param maxPer: The user can specify regularity either in count or proportion of database size.
             If the program detects the data type of regularity is integer, then it treats regularity is expressed in count.
             Otherwise, it will be treated as float.
             Example: regularity=10 will be treated as integer, while regularity=10.0 will be treated as float
-        :type regularity: int or float or str
+        :type maxPer: int or float or str
         :param sep: separator used to distinguish items from each other. The default separator is tab space. However, users can override the default separator
         :type sep: str
         """
@@ -134,7 +136,7 @@ class _weightedFrequentRegularPatterns(_ABC):
         self._iFile = iFile
         self._wFile = wFile
         self._sep = sep
-        self._regularity = regularity
+        self._regularity = maxPer
         self._WS = weightSupport
         self._finalPatterns = {}
         self._oFile = str()
@@ -142,55 +144,3 @@ class _weightedFrequentRegularPatterns(_ABC):
         self._memoryRSS = float()
         self._startTime = float()
         self._endTime = float()
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-
-        :param oFile: Name of the output file
-        :type oFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print all the results of execution"""
-
-        pass

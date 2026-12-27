@@ -9,19 +9,21 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import os
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 import sys
 import statistics
 from urllib.request import urlopen
@@ -105,7 +107,7 @@ class utilityDatabase:
     """
 
     def __init__(self, inputFile: Union[str, pd.DataFrame], sep: str='\t') -> None:
-        self.inputFile = inputFile
+        self.inputFile = os.fspath(inputFile) if isinstance(inputFile, os.PathLike) else inputFile
         self.database = {}
         self.lengthList = []
         self.utility = {}
@@ -168,9 +170,8 @@ class utilityDatabase:
                             self.Database.append([x for x in transaction if x])
                             utilities = [int(s) for s in temp[2].split(self.sep) if s.strip()]
                             self.utilityValues.append(utilities)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def readDatabase(self) -> None:
         """Read the input database and compute the total utility of every item.
@@ -282,8 +283,8 @@ class utilityDatabase:
         float
             Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
-        matrixSize = self.getDatabaseSize()*len(self.getSortedListOfItemFrequencies())
-        return (matrixSize - sum(self.getSortedListOfItemFrequencies().values())) / matrixSize
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getSortedListOfItemFrequencies(self) -> dict:
         """Return the frequency of every item, most frequent first.
@@ -295,7 +296,7 @@ class utilityDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x:x[1], reverse=True)}

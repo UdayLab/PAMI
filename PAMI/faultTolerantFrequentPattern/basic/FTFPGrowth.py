@@ -7,16 +7,16 @@ __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2026 Rage Uday Kiran
      
@@ -27,16 +27,14 @@ from PAMI.faultTolerantFrequentPattern.basic import abstract as _fp
 from typing import List, Dict, Tuple, Union
 import pandas as pd
 import numpy as _np
-from deprecated import deprecated
 
 _fp._sys.setrecursionlimit(20000)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
+class FTFPGrowth(_fp._faultTolerantFrequentPatterns):
     r"""Fault-tolerant frequent pattern mining by depth-first pattern growth.
 
     FTFPGrowth discovers the complete set of fault-tolerant frequent patterns [1]_ in a transactional database, the
@@ -54,7 +52,7 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         as a string of items joined by ``sep``. Duplicate items of a transaction are counted once. The format of a
         file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.
     minSup : int, float or str
-        Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1) is a
+        Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1] is a
         proportion of the number of transactions. A str is read as a float if it contains a decimal point and as an
         int otherwise.
     itemSup : int, float or str
@@ -73,6 +71,42 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FTFPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``itemSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minLength``: an int of at least 1 (items).
+       - ``faultTolerance``: an int of at least 0 (items that a transaction may miss).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -93,12 +127,6 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
     pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
     is their support in the whole database.
 
-    The items that satisfy itemSup are ordered by descending support (ties by item) and stored as the columns of a
-    binary transaction-by-item matrix. A prefix is extended by every later item; the number of items of the extension
-    present in each transaction is the vector of the prefix plus the column of the item, and the extension is grown
-    further only if its fault-tolerant support reaches minSup. It is reported if it also has at least minLength items.
-    The items of a pattern key are in descending order of support.
-
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
        :alt: The five transactions of the running example
@@ -106,6 +134,50 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the support of the
+    pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern separated
+    by spaces) and ``Support``:
+
+    * ``Support`` (int) -- fault-tolerant support: number of transactions that contain all but at most faultTolerance
+      items of the pattern
+
+    How it works
+    ------------
+    FTFPGrowth grows every pattern depth-first by one item at a time in the item order of FP-growth, and it
+    computes the fault-tolerant support from vectors of present-item counts instead of conditional FP-trees. It
+    therefore deviates from FP-growth [2]_, since a conditional pattern base would lose the transactions that miss
+    some items of the prefix. The algorithm has the following steps.
+
+    1. *Item supports.* One scan of the database counts the support of every item, and the items whose support is
+       below itemSup are removed; since the item support of an item in any pattern cannot exceed its support in the
+       database, no fault-tolerant frequent pattern contains a removed item.
+    2. *Binary matrix.* The remaining items, in descending order of support (ties by item), become the columns of a
+       binary transaction-by-item matrix. A prefix :math:`P` carries the vector whose entry for a transaction
+       :math:`T` is :math:`|P \cap T|`; the empty prefix carries the zero vector.
+    3. *Pattern growth.* A prefix :math:`P` whose last item has position :math:`p` is extended by every item
+       :math:`x` at a later position into the candidate :math:`P \cup \{x\}`, whose vector is the vector of
+       :math:`P` plus the column of :math:`x`. Its fault-tolerant support is the number of entries that are at
+       least :math:`|P| + 1 - \delta`.
+    4. *Pruning.* A candidate whose fault-tolerant support is below minSup, or one of whose items occurs in fewer
+       than itemSup of the transactions that fault-tolerantly contain it, is not extended; this is safe because
+       adding an item can only remove such transactions, so that :math:`sup_{\delta}` and the item supports are
+       anti-monotone. A kept candidate is output if it has at least minLength items and is extended recursively.
+    5. *Termination.* A branch ends when no later item yields a kept candidate, and the search ends when every
+       extension of the empty prefix has been explored.
+
+    *Invariant.* The items of every prefix are in descending order of support and its vector equals
+    :math:`|P \cap T|` for every transaction, so that every pattern is generated at most once and its support is
+    exact.
+
+    *Running example* (the database of the Examples, minSup = 5, itemSup = 2, minLength = 2,
+    :math:`\delta = 1`). After jam (support 1) is removed, the items are ordered bread (5), milk (4), butter (3).
+    Each item has fault-tolerant support 5, since a pattern of one item may miss it. The extensions (bread, milk)
+    and (bread, butter), the extension (bread, milk, butter) and the extension (milk, butter) all have
+    fault-tolerant support 5, because every transaction contains all but at most one of their items. The four items
+    of the database, jam included, are counted once, when their supports are tested in the first scan, and the
+    four extensions with two or three items follow, so :meth:`getNumberOfCandidates` returns 8, as
+    :meth:`getCandidatePatterns` lists eight candidates; the four patterns with at least two items are output.
 
     References
     ----------
@@ -147,6 +219,9 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
 
        $ python -m PAMI.faultTolerantFrequentPattern.basic.FTFPGrowth inputFile outputFile minSup itemSup minLength faultTolerance [sep]
     """
+    _resultsTitle = 'Total number of Fault-Tolerant Frequent Patterns'
+    _frameStyle = 'spaceJoined'
+    _textStyle = 'tabJoined'
 
     _minSup = float()
     _itemSup = float()
@@ -154,17 +229,17 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
     _faultTolerance = int()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
 
     def __init__(self, iFile: Union[str, pd.DataFrame], minSup: Union[int, float, str], itemSup: Union[int, float],
                  minLength: int, faultTolerance: int, sep: str = '\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
         super().__init__(iFile, minSup, itemSup, minLength, faultTolerance, sep)
 
     def _creatingItemSets(self) -> None:
@@ -174,7 +249,8 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         self._Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
             # the shared reader accepts a column of item lists or of strings of items joined by sep
-            self._Database = [set(transaction) for transaction in _dbIO.readTransactionalDatabase(self._iFile, self._sep)]
+            transactions = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
+            self._Database = [set(transaction) for transaction in transactions]
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -192,9 +268,8 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(set(temp))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
@@ -263,16 +338,6 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         mask = presentCount >= length - self._faultTolerance
         return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of fault-tolerant frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns from the input database.
 
@@ -337,94 +402,6 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         process = _fp._psutil.Process(_fp._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the fault-tolerant frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- fault-tolerant support: number of transactions that contain all but at most faultTolerance items of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            s = ' '.join(a)
-            data.append([s, b])
-        dataFrame = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the fault-tolerant frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = '\t'.join(x) + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[Tuple[str, ...], int]:
-        """Return the fault-tolerant frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of fault-tolerant frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fault-Tolerant Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

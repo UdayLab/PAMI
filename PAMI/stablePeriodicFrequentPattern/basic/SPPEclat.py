@@ -7,30 +7,29 @@ __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
      Copyright (C)  2021 Rage Uday Kiran
 
 """
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
+class SPPEclat(_ab._stablePeriodicFrequentPatterns):
     r"""Stable periodic-frequent pattern mining with the SPP-ECLAT algorithm.
 
     SPP-ECLAT [1]_ discovers the complete set of stable periodic-frequent patterns in a temporal database: the
@@ -54,7 +53,7 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
         the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
         if it contains a decimal point and as an int otherwise.
-    maxLA : int, float or str
+    maxLa : int, float or str
         Maximum lability (maxLa), in units of the timestamps. An int is used as it is, and a float is multiplied by
         the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
         if it contains a decimal point and as an int otherwise.
@@ -65,6 +64,44 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SPPEclat", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxLA`` (use ``maxLa``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -93,12 +130,53 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, butter (timestamps 2, 3, 6) has the
     periods 2, 1, 3, 0 and the labilities 0, 0, 1, 0, so that :math:`maxla(butter) = 1`.
 
-    The transactions are numbered in timestamp order (repeated items of a line are counted once), and the list of
-    the transaction numbers of every item is built in one scan. The stable periodic-frequent items are ordered by
-    descending support; the list of an extension is the intersection of the lists of two members of a class, and an
-    extension is explored only if it satisfies both minSup and maxLa.
+    An equivalence class of a pattern :math:`P` is the set of the patterns :math:`P \cup \{x\}` that extend
+    :math:`P` by one item; the tid-list of a pattern is the list of the numbers of the transactions that contain it.
+    A candidate is a pattern whose support and largest lability the algorithm computes and compares with minSup and
+    maxLa.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support and
+    the largest lability of the pattern as a list (list of int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Lability`` (int) -- largest lability of the pattern
+
+    How it works
+    ------------
+    SPP-ECLAT stores the database in the vertical layout and grows the patterns depth-first by intersecting the
+    tid-lists of the members of an equivalence class. The algorithm has the following steps.
+
+    1. *Vertical database.* The transactions are sorted by timestamp and numbered from 0 in that order, and one scan
+       builds the tid-list of every item; repeated items of a line are counted once. Since transaction numbers
+       increase with the timestamps, the timestamps of a tid-list are in increasing order, and the periods and the
+       labilities of a pattern are computed from it in one pass.
+    2. *Stable periodic-frequent items.* An item is kept if its support is at least minSup and its largest lability
+       is at most maxLa. Since every superset :math:`Y` of a pattern :math:`X` satisfies
+       :math:`TS^Y \subseteq TS^X`, so that :math:`sup(Y) \leq sup(X)`, and merging two consecutive periods never
+       decreases the lability, :math:`maxla(Y) \geq maxla(X)`; no superset of a rejected item is therefore a desired
+       pattern. The kept items are ordered by decreasing support and form the class of the empty prefix.
+    3. *Depth-first search.* For every member :math:`P \cup \{x\}` of a class, in that order, the pattern is output
+       with its support and largest lability, and it is joined with every later member :math:`P \cup \{y\}`: the
+       tid-list of :math:`P \cup \{x, y\}` is the intersection of the two tid-lists. The joined pattern is a
+       candidate; it enters the class of :math:`P \cup \{x\}` only if its support is at least minSup and its
+       largest lability is at most maxLa, and the class is then mined recursively.
+    4. *Termination.* A branch ends when a class has no member that passes both tests; the patterns are returned by
+       :meth:`getPatterns`, with the items of a pattern joined by a tab.
+
+    *Invariant.* Every member of a class is a stable periodic-frequent pattern, and the later members of a class
+    are the only items that may extend it, which implies that every pattern is enumerated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, maxLa = 1). The tid-lists give
+    bread (timestamps 1, 2, 3, 5, 6; support 5, maxla 0), milk (1, 2, 5, 6; 4, 1), butter (2, 3, 6; 3, 1) and jam
+    (5; 1, 3); jam fails both tests. In the class of bread, (bread, milk) has the timestamps 1, 2, 5, 6 (support 4,
+    maxla 1) and (bread, butter) the timestamps 2, 3, 6 (support 3, maxla 1), so both are kept; their join,
+    (bread, milk, butter), has the timestamps 2 and 6, whose support 2 is below minSup. In the class of milk,
+    (milk, butter) has support 2 and maxla 2 and is rejected. The candidates are the three items,
+    (bread, milk), (bread, butter), (bread, milk, butter) and (milk, butter), so :meth:`getNumberOfCandidates`
+    returns 7, and five patterns are found.
 
     References
     ----------
@@ -116,7 +194,7 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.stablePeriodicFrequentPattern.basic.SPPEclat import SPPEclat
-    >>> miner = SPPEclat(db, minSup=3, maxPer=2, maxLA=1)
+    >>> miner = SPPEclat(db, minSup=3, maxPer=2, maxLa=1)
     >>> miner.mine()
     Stable Periodic Frequent patterns were generated successfully using SPPEclat algorithm
     >>> for pattern, (support, la) in sorted(miner.getPatterns().items()):
@@ -141,30 +219,33 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
        $ python -m PAMI.stablePeriodicFrequentPattern.basic.SPPEclat inputFile outputFile minSup maxPer maxLa [sep]
     """
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
     _iFile = " "
     _oFile = " "
     _minSup = str()
     _maxPer = str()
     _maxLa = float()
     _sep = " "
-    _SPPList = {}
-    _itemList = []
     _last = int()
-    _finalPatterns = {}
-    _tsList = {}
     _startTime = float()
     _endTime = float()
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
-    def __init__(self, iFile, minSup, maxPer,maxLA, sep='\t'):
-        super().__init__(iFile, minSup, maxPer, maxLA, sep)
+    @_renamedParameters('maxLA')
+    def __init__(self, iFile, minSup, maxPer,maxLa, sep='\t'):
+        self._SPPList = {}
+        self._itemList = []
+        self._finalPatterns = {}
+        self._tsList = {}
+        self._Database = []
+        super().__init__(iFile, minSup, maxPer, maxLa, sep)
         self._iFile = iFile
         self._minSup = minSup
         self._maxPer = maxPer
-        self._maxLa = maxLA
-        self._minSupInput, self._maxPerInput, self._maxLaInput = minSup, maxPer, maxLA
+        self._maxLa = maxLa
+        self._minSupInput, self._maxPerInput, self._maxLaInput = minSup, maxPer, maxLa
         self._sep = sep
 
     def _creatingItemsets(self):
@@ -183,15 +264,15 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                         self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """
@@ -277,16 +358,6 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         la = max(0, la + self._last - previous - self._maxPer)
         return max(maxla, la)
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of stable periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of stable periodic-frequent patterns from the input database.
 
@@ -317,94 +388,6 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Stable Periodic Frequent patterns were generated successfully using SPPEclat algorithm ")
-
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatterns(self):
-        """Return the stable periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the support and the largest lability of the pattern as a list (list of int).
-        """
-        return self._finalPatterns
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the stable periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % s1)
-
-    def getPatternsAsDataFrame(self):
-        """Return the stable periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Lability`` (int) -- largest lability of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
-        return dataFrame
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def printResults(self):
-        """Print the number of stable periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Stable Periodic  Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 if __name__ == "__main__":
     if len(_ab._sys.argv) in (6, 7):

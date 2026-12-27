@@ -7,28 +7,28 @@ __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
      This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
+     it under the terms of the GNU Affero General Public License as published by
      the Free Software Foundation, either version 3 of the License, or
      (at your option) any later version.
 
      This program is distributed in the hope that it will be useful,
      but WITHOUT ANY WARRANTY; without even the implied warranty of
      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
+     GNU Affero General Public License for more details.
 
-     You should have received a copy of the GNU General Public License
+     You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from deprecated import deprecated
 from PAMI.fuzzyFrequentPattern.cuda import abstract as _ab
 # import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
-class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
+class cuFFIMiner(_ab._fuzzyFrequentPatterns):
     r"""Fuzzy frequent pattern mining on a GPU with the cuFFIMiner algorithm.
 
     cuFFIMiner discovers the fuzzy frequent patterns of a fuzzy transactional database, as defined by FFI-Miner [1]_,
@@ -55,6 +55,39 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cuFFIMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries a membership in [0, 1].
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -77,17 +110,65 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     fuzzy support is below minSup can reach minSup. Every label is a fuzzy item of its own and no region is removed,
     but, as in FFI-Miner, a pattern never contains two regions of one item.
 
-    The fuzzy items whose fuzzy support reaches minSup form the first level. At each level, every pair of patterns is
-    joined into the union of their items, unless the union is already known; the fuzzy supports of all unions are
-    computed in one kernel launch (one block of 256 threads per union), and the unions that reach minSup form the next
-    level, with the element-wise minimum of the two vectors as their own vector. The union of two patterns of one level
-    may be longer than one more item. The keys of :meth:`getPatterns` are sorted tuples.
-
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
-    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
-    CUDA kernels.
+    imported, so that the example below is not run by the tests. Its output was obtained by compiling the CUDA C
+    source of the kernels with g++ and running it on the CPU, one call per thread of the launch grid.
+
+    The degree vectors and the fuzzy supports are in double precision (float64). Since the GPU adds the degrees in
+    another order than a sequential sum, and minSup is rounded when a proportion is multiplied by the number of
+    transactions, a fuzzy support within the bound of these rounding errors of minSup (a few units in the last place
+    per transaction) is recomputed on the CPU with exact rational arithmetic, from the decimal values of the
+    degrees, and compared with the exact minSup; a support equal to minSup by definition, such as
+    :math:`0.1 + 0.2 + 0.3` at minSup = 0.2 with three transactions, therefore reaches minSup (see
+    :mod:`PAMI._fuzzySupport`). The vectors take :math:`8 |FDB|` bytes of device memory per fuzzy item, twice as
+    much as in single precision.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to
+    the support of the pattern (float). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of
+    the pattern joined by a space) and ``Support``:
+
+    * ``Support`` (float) -- fuzzy support of the pattern
+
+    How it works
+    ------------
+    cuFFIMiner is a level-wise search in which every pattern is represented by the dense vector of its degrees in
+    all the transactions (0 where it does not occur), so that the degree vector of a union of two patterns is the
+    element-wise minimum of their vectors and its fuzzy support is the sum of that minimum. The algorithm has the
+    following steps.
+
+    1. *Degree vectors of the fuzzy items.* One scan builds a float64 vector of length :math:`|FDB|` for every
+       fuzzy item; every fuzzy item is a candidate. Every label is a fuzzy item of its own and no region is
+       removed, unlike :class:`FFIMiner` with ``k=1``. The fuzzy items with :math:`fsup \geq minSup` are output,
+       their vectors are copied to the GPU, and they form the first level in their order of first occurrence.
+    2. *Candidate generation (the join and prune steps of Apriori).* Two patterns of a level, sorted tuples of
+       labels, that share all fuzzy items but the last are joined into a candidate with one fuzzy item more, unless
+       the two last fuzzy items are regions of one item. A union is discarded before its fuzzy support is computed
+       unless every subset with one fuzzy item less is a pattern of the level.
+    3. *Evaluation on the GPU.* One kernel launch computes the fuzzy supports of all the candidates of the level,
+       one block of 256 threads per candidate, each thread summing the minima of the two vectors over a stride of
+       transactions and the block reducing the partial sums in shared memory, in double precision; a support
+       within its rounding error of minSup is recomputed exactly on the CPU.
+    4. *Pruning.* A candidate with :math:`fsup \geq minSup` is output and joins the next level with the
+       element-wise minimum of the two vectors as its vector; the others are discarded, which is safe since the
+       fuzzy support is anti-monotone, so that no superset of a discarded candidate can reach minSup. For the same
+       reason the prune step of step 2 loses no pattern, and since every fuzzy frequent pattern with :math:`k + 1`
+       fuzzy items is the join of its two subsets that omit one of its last two fuzzy items, which are fuzzy
+       frequent, the search is complete.
+    5. *Termination.* The search stops when a level is empty. The patterns are returned by :meth:`getPatterns` as
+       sorted tuples of labels.
+
+    *Invariant.* The vector of every pattern of a level holds :math:`\mu_X(T)` for every transaction :math:`T`, and
+    every pattern of a level is fuzzy frequent and contains at most one region of each item.
+
+    *Running example* (the database of the Examples, minSup = 2; the numbers were obtained by running the CUDA C source
+    of the kernel on the CPU). The six fuzzy items are candidates, and a.L (2.6), b.M (2.2) and c.L (3.8) reach minSup,
+    whereas a.M (1.4), b.H (1.8) and c.M (1.2) do not. The second level has the candidates (a.L, b.M) with :math:`fsup =
+    1.2`, which is discarded, (a.L, c.L) with 2.2 and (b.M, c.L) with 2.0. The last two do not share their first fuzzy
+    item, so that the third level has no candidate (the union (a.L, b.M, c.L) would also fail the prune step, since its
+    subset (a.L, b.M) is not fuzzy frequent), and the search stops; :meth:`getNumberOfCandidates` returns 9, and five
+    patterns are found.
 
     References
     ----------
@@ -126,52 +207,29 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
        $ python -m PAMI.fuzzyFrequentPattern.cuda.cuFFIMiner inputFile outputFile minSup [sep]
     """
+    _resultsTitle = 'Total number of Fuzzy Frequent Patterns'
+    _runtimeTitle = 'Total ExecutionTime in s'
+    _frameStyle = 'spaceJoined'
+    _textStyle = 'tabJoined'
 
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = "\t"
     _memoryUSS = float()
     _memoryRSS = float()
-    _transactions = []
-    _fuzzyValues = []
     _dbLen = 0
 
-    _supportKernel = _ab._cp.RawKernel(r'''
+    # double-precision fuzzy supports; see PAMI._fuzzySupport
+    _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
 
-    extern "C" __global__
-
-    void supportKernel(const float *matrix, const unsigned int *pairsA, const unsigned int *pairsB,
-                       float *supports, unsigned int numElements, unsigned int numPairs)
-    {
-        __shared__ float partial[256];
-        unsigned int p = blockIdx.x;
-        if (p >= numPairs) return;
-        const float *a = matrix + (unsigned long long)pairsA[p] * numElements;
-        const float *b = matrix + (unsigned long long)pairsB[p] * numElements;
-        float s = 0.0f;
-        for (unsigned int t = threadIdx.x; t < numElements; t += blockDim.x)
-        {
-            float va = a[t];
-            float vb = b[t];
-            s += va < vb ? va : vb;
-        }
-        partial[threadIdx.x] = s;
-        __syncthreads();
-        for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1)
-        {
-            if (threadIdx.x < stride)
-                partial[threadIdx.x] += partial[threadIdx.x + stride];
-            __syncthreads();
-        }
-        if (threadIdx.x == 0)
-            supports[p] = partial[0];
-    }
-
-    ''', 'supportKernel')
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._transactions = []
+        self._fuzzyValues = []
+        super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self):
         """
@@ -179,6 +237,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         """
         self._transactions, self._fuzzyValues = [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuFFIMiner', 'fuzzy')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -190,6 +249,8 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -203,6 +264,8 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             parts[0] = parts[0].strip()
@@ -211,9 +274,8 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                             quantities = parts[1].split(self._sep)
                             self._transactions.append([x for x in items if x])
                             self._fuzzyValues.append([float(x) for x in quantities if x])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """
@@ -248,35 +310,31 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
         if minSup is None:
             minSup = self._convert(self._minSup)
+        # the exact minSup, for the supports that are too close to minSup for a comparison of doubles
+        self._minSupExact = _fs.exactThreshold(self._minSup, minSup, self._dbLen)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
             for item, fuzzyValue in zip(self._transactions[i], self._fuzzyValues[i]):
                 j = tuple([item])
                 if j not in ArraysAndItems:
-                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
+                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float64)
                 ArraysAndItems[j][i] = fuzzyValue
 
+        # the degree vectors on the CPU, for the exact supports of candidates close to minSup
+        self._hostVectors = ArraysAndItems
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
-            support = float(v.sum())
-            if support >= minSup:
+            # minSup is compared exactly when the support is within its rounding error of minSup
+            supports, reached = _fs.decide(float(v.sum()), self._dbLen, minSup, self._minSupExact, lambda p: v)
+            support = float(supports[0])
+            if reached[0]:
                 self._finalPatterns[k] = support
                 newArraysAndItems[k] = _ab._cp.array(v)
 
         return newArraysAndItems
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of fuzzy frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of fuzzy frequent patterns from the input database.
@@ -308,36 +366,33 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             keys = list(ArraysAndItems.keys())
 
             pairsA, pairsB, unions = [], [], []
-            seen = set()
-            for i in range(len(ArraysAndItems)):
-                # print(i, "/", len(ArraysAndItems), end="\r")
-                iList = list(keys[i])
-                for j in range(i + 1, len(ArraysAndItems)):
-                    jList = list(keys[j])
-                    union = tuple(sorted(set(iList + jList)))
-                    if union in self._finalPatterns or union in seen:
-                        continue
-                    if len({self._baseItem(label) for label in union}) < len(union):
-                        # a pattern holds at most one region of an item
-                        continue
-                    seen.add(union)
-                    pairsA.append(i)
-                    pairsB.append(j)
-                    unions.append(union)
-                    self._recordCandidate(union)
+            # the join and prune steps of Apriori: two patterns of a level that share all fuzzy items but the last
+            # are joined, and a union with a subset that is not fuzzy frequent is discarded before its fuzzy support
+            # is computed (the fuzzy support is anti-monotone)
+            for i, j, union in _aprioriJoin(keys):
+                if self._baseItem(union[-1]) == self._baseItem(union[-2]):
+                    # a pattern holds at most one region of an item
+                    continue
+                pairsA.append(i)
+                pairsB.append(j)
+                unions.append(union)
+                self._recordCandidate(union)
 
             if len(pairsA) > 0:
                 numPairs = len(pairsA)
                 matrix = _ab._cp.stack(list(ArraysAndItems.values()))
                 pairsA = _ab._np.asarray(pairsA, dtype=_ab._np.uint32)
                 pairsB = _ab._np.asarray(pairsB, dtype=_ab._np.uint32)
-                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float32)
+                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float64)
                 self._supportKernel((numPairs,), (256,),
                                     (matrix, _ab._cp.array(pairsA), _ab._cp.array(pairsB), supports,
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
-                supports = supports.get()
+                # a support within its rounding error of minSup is recomputed exactly on the CPU
+                supports, reached = _fs.decide(supports.get(), self._dbLen, minSup, self._minSupExact,
+                                               lambda p: _fs.degreesOf(
+                                                   self._hostVectors[(label,)] for label in unions[p]))
 
-                survivors = _ab._np.where(supports >= minSup)[0]
+                survivors = _ab._np.flatnonzero(reached)
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -357,94 +412,6 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Fuzzy frequent patterns were generated successfully using cuFFIMiner algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the fuzzy frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (float) -- fuzzy support of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([" ".join(a), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the fuzzy frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = "\t".join(x) + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the fuzzy frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fuzzy Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in s:", self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()
