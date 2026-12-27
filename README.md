@@ -241,7 +241,7 @@ The agent examines the database, advises `minSup`, compares algorithms on a samp
 
 | | |
 |---|---|
-| **Learn** | [Tutorials with notebooks](docs/tutorials.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [User manual](https://udaylab.github.io/PAMI/manuals/index.html) |
+| **Learn** | [Tutorials with notebooks](docs/tutorials.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [Worked examples](https://udaylab.github.io/PAMI/) · [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html) |
 | **Look up** | [Documentation and API](https://pami-1.readthedocs.io) · [Datasets](docs/datasets.md) · [Comparison of Apriori with other libraries](docs/evaluation.md) |
 | **Develop** | [Coders manual](https://udaylab.github.io/PAMI/codersManual/index.html) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [How an algorithm is added](images/pamiDevelopmentSteps.png) · [Inputs and outputs of an algorithm](images/inputOutputPAMIalgo.png) |
 

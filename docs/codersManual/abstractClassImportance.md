@@ -1,4 +1,4 @@
-[__<--__ Return to home page](index.html)
+[Return to the coder's manual](index.md)
 
 ## Using Abstract Base Classes (ABC)
 
@@ -18,15 +18,15 @@ In PAMI, the file name for creating an abstract base class is "abstract.py"
 from abc import ABC as _ABC, abstractmethod as _abstractmethod
 
 #Step 2: Create an abstract class with ABC as an input parameter
-class _theoreticalPattern(ABC):
+class _theoreticalPattern(_ABC):
     #Step 3: declare an abstract method
 
-    @abstractmethod
+    @_abstractmethod
     def methodName(self):
         pass
     #Step 4: declaring an abstract variable
     @property
-    @abstractmethod
+    @_abstractmethod
     def variableName(self):
         pass
 ```
@@ -34,11 +34,11 @@ class _theoreticalPattern(ABC):
 
 ```Python
 #Step 1: Importing an abstract class
-import abstract as _ab
+from PAMI.model.patternType import abstract as _ab
 
 #Step 2: Using an abstract class in an algorithm (or subclass)
 class patternMiningAlgorithm(_ab._theoreticalPattern):
 
     #Step3: declare your variables and write your code here.
 
-``'
+```

@@ -1,51 +1,66 @@
-# User Manual for Implementing the Algorithms in PAMI Library
+# PAMI: pattern mining in Python
 
- 
-Chapter 1: Introduction
+PAMI is a free Python library that discovers interesting patterns in transactions, time series, locations,
+sequences, graphs and other data. Install it with `pip install pami`.
 
-   1. [About PAMI: Motivation and the people who supported](manuals/aboutPAMI.html)
-   2. [Maintenance of PAMI library](manuals/installation.html)
-   3. [Organization of algorithms in PAMI](manuals/organization.html)
+| | |
+|---|---|
+| **Start** | [Install PAMI and mine your first patterns](https://pami-1.readthedocs.io/en/latest/getting_started/index.html) |
+| **Learn** | [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html), [tutorials with notebooks](tutorials.md) and the worked examples below |
+| **Look up** | [Every algorithm](https://pami-1.readthedocs.io/en/latest/api/index.html), [formats of the databases](https://pami-1.readthedocs.io/en/latest/user_guide/databases.html), [ready-made datasets](datasets.md) |
+| **Develop** | [Coder's manual](codersManual/index.md), [source code](https://github.com/UdayLab/PAMI) |
+| **About** | [Motivation, and the people who support PAMI](manuals/aboutPAMI.md) |
 
-Chapter 2: Preparation of various datasets (or databases)
-   1. [Transactional database](manuals/transactionalDatabase.html)
-   2. [Temporal database](manuals/temporalDatabase.html)
-   3. [Utility database](manuals/utilityDatabase.html)
-   4. [Uncertain database (to be written)](manuals/uncertainDatabases.md)
-   5. [Geo-referenced database](manuals/spatialDatabase.html)
-   6. [Neighborhood database (to be written)](manuals/neighborhoodDatabase.html)
-   7. [Sequential database (to be written)](manuals/sequentialDatabase.html)
-   8. [Character sequence databases(to be written)](manuals/charactersequentialDatabaseStats)
+## Worked examples
 
-Chapter 3: Converting dataframes to databases
+Each page defines one kind of pattern and mines it in a small database that you can check by hand.
 
-   1. [Format of dense dataframe](manuals/DenseFormatDF.html) 
-   2. [Format of sparse dataframe](manuals/SparseFormatDF.html)
-   3. [Approaches to convert a dataframe into various database formats](manuals/DenseFormatDF.html)
-   4. [An advanced approach to convert a dataframe into a database](manuals/DF2DBPlus.html)
+### Transactional databases
 
-Chapter 4: Creation of very large synthetic databases
-  
-   1. [Creation of transactional database (under development)](manuals/createTransactionalDatabase.html)
-   2. [Creation of temporal database (under development)](manuals/createTemporalDatabase.html)
-   3. [Creation of Geo-referenced database (under development)](manuals/createSpatiotemporalDatabase.html) 
+- [Frequent patterns in a transactional database](frequentPatternMining.md)
+- [Frequent patterns with relative support](relativeFrequentPatternMining.md)
+- [Frequent patterns with multiple minimum supports](multipleMinSupFrequentPatternMining.md)
+- [Correlated patterns in a transactional database](correlatePatternMining.md)
+- [Weighted frequent patterns in a transactional database](weightedFrequentPattern.md)
 
-Chapter 5: Printing, displaying, and saving the statistical details of a database
- 
-   1. [Transactional databases](manuals/transactionalDatabaseStats.md)      
-   2. [Temporal database](manuals/temporalDatabaseStats.md)
-   3. [Utility database](manuals/utilityDatabaseStats.md)
+### Temporal databases
 
-Chapter 6: Implementing algorithms in PAMI
+- [Periodic-frequent patterns in a temporal database](periodicFrequentPatternMining.md)
+- [Local periodic patterns in a temporal database](localPeriodicPatternMining.md)
+- [Partial periodic-frequent patterns in a temporal database](partialPeriodicFrequentPattern.md)
+- [Partial periodic patterns in a temporal database](partialPeriodicPatternMining.md)
+- [Periodic-correlated patterns in a temporal database](periodicCorrelatedPatternMining.md)
+- [Stable periodic-frequent patterns in a temporal database](stablePeriodicPatterns.md)
+- [Recurring patterns in a temporal database](RecurringPatterns.md)
+- [Weighted frequent regular patterns in a temporal database](weightedFrequentRegularPatterns.md)
 
-   1. [Directly executing PAMI algorithms on a terminal/command prompt](manuals/terminalExecute.html)
-   2. [Using a single algorithm in a Python program](manuals/utilization.html)
-   3. [Evaluation of multiple pattern mining (under development)](manuals/evaluateMultipleAlgorithms.html)
+### Geo-referenced databases
 
-   __Note:__ Click on the 'Basic' and 'Adv' links of an algorithm in the [Github page](https://github.com/udayRage/PAMI) to know more about its usage.
+- [Geo-referenced frequent patterns in a transactional database](frequentSpatialPatternMining.md)
+- [Geo-referenced periodic-frequent patterns in a temporal database](periodicFrequentSpatial.md)
+- [Geo-referenced partial periodic patterns in a temporal database](partialPeriodicSpatialPatternMining.md)
+- [Weighted frequent neighbourhood patterns](weightedSpatialFrequentPattern.md)
 
-Chapter 7: Additional topics
+### Utility databases
 
-   1. [Generating latex graphs for publishing results in conferences and journals (under development)](manuals/generateLatexGraphs.html)
-   2. [Creation of neighborhood file from a Geo-referenced database using Euclidean distance](manuals/neighborFileFromspatialDataframe.html)
-   
+- [High utility patterns in a utility database](highUtilityPatternMining.md)
+- [High utility-frequent patterns in a utility database](highUtiltiyFrequentPatternMining.md)
+- [Spatial high utility patterns in a utility database](highUtilitySpatialPatternMining.md)
+
+### Fuzzy databases
+
+- [Fuzzy frequent patterns in a fuzzy database](fuzzyFrequentPatternMining.md)
+- [Correlated fuzzy patterns in a quantitative database](fuzzyCorrelatedPatternMining.md)
+- [Geo-referenced fuzzy frequent patterns](fuzzyFrequentSpatialPatternMining.md)
+- [Fuzzy periodic-frequent patterns in a fuzzy temporal database](fuzzyPeriodicFrequentPatternMining.md)
+- [Geo-referenced fuzzy periodic-frequent patterns](fuzzySpatialPeriodicFrequentPatternMining.md)
+
+### Uncertain databases
+
+- [Frequent patterns in an uncertain database](uncertainFrequentPatternMining.md)
+- [Periodic-frequent patterns in an uncertain temporal database](uncertainPeriodicFrequentPatternMining.md)
+- [Weighted frequent patterns in an uncertain database](weightedUncertainFrequentPatterns.md)
+
+### An introduction with an application
+
+- [Periodic-frequent patterns in air pollution data](tutorials/periodicFrequentPattern.md)

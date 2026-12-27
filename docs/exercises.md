@@ -1,5 +1,4 @@
-# **[Home](index.html) | [Exercises](exercises.html) | [Real-world Examples](examples.html)**  
+# This page has moved
 
-# Topics
-
-1. [Frequent pattern mining](level2/exercises/frequentPatternMining.html)
+The old manual was replaced by the new documentation. Continue with
+[Preparing data and comparing algorithms](https://pami-1.readthedocs.io/en/latest/user_guide/experiments.html), or go to the [home page](index.md).
