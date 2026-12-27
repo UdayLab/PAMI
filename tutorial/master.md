@@ -135,15 +135,15 @@ agent = PAMIAgent(policy=Policy(autonomy="full"))        # "full" starts runs wi
 outcome = agent.run(database="baskets.csv", spec={"family": "frequentPattern", "parameters": {"minSup": 6},
                                                   "significant": True})
 print(outcome.state)
-for pattern in outcome.getPatterns():
+for pattern in sorted(map(sorted, outcome.getPatterns())):    # the order depends on the algorithm that was chosen
     print(pattern)
 ```
 
 ```text
 COMPLETED
-('fish', 'rice')
-('coffee', 'sugar')
-('bread', 'butter')
+['bread', 'butter']
+['coffee', 'sugar']
+['fish', 'rice']
 ```
 
 > **A pattern is not a cause.** It says that things occur together, not why. Test an idea, such as moving the sugar next to the coffee, before you rely on it.
