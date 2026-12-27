@@ -310,6 +310,8 @@ OVERRIDES = {
     ("cuFGPFPMiner", "numRegions"): Rule("optionalNonNegativeInt", unit="fuzzy regions kept per item; None or 0, the "
                                                                         "default, keeps every region"),
     ("GTCP", "minSup"): Rule("countOrFraction", unit="graphs"),
+    # TUFP names the number of patterns to keep minSup
+    ("TUFP", "minSup"): Rule("positiveInt", unit="the number k of patterns to keep; no proportion is accepted"),
     # PositionMining counts start positions and has its own default length
     ("PositionMining", "minSup"): Rule("positiveInt", unit="start positions; no proportion is accepted"),
     ("PositionMining", "maxLength"): Rule("positiveInt", unit="items"),

@@ -156,14 +156,15 @@ def _parseUncertainLine(line, sep, bracketFormat):
     """
     Parse one line of an uncertain transactional database.
 
-    :param line: the line, either ``item<sep>item...:probability<sep>probability...`` or, if bracketFormat is
-        True, ``item(probability)<sep>item(probability)...``
+    :param line: the line, written ``item<sep>item...:probability<sep>probability...``
+    :param bracketFormat: True if a line may also be written ``item(probability)<sep>item(probability)...``, which
+        is recognised by the parenthesis that ends it
     :return: list of (item, probability) pairs, without the items of probability 0; None for a blank line
     """
     line = line.strip()
     if not line:
         return None
-    if bracketFormat:
+    if bracketFormat and line.endswith(')'):
         return _occurring(_bracketItem(token.strip()) for token in line.split(sep) if token.strip())
     sections = line.split(':')
     items = [item.strip() for item in sections[0].split(sep) if item.strip()]
@@ -181,7 +182,7 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False, algorithm='PAMI'):
 
     :param iFile: the data frame, URL or name of the file
     :param sep: separator of the items and of the probabilities
-    :param bracketFormat: True if the lines of a file are written ``item(probability)<sep>...``
+    :param bracketFormat: True if the lines of a file may also be written ``item(probability)<sep>...``
     :param algorithm: the name of the miner, which begins the message of a missing column
     :return: list of transactions, each a list of (item, probability) pairs
     :rtype: list

@@ -3,10 +3,12 @@
 Only algorithms of the registry can be run, and their arguments are matched against the constructor's parameters, so
 that no code written by a language model is executed. The child process writes the patterns to an artifact file in a
 normalised form, one JSON object per line ``{"items": [...], "values": [...]}``, with the items sorted, and prints a
-summary. The parent samples the resident memory of the child every 50 ms and stops it when it exceeds the memory
-limit, or when it runs longer than the time limit; the result then says why the run stopped. The output of the child
-goes to temporary files in the folder of the artifact, so that a child that prints much is never blocked by a full
-pipe.
+summary. The elements of a sequential pattern are its itemsets in their order, each written as its sorted items joined
+by a space; an association rule is written as the antecedent, ``=>`` and the consequent; and a pattern of a data
+stream has the additional element ``window <start>-<end>``. The parent samples the resident memory of the child every
+50 ms and stops it when it exceeds the memory limit, or when it runs longer than the time limit; the result then says
+why the run stopped. The output of the child goes to temporary files in the folder of the artifact, so that a child
+that prints much is never blocked by a full pipe.
 """
 
 import json
@@ -32,7 +34,7 @@ class ExecutionError(ValueError):
 
 
 _CHILD = r"""
-import contextlib, importlib, io, json, re, sys, time, warnings
+import ast, contextlib, importlib, io, json, re, sys, time, warnings
 warnings.simplefilter("ignore")
 spec = json.loads(sys.argv[1])
 module, name = spec["algorithm"].rsplit(".", 1)
@@ -40,6 +42,10 @@ POINT = re.compile(r"Point\([^)]*\)")
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 def items(key):
+    if spec["form"] == "sequence":
+        return sequence(key)
+    if spec["form"] == "rules":
+        return [*map(str, key[0]), "=>", *map(str, key[1])]
     if isinstance(key, (tuple, list, frozenset, set)):
         out = []
         for x in key:
@@ -48,10 +54,27 @@ def items(key):
     text = str(key)
     return sorted(POINT.findall(text) or [x for x in re.split(r"[\t ]+", text.strip()) if x])
 
+def sequence(key):
+    # a sequential pattern ends each of its itemsets with -1 or a colon
+    if isinstance(key, str):
+        key = ast.literal_eval(key) if key[:1] in ("(", "[") else key.split()
+    itemsets = [[]]
+    for x in map(str, key):
+        if x in ("-1", "-2", ":"):
+            itemsets.append([])
+        else:
+            itemsets[-1].append(x)
+    return [" ".join(sorted(itemset)) for itemset in itemsets if itemset]
+
 def values(value):
     out = []
-    for x in (value if isinstance(value, (list, tuple)) else [value]):
+    for x in (sorted(value) if isinstance(value, (set, frozenset)) else value if isinstance(value, (list, tuple))
+              else [value]):
         if isinstance(x, bool):
+            continue
+        if isinstance(x, (list, tuple, set, frozenset)):      # such as the time-intervals of a local periodic pattern
+            if spec["nested"]:
+                out += values(x)
             continue
         if isinstance(x, (int, float)):
             out.append(x)
@@ -74,6 +97,9 @@ try:
     # tuple of its "v" and "e" lines
     patterns = miner.getPatterns()
     pairs = patterns.items() if isinstance(patterns, dict) else patterns
+    if spec["form"] == "windows":
+        pairs = [((*items(pattern), "window %s-%s" % window), utility)
+                 for window, found in patterns.items() for pattern, utility in found]
     count = 0
     with open(spec["output"], "w") as file:
         for key, value in pairs:
@@ -104,6 +130,14 @@ except BaseException as error:
     summary = {"status": "error", "error": type(error).__name__, "message": str(error)[:500]}
 print("@@" + json.dumps(summary, default=str))
 """
+
+
+def form(entry):
+    """How an algorithm writes a pattern: ``sequence``, ``rules``, ``windows`` (a data stream) or ``items``."""
+    if entry["family"] in ("sequentialPattern", "multipleMinimumSupportBasedSequentialPattern",
+                           "georeferencedFrequentSequencePattern", "sequentialSpatialPattern"):
+        return "sequence"
+    return {"AssociationRules": "rules", "highUtilityPatternsInStreams": "windows"}.get(entry["family"], "items")
 
 
 def canonicalParameters(entry, parameters):
@@ -222,7 +256,8 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
         raise ExecutionError(f"{entry['name']} cannot run here: {entry['error']}")
     spec = {"algorithm": algorithm, "output": str(output),
             "arguments": arguments(entry, database, parameters, sep, timeout, memoryLimitMB),
-            "mine": mineArguments(entry, parameters), "keepKeys": bool(keepKeys)}
+            "mine": mineArguments(entry, parameters), "keepKeys": bool(keepKeys), "form": form(entry),
+            "nested": entry["family"] in ("localPeriodicPattern", "recurringPattern")}
     started = time.time()
     folder = Path(output).resolve().parent
     folder.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ import random
 import pytest
 
 from PAMI.agent import ModelProvider, PAMIAgent, Policy, ProviderError, profile
-from PAMI.agent import _execute, _profile, _validate
+from PAMI.agent import _definitions, _execute, _profile, _validate
 from PAMI.agent.__main__ import main
 from PAMI.agent._providers import _firstJson, validate
 from PAMI.agent._state import Experiment, Ledger
@@ -208,7 +208,7 @@ def test_validation_detects_wrong_result(tmp_path, database):
     check = _validate.validate(entry, bad, database, {"minSup": 0.2}, tmp_path, execute)
     assert check["status"] == "failed"
     # completeness reruns the algorithm, which is correct, so only the checks of the reported patterns fail
-    assert {c["check"] for c in check["checks"] if not c["passed"]} >= {"measures", "closure"}
+    assert {c["check"] for c in check["checks"] if not c["passed"]} >= {"measures", "neighbours"}
 
 
 def test_terminal(tmp_path, database, capsys):
@@ -244,26 +244,25 @@ def test_float_maxper_is_a_proportion_of_the_largest_timestamp(tmp_path):
     assert result.state == "COMPLETED", result.reason
     assert result.validation["status"] in ("validated", "partial")
     assert not [c for c in result.validation["checks"] if not c["passed"]]
-    rows = _validate.readDatabase(path, True)
-    covering = {ts for ts, items in rows if "i1" in items}
-    patterns = {("i1",): [len(covering), _validate.periodicity(covering, 2000)]}
-    checks = _validate.measures(patterns, rows, "periodicFrequent", {"minSup": 1, "maxPer": 0.5})
-    assert checks[0]["passed"], checks[0]                  # maxPer 0.5 is 1000 time units, not 100
+    model = _model("PFPGrowth", path.read_text().splitlines(), {"minSup": 1, "maxPer": 0.5})
+    assert model.t["maxPer"] == 1000                       # 0.5 is 1000 time units, not 100
+
+
+def _model(name, records, parameters):
+    entry = next(e for e in __import__("PAMI.agent", fromlist=["registry"]).registry().values() if e["name"] == name)
+    return _definitions.model(entry, [], records, parameters)
 
 
 def test_float_maxper_follows_the_duration_base_of_the_algorithm():
     # timestamps 10, 20, ..., 100: the largest timestamp (100) differs from the number of transactions (10)
-    rows = [(10 * ts, {"a"} if ts in (1, 2, 6, 10) else {"b"}) for ts in range(1, 11)]
-    assert _validate.durationSize("PFPGrowth", "maxPer", rows) == 100
-    assert _validate.durationSize("PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth", "maxPer", rows) == 10
+    records = [f"{10 * ts}\t{'a' if ts in (1, 2, 6, 10) else 'b'}" for ts in range(1, 11)]
     # the periodicity of a is 40; maxPer 0.5 is 50 time units for PFPGrowth but 5 for an algorithm whose float duration
     # is a proportion of the number of transactions
-    patterns = {("a",): [4, 40]}
-    byTimestamp = _validate.measures(patterns, rows, "periodicFrequent", {"minSup": 1, "maxPer": 0.5},
-                                     algorithm="PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth")
-    byTransactions = _validate.measures(patterns, rows, "periodicFrequent", {"minSup": 1, "maxPer": 0.5},
-                                        algorithm="GPFgrowth")
-    assert byTimestamp[0]["passed"] and not byTransactions[0]["passed"]
+    model = _model("PFPGrowth", records, {"minSup": 1, "maxPer": 0.5})
+    verdict = model.evaluate(("a",))
+    assert model.t["maxPer"] == 50 and verdict.ok and verdict.values == [4, 40]
+    model = _model("GPFgrowth", records, {"minSup": 1, "maxPer": 0.5, "minPR": 0.5})
+    assert model.t["maxPer"] == 5 and not model.evaluate(("a",)).ok
 
 
 def test_ledger_with_int_keys_verifies_after_reload(tmp_path):
@@ -597,34 +596,22 @@ def _repeatedTimestamps(path, lines=800, seed=1):
 
 
 def test_support_counts_lines_with_repeated_timestamps(tmp_path):
-    import sys
-    from pathlib import Path
-
     # three lines contain a, two of them with timestamp 1: support 3, periodicity max(1, 0, 2, 4 - 3) = 2
-    rows = [(1, {"a"}), (1, {"a", "b"}), (3, {"a"}), (4, {"b"})]
-    checks = _validate.measures({("a",): [3, 2], ("b",): [2, 3]}, rows, "periodicFrequent",
-                                {"minSup": 1, "maxPer": 4})
-    assert checks[0]["passed"], checks[0]
-    sys.path.insert(0, str(Path(_validate.REFERENCE)))
-    try:
-        import reference
-    finally:
-        sys.path.pop(0)
-    assert reference.mine(rows, 1, 4) == {frozenset("a"): (3, 2), frozenset("b"): (2, 3),
-                                          frozenset("ab"): (1, 3)}
+    model = _model("PFPGrowth", ["1\ta", "1\ta\tb", "3\ta", "4\tb"], {"minSup": 1, "maxPer": 4})
+    assert model.enumerate(100, float("inf"))[0] == {("a",): [3, 2], ("b",): [2, 3], ("a", "b"): [1, 3]}
     # the scenario of the review: the result of every algorithm is validated
     database = _repeatedTimestamps(tmp_path / "repeated.txt")
     agent, _ = _agent(tmp_path, autonomy="full")
     result = agent.run(database=database, spec={"family": "periodicFrequentPattern",
                                                 "parameters": {"minSup": 0.05, "maxPer": 0.05}})
     assert result.state == "COMPLETED" and result.validation["status"] == "validated", result.validation
-    rows = _validate.readDatabase(database, True)
+    records = open(database).read().splitlines()
     for name in ("PFPGrowth", "PFECLAT", "PFPMC"):
         run = _execute.run(f"PAMI.periodicFrequentPattern.basic.{name}.{name}", database,
                            {"minSup": 0.05, "maxPer": 0.05}, tmp_path / f"{name}.jsonl")
-        checks = _validate.measures(_execute.readPatterns(run["output"]), rows, "periodicFrequent",
-                                    {"minSup": 0.05, "maxPer": 0.05})
-        assert run["status"] == "ok" and all(check["passed"] for check in checks), (name, checks)
+        check, _ = _validate.measures(_execute.readPatterns(run["output"]),
+                                      _model(name, records, {"minSup": 0.05, "maxPer": 0.05}))
+        assert run["status"] == "ok" and check["passed"], (name, check)
 
 
 def test_limits_are_passed_as_floats(tmp_path, database):
@@ -693,7 +680,7 @@ def test_semi_mode_plan_names_the_validation_runs(tmp_path, database):
     result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
     assert result.state == "COMPLETED" and len(asked) == 1
     summary = asked[0]["summary"]
-    assert "second implementation" in summary and "reference miner on sub-databases" in summary
+    assert "second implementation" in summary and "on sub-databases, compared with plain enumeration" in summary
     assert "separate approval" not in summary
 
 
@@ -769,17 +756,19 @@ def test_a_minsup_above_the_number_of_transactions_is_validated(tmp_path, databa
     assert result.validation["status"] == "validated"
     check = next(c for c in result.validation["checks"] if c["check"] == "completeness")
     assert check["parameters"]["minSup"] == 301         # a count above the sub-database of 300 transactions
-    assert _validate.subMinSup(0.25, 400, 100) == 0.25 and _validate.subMinSup(2, 400, 100) == 0.01
+    model = _model("FPGrowth", ["a"] * 400, {"minSup": 0.25})      # the same proportion of the sub-database
+    assert model.scaled(100, tmp_path) == {"minSup": 25}
+    assert _model("FPGrowth", ["a"] * 400, {"minSup": 2}).scaled(100, tmp_path) == {"minSup": 1}
 
 
 def test_a_rejected_run_on_the_sub_database_skips_the_completeness_check(tmp_path, database):
-    rows = _validate.readDatabase(database, False)
+    records = open(database).read().splitlines()
+    model = _model("FPGrowth", records, {"minSup": 0.3})
 
     def execute(*args):
         raise _execute.ExecutionError("rejected")
 
-    check = _validate.completeness("PAMI.frequentPattern.basic.FPGrowth.FPGrowth", {"minSup": 0.3}, rows, "frequent",
-                                   tmp_path, execute)
+    check = _validate.completeness(model.entry, {}, [], records, {"minSup": 0.3}, "\t", tmp_path, execute, model)
     assert check["passed"] and check["skipped"] and "rejected" in check["details"]
 
 
@@ -861,6 +850,12 @@ def test_terminal_rejects_a_limit_of_zero(tmp_path, database, option, capsys):
     assert stopped.value.code == 2 and f"{option} 0.0 is invalid" in capsys.readouterr().err
 
 
+def _records(name, path):
+    """The number of transactions that the definition of an algorithm reads."""
+    entry = _model(name, ["1\ta"], {"minSup": 1} if name == "FPGrowth" else {"minSup": 1, "maxPer": 1}).entry
+    return len(_definitions.read(entry, path)[1])
+
+
 def test_blank_lines_are_counted_as_the_miners_count_them(tmp_path):
     rng = random.Random(9)
     rows = [sorted({f"i{rng.randint(1, 10)}" for _ in range(rng.randint(2, 5))}) for _ in range(300)]
@@ -871,10 +866,10 @@ def test_blank_lines_are_counted_as_the_miners_count_them(tmp_path):
                              for index, row in enumerate(rows)))
     found = profile(plain)
     assert found["blankLines"] == 100 and found["transactions"] == 400 and found["blankLinesCounted"]
-    assert len(_validate.readDatabase(plain, False)) == 400
+    assert _records("FPGrowth", plain) == 400
     found = profile(timed)
     assert found["blankLines"] == 100 and found["transactions"] == 300 and not found["blankLinesCounted"]
-    assert len(_validate.readDatabase(timed, True)) == 300
+    assert _records("PFPGrowth", timed) == 300
     # FPGrowth reads 400 transactions, so that minSup=0.1 is a count of 40; PFPGrowth reads 300
     from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
     from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth

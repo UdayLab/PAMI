@@ -16,7 +16,7 @@ from collections import OrderedDict
 
 from PAMI import _databaseIO, constraints
 from PAMI._families import DATABASES, FAMILIES
-from PAMI.agent import _execute, _validate
+from PAMI.agent import _definitions, _execute, _validate
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._registry import registry
 from PAMI.chat._store import now
@@ -28,7 +28,6 @@ _TEXT = ("txt", "csv", "tsv")
 _FILES = ("nFile", "wFile", "dbFile")                                  # parameters that name another input file
 _RESERVED = ("iFile", "sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates", "outFile", "recordPath",
              "outputDir", "sparkConf", "stopContext")
-_ORDERED = ("sequence", "graph", "rules")                              # a pattern of these is not a set of items
 DEFAULT_SECONDS, DEFAULT_MEMORY = 300, 4096
 _CHECKED_PATTERNS = 200_000
 
@@ -301,7 +300,7 @@ def _execution(chat, run, dataset, entry, arguments):
     outcome["runtime"] = result.get("seconds")
     if result["status"] == "error":
         outcome["message"] = f"{result.get('error')}: {result.get('message')}".replace(str(chat.folder) + "/", "")
-    checkable = (_validate.DEFINED.get((entry["family"], entry["output"])) and result["status"] == "ok"
+    checkable = (_definitions.defined(entry) and result["status"] == "ok"
                  and result["patterns"] <= _CHECKED_PATTERNS and dataset["profile"]["kind"] == entry["database"])
     if checkable:
         with chat.lock:
@@ -351,15 +350,18 @@ def _read(chat, run):
         if key in _cache:
             _cache.move_to_end(key)
             return _cache[key]
-    ordered = resolve(run["algorithm"])["database"] in _ORDERED
+    form = resolve(run["algorithm"])["database"]
     rows = []
     try:
         with open(path) as file:
             for number, line in enumerate(file, 1):
                 record = json.loads(line)
                 parts = record["items"]
-                if ordered:
+                if form == "graph":                                        # the vertices before the edges, as mined
                     parts = record["key"] if isinstance(record["key"], list) else [record["key"].strip()]
+                elif form == "rules":
+                    arrow = parts.index("=>")
+                    parts = [f"{', '.join(parts[:arrow])} => {', '.join(parts[arrow + 1:])}"]
                 rows.append((number, parts, record["values"]))
     except OSError:
         raise MiningError("the result file is missing; run the algorithm again") from None

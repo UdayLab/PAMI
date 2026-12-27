@@ -61,7 +61,8 @@ class TUFP(_ab._frequentPatterns):
     ----------
     iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
-        transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
+        transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``, or
+        ``item<sep>item...:probability<sep>probability...``, e.g. ``a\tb:0.9\t0.8``. The format of a file
         (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
         is read as text. A data frame needs a column ``Transactions`` with the items of each transaction written
         ``item(probability)``, or a column ``Transactions`` with the items and a column ``uncertain`` with their
@@ -101,14 +102,14 @@ class TUFP(_ab._frequentPatterns):
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
          occur.
-       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minSup``: an int of at least 1 (the number k of patterns to keep; no proportion is accepted).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
-       DeprecationWarning, and will be removed in a future version.
+       Deprecated parameter names: ``k`` (use ``minSup``). They are still accepted, with a DeprecationWarning, and
+       will be removed in a future version.
 
     See Also
     --------

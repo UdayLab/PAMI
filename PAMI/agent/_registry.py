@@ -44,6 +44,10 @@ from PAMI.assistant._environment import samePAMI
 ROOT = Path(PAMI.__file__).resolve().parent
 OUTPUT = {"basic": "all", "cuda": "all", "pyspark": "all", "parallel": "all", "closed": "closed",
           "maximal": "maximal", "topk": "topk", "topK": "topk", "muse": "all"}
+# the algorithms whose output or input differs from that of their folder: TUFP returns the minSup most frequent
+# patterns, and VBFTMine reads transactions without probabilities
+_EXCEPTIONS = {"TUFP": {"output": "topk", "aliases": {"__init__": {"k": "minSup"}}},
+               "VBFTMine": {"database": "transactional"}}
 # the binary variant (frequentPattern/binary) reads 0/1 matrices; its output stays "binary" so that it is chosen only
 # when a binary database is given explicitly
 _BACKEND_IMPORTS = (("spark", re.compile(r"^\s*(?:import|from)\s+pyspark\b", re.M)),
@@ -314,7 +318,8 @@ def build(timeout=600):
             "thresholds": [p["name"] for p in found["parameters"] + found.get("mineParameters", [])
                            if p["required"] and p["name"] not in NOT_THRESHOLDS],
             "available": found["available"], "error": found["error"],
-            "benchmarkType": typeName, "knownFailure": algorithmId in failures or name in failures}
+            "benchmarkType": typeName, "knownFailure": algorithmId in failures or name in failures,
+            **_EXCEPTIONS.get(name, {})}
     return entries
 
 

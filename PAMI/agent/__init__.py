@@ -10,8 +10,8 @@ A request, in natural language or as a typed specification, becomes a validated 
 - the Optimization agent measures the candidates on samples by successive halving and keeps the Pareto front of
   runtime and memory;
 - the Execution agent runs only registered algorithms, in a separate process with time and memory limits;
-- the Validation agent recomputes the measures from the database, compares with a brute-force reference miner on a
-  sub-database and with a second implementation;
+- the Validation agent recomputes the measures from the database with an independent definition of every pattern
+  family, compares with plain enumeration on a small or sub-database, and with a second implementation;
 - the Reporting agent writes a report in which every number cites the ledger entry it comes from.
 
 The Orchestrator (:class:`PAMIAgent`) asks for approval before the full run in the default semi-autonomous mode.

@@ -311,7 +311,8 @@ class CUFPTree(_ab._frequentPatterns):
     ----------
     iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
-        transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
+        transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``, or
+        ``item<sep>item...:probability<sep>probability...``, e.g. ``a\tb:0.9\t0.8``. The format of a file
         (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
         is read as text. A data frame needs a column ``Transactions`` with the items of each transaction written
         ``item(probability)``, or a column ``Transactions`` with the items and a column ``uncertain`` with their

@@ -90,7 +90,7 @@ A run consists of the following steps.
 #. **Approval.** In the default semi-autonomous mode of the policy (:class:`~PAMI.agent.Policy`),
    ``Policy(autonomy="semi")``, the plan (the algorithm, the parameters and the limits) is shown and must be
    approved before the full run; the plan also names the validation runs, that is, a second implementation on the
-   full database and the chosen algorithm with the reference miner on sub-databases. In the mode ``full``, runs
+   full database and the chosen algorithm on sub-databases, whose patterns are compared with plain enumeration. In the mode ``full``, runs
    within the budget start without approval, whereas in the mode ``manual`` every run needs approval: the trial runs
    and the probes of the minSup advice in one request made before either, the full run with the plan, and the
    validation runs in one request made after the full run. If the validation runs are refused, only the checks that
@@ -108,15 +108,19 @@ A run consists of the following steps.
    subgraphs as text, a subgraph of these miners is written as the sorted list of its ``v`` and ``e`` lines with its
    support, such as ``{"items": ["e 0 1 0", "v 0 1", "v 1 2"], "values": [25]}``.
 #. **Validation.** The Validation agent checks the result independently of the algorithm and of the language model,
-   by (i) the schema of the patterns; (ii) the measures, recomputed from the database with tid-sets, where the
-   tid-set of an item is the set of the indices of the transactions (lines) that contain it, so that the support of
-   a pattern is the size of the intersection of the tid-sets of its items; (iii) the
-   closure under subsets; (iv) the completeness on a sub-database against the brute-force reference miner of the
-   correctness benchmark; and (v) the agreement, on the full database, with the best-ranked other candidate of the
-   trials. Checks (ii) to (iv) exist for the families with a reference definition, that is, frequent and
-   periodic-frequent patterns. The validation status is ``validated`` if every check passed, ``partial`` if no
-   check failed but a check was skipped, either because the family has no reference definition or because the
-   brute-force reference miner did not finish on any of the sub-databases of 300, 100 and 40 transactions, and
+   with a definition of the pattern family that is written separately from the mining algorithms and shares no code
+   with them. All 47 families have such a definition. The checks are (i) ``schema``: every pattern is well formed and
+   reported once; (ii) ``measures``: the measures of all patterns, or of a random sample of a large result, are
+   recomputed from the database, must equal the reported values and must satisfy the thresholds; (iii)
+   ``neighbours``: a pattern that differs from a checked pattern by one item and satisfies the definition on the
+   whole database must be reported as well; (iv) ``completeness``: the algorithm must return exactly the patterns
+   that plain enumeration finds, on the database itself if it has at most 300 transactions and otherwise on a
+   sub-database of 300, 100 or 40 transactions with thresholds scaled in proportion; and (v) ``agreement``: the
+   best-ranked other candidate of the trials that has the same definition must return the same patterns on the full
+   database. A pattern whose real-valued measure equals its threshold up to rounding errors is not judged, nor is a
+   pattern tied with the last of the top-k patterns. The validation status is ``validated`` if every check passed,
+   ``partial`` if no check failed but completeness could not be checked, either because the definition does not cover
+   a parameter (such as ``maxGap`` of a sequential pattern) or because the enumeration did not finish, and
    ``failed`` if a check failed, in which case the experiment ends in ``VALIDATION_FAILED``. With
    ``Policy(validate=False)`` the experiment ends ``COMPLETED`` with the reason "not validated", which the summary
    and the report repeat.
@@ -184,7 +188,7 @@ and ends with the following lines, in which the experiment folder ``exp/<id>`` l
 
 .. code-block:: text
 
-   Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The validation then runs a second implementation (ECLAT) on the full database, and ECLATbitset with the reference miner on sub-databases.
+   Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The validation then runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration.
    Approved by --yes.
    Experiment 20261227T001724-49176c: COMPLETED
    Algorithm: PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset

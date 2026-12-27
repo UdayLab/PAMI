@@ -32,7 +32,7 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import _execute, _goal, _profile, _report, _select, _terms, _validate
+from PAMI.agent import _definitions, _execute, _goal, _profile, _report, _select, _terms, _validate
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now
 from PAMI.assistant._download import cacheFolder
@@ -368,14 +368,21 @@ class PAMIAgent:
         return Result(experiment, state, reason=reason, **values)
 
     @staticmethod
+    def _others(selection, chosen):
+        """The other candidates of the ranking that are defined to return the same patterns and measures."""
+        entries = registry()
+        return [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen
+                and _definitions.sameDefinition(entries[chosen], entries[row["algorithm"]])]
+
+    @staticmethod
     def _validationRuns(entry, others):
         """The runs of the validation of ``entry`` in words, or None if it makes none: the second implementation
-        (``others[0]``) on the full database, and the algorithm and the reference miner on sub-databases."""
+        (``others[0]``) on the full database, and the algorithm on sub-databases, compared with plain enumeration."""
         runs = []
         if others:
             runs.append(f"a second implementation ({others[0].rsplit('.', 1)[-1]}) on the full database")
-        if _validate.DEFINED.get((entry["family"], entry["output"])):
-            runs.append(f"{entry['name']} with the reference miner on sub-databases")
+        if entry["family"] != "AssociationRules":                         # rules are checked without another run
+            runs.append(f"{entry['name']} on sub-databases, compared with plain enumeration")
         return ", and ".join(runs) or None
 
     def _gate(self, experiment, summary, details):
@@ -729,7 +736,7 @@ class PAMIAgent:
         # approval
         entry = registry()[chosen]
         # the second implementation of the agreement check, the best-ranked other candidate
-        others = [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen]
+        others = self._others(selection, chosen)
         if selection.get("disagreement"):
             # the samples left a disagreement without a majority: compare with an implementation that disagreed
             own = next((group for group in selection["disagreement"] if chosen in group), [])
@@ -764,7 +771,7 @@ class PAMIAgent:
             result, runEntry, chosen, parameters, outcome = self._pursue(
                 experiment, database, separator, goal, control, high, parameters, [chosen, *others], output_)
             entry = registry()[chosen]
-            others = [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen]
+            others = self._others(selection, chosen)
         else:
             result = _execute.run(chosen, database, parameters, output_, separator, self.policy.maxSeconds,
                                   self.policy.maxMemoryMB)
