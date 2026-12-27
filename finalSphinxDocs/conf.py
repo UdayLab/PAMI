@@ -40,6 +40,7 @@ extensions = [
     'sphinx_design',
     'sphinx_copybutton',
     'pami_sections',
+    'pami_pictures',
 ]
 
 templates_path = ['_templates']

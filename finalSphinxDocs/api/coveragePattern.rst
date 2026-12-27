@@ -7,6 +7,10 @@ Coverage patterns
 
 A coverage pattern is a set of items that together cover many transactions with little overlap between the transactions of its items, measured by relative frequency, coverage support and overlap ratio.
 
+.. figure:: /images/patterns/coveragePattern.jpg
+   :width: 100%
+   :alt: An example of coverage patterns
+
 Complete set
 ------------
 

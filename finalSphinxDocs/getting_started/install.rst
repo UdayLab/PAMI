@@ -14,6 +14,15 @@ The development version is installed from GitHub:
 
    $ pip install git+https://github.com/UdayLab/PAMI.git
 
+If you have never installed a Python program, follow the `setup tutorial
+<https://github.com/UdayLab/PAMI/blob/main/tutorial/setup.md>`_ for Windows, macOS and Linux.
+
+.. figure:: ../../tutorial/images/setup.gif
+   :width: 100%
+   :alt: Animation: the commands of the installation in a terminal
+
+   The installation in a folder of its own (a virtual environment).
+
 Required packages
 -----------------
 

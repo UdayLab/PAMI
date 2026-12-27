@@ -7,6 +7,10 @@ Graph transactional coverage patterns
 
 Coverage patterns of graph transactions.
 
+.. figure:: /images/patterns/graphTransactionalCoveragePattern.jpg
+   :width: 100%
+   :alt: An example of graph transactional coverage patterns
+
 Complete set
 ------------
 

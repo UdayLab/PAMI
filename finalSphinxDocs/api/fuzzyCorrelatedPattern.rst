@@ -7,6 +7,10 @@ Fuzzy correlated patterns
 
 Fuzzy frequent patterns whose items are correlated.
 
+.. figure:: /images/patterns/fuzzyCorrelatedPattern.jpg
+   :width: 100%
+   :alt: An example of fuzzy correlated patterns
+
 Complete set
 ------------
 

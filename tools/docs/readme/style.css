@@ -1,0 +1,19 @@
+/* The common style of the images of the README. */
+* { box-sizing: border-box; margin: 0; }
+:root { --ink: #0b1142; --panel: #171d66; --line: #4552c4; --text: #f6f7ff; --soft: #c3cbf7; --mint: #6fe9ff;
+        --amber: #ff9bf0; }
+body { width: 1280px; color: var(--text); font: 20px/1.35 Lato, "DejaVu Sans", sans-serif;
+       background: radial-gradient(520px 420px at 100% 100%, #b832ff 0, transparent 72%),
+                   radial-gradient(520px 420px at 0 100%, #0a8fe0 0, transparent 70%),
+                   radial-gradient(760px 420px at 50% 0, #2a55e0 0, transparent 75%), linear-gradient(120deg, #0a1550, #1b1470 55%, #41128a); }
+code { font: 17px "DejaVu Sans Mono", monospace; white-space: nowrap; }
+svg { display: block; }
+.icon { width: 34px; height: 34px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.white { background: linear-gradient(160deg, #fff, #dbe7ff); color: #17145e; border-radius: 20px; box-shadow: 0 8px 22px #0005; }
+.badge { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 17px; }
+.pill { display: inline-block; font-weight: 900; color: #fff; border-radius: 20px; padding: 3px 15px 4px; }
+.title { font-weight: 900; line-height: 1.1; }
+.title span { background: linear-gradient(95deg, #6fe9ff, #9db4ff 45%, #ff9bf0); -webkit-background-clip: text; color: transparent; }
+.blue { background: linear-gradient(140deg, #22a7ff, #1557e6); } .violet { background: linear-gradient(140deg, #a26bff, #6a2be0); }
+.green { background: linear-gradient(140deg, #25c46f, #0a8a4a); } .teal { background: linear-gradient(140deg, #1fcfc4, #07898f); }
+.orange { background: linear-gradient(140deg, #ffb13d, #ef7a11); } .pink { background: linear-gradient(140deg, #ff6fc0, #d42a92); }

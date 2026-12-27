@@ -6,6 +6,12 @@ table into a database, describe a database, generate synthetic databases, find t
 results of an experiment. This page shows one example of each. The formats of the files are described in
 :doc:`databases`, and :doc:`agent` describes ``PAMI.agent``, which performs many of these steps for a request.
 
+.. figure:: ../../tutorial/images/prepare.gif
+   :width: 100%
+   :alt: Animation: a table is prepared in two steps that the user approves
+
+   PAMI.gui prepares a table without programming; the functions below do it in a program.
+
 From a table to a database
 --------------------------
 

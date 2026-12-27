@@ -8,7 +8,7 @@ text file, and states the rules that a file must follow. The same database can a
 :class:`pandas.DataFrame` or as a parquet, feather, json, jsonl or Excel file, whose columns are listed in
 :ref:`databases-columns`.
 
-.. figure:: ../images/databaseTypes.png
+.. figure:: ../images/databases.jpg
    :width: 100%
    :alt: One line of each kind of database
 

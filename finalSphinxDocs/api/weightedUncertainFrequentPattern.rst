@@ -7,6 +7,10 @@ Weighted uncertain frequent patterns
 
 Uncertain frequent patterns whose expected support, weighted by the weights of their items, reaches a bound.
 
+.. figure:: /images/patterns/weightedUncertainFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of weighted uncertain frequent patterns
+
 Complete set
 ------------
 

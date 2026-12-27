@@ -7,6 +7,10 @@ Fuzzy georeferenced frequent patterns
 
 Fuzzy frequent patterns whose items are pairwise neighbours.
 
+.. figure:: /images/patterns/fuzzyGeoreferencedFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of fuzzy georeferenced frequent patterns
+
 Complete set
 ------------
 

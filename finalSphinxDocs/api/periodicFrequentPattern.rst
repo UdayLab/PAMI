@@ -7,6 +7,10 @@ Periodic-frequent patterns
 
 A periodic-frequent pattern occurs frequently (support at least minSup) and regularly: its periodicity, the largest gap between consecutive occurrences, is at most a maximum periodicity (maxPer).
 
+.. figure:: /images/patterns/periodicFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of periodic-frequent patterns
+
 Complete set
 ------------
 

@@ -12,11 +12,11 @@ describes the use of a miner and then the anatomy of the file that defines it, t
 base classes from which an algorithm class derives, and the members of the class and of its module. The examples use
 the running example of :doc:`model`, a database of ten transactions stored in the file ``sample.txt``.
 
-.. figure:: ../images/pamiWorkflow.png
+.. figure:: ../images/workflow.jpg
    :width: 100%
-   :alt: A database and the thresholds go into a miner; mine() produces patterns, a data frame, a file and statistics
+   :alt: Four steps: give the data, set the thresholds, mine, and read and save the patterns
 
-   The life cycle of a miner.
+   The four steps in which every algorithm is used.
 
 .. contents:: On this page
    :local:

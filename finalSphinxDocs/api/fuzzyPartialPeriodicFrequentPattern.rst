@@ -7,6 +7,10 @@ Fuzzy partial periodic-frequent patterns
 
 Fuzzy patterns of a fuzzy temporal database that are frequent and partially periodic.
 
+.. figure:: /images/patterns/fuzzyPartialPeriodicFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of fuzzy partial periodic-frequent patterns
+
 Complete set
 ------------
 

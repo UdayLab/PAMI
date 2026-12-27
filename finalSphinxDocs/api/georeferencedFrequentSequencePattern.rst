@@ -7,6 +7,10 @@ Georeferenced frequent sequential patterns
 
 Frequent sequential patterns whose items are pairwise neighbours.
 
+.. figure:: /images/patterns/georeferencedFrequentSequencePattern.jpg
+   :width: 100%
+   :alt: An example of georeferenced frequent sequential patterns
+
 Complete set
 ------------
 

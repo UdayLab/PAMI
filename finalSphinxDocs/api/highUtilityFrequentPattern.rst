@@ -7,6 +7,10 @@ High-utility frequent patterns
 
 A high-utility frequent pattern reaches both a minimum utility and a minimum support.
 
+.. figure:: /images/patterns/highUtilityFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of high-utility frequent patterns
+
 Complete set
 ------------
 

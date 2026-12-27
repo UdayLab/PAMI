@@ -15,6 +15,12 @@ web page that a small server on the user's own computer delivers; it is reachabl
 the address that the program prints. On a remote machine, start it with ``--no-browser --port 8765``, open a tunnel
 with ``ssh -L 8765:127.0.0.1:8765 machine``, and open the printed address in the local browser.
 
+.. figure:: ../../tutorial/images/beginner.gif
+   :width: 100%
+   :alt: Animation: a dataset is added in the browser, FPGrowth is run, and the patterns are searched and saved
+
+   PAMI.gui without a language model: add a dataset, run an algorithm, search and save the patterns.
+
 A session
 ---------
 

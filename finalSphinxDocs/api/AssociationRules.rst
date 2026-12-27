@@ -7,6 +7,10 @@ Association rules
 
 An association rule :math:`X \Rightarrow Y` relates two disjoint frequent patterns. These programs derive the rules from a set of frequent patterns and keep those whose confidence, lift or leverage reaches a bound.
 
+.. figure:: /images/patterns/AssociationRules.jpg
+   :width: 100%
+   :alt: An example of association rules
+
 Complete set
 ------------
 

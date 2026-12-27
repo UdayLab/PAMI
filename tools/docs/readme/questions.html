@@ -1,0 +1,19 @@
+<!-- Source of images/pamiQuestions.jpg, the table "Which pattern do I need?" of the README. -->
+<style>
+body { padding: 34px 38px 38px; } h1 { font-size: 54px; text-align: center; margin-bottom: 24px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+.q { display: grid; grid-template-columns: 58px 1fr; gap: 16px; align-items: center; padding: 14px 18px; } .q b { display: block; font-size: 26px; font-weight: 900; line-height: 1.15; margin-bottom: 6px; }
+.q .pill { font-size: 17px; margin-right: 9px; } .q code { font-size: 18px; font-weight: 700; }
+</style>
+<h1 class="title">What do you <span>want to know?</span></h1><div class="grid">
+<div class="q white"><i class="badge blue"><svg class="icon" viewBox="0 0 24 24"><path d="M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6"/></svg></i><div><b>What occurs together often?</b><span class="pill blue">frequent</span><code>FPGrowth</code></div></div>
+<div class="q white"><i class="badge teal"><svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg></i><div><b>Only the largest frequent sets?</b><span class="pill teal">maximal</span><code>MaxFPGrowth</code></div></div>
+<div class="q white"><i class="badge orange"><svg class="icon" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H4c0 4 1 5 3 5M17 5h3c0 4-1 5-3 5M12 14v4M8 21h8"/></svg></i><div><b>The k most frequent sets?</b><span class="pill orange">top-k</span><code>FAE</code></div></div>
+<div class="q white"><i class="badge violet"><svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg></i><div><b>What really belongs together?</b><span class="pill violet">correlated</span><code>CoMine</code></div></div>
+<div class="q white"><i class="badge pink"><svg class="icon" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></i><div><b>If A, then how likely B?</b><span class="pill pink">association rule</span><code>confidence</code></div></div>
+<div class="q white"><i class="badge green"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg></i><div><b>What returns at regular intervals?</b><span class="pill green">periodic-frequent</span><code>PFPGrowth</code></div></div>
+<div class="q white"><i class="badge pink"><svg class="icon" viewBox="0 0 24 24"><path d="M12 21c5-6 7-9 7-12a7 7 0 0 0-14 0c0 3 2 6 7 12z"/><circle cx="12" cy="9" r="2.500"/></svg></i><div><b>What occurs together nearby?</b><span class="pill pink">georeferenced</span><code>SpatialECLAT</code></div></div>
+<div class="q white"><i class="badge orange"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.500 7l3.500 5 3.500-5M12 12v6M9 13h6M9 15.500h6"/></svg></i><div><b>Which sets earn the most?</b><span class="pill orange">high-utility</span><code>EFIM</code></div></div>
+<div class="q white"><i class="badge blue"><svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h3M14 12h3"/></svg></i><div><b>What follows what?</b><span class="pill blue">sequential</span><code>PrefixSpan</code></div></div>
+<div class="q white"><i class="badge violet"><svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.500"/><circle cx="18" cy="8" r="2.500"/><circle cx="9" cy="18" r="2.500"/><path d="M8.400 6.400l7.200 1.200M6.700 8.400l1.700 7.200M16.500 10l-6 6"/></svg></i><div><b>Which structures recur in networks?</b><span class="pill violet">frequent subgraph</span><code>GSpan</code></div></div>
+</div>

@@ -2,7 +2,7 @@
 
 Many of the algorithms of PAMI by the kind of database, with notebooks that open in Google Colab. The
 [API reference](https://pami-1.readthedocs.io) lists all of them. *Sample* leads to a
-worked example. New to pattern mining? Begin with [Which pattern do I need?](https://github.com/UdayLab/PAMI/blob/main/README.md#which-pattern-do-i-need)
+worked example. New to PAMI? Begin with the [tutorial for your group](https://github.com/UdayLab/PAMI/blob/main/tutorial/README.md). New to pattern mining? See [Which pattern do I need?](https://github.com/UdayLab/PAMI/blob/main/README.md#which-pattern-do-i-need)
 
 ### 0. Association Rule Mining
 

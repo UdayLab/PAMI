@@ -1,0 +1,15 @@
+<!-- One frame of images/pamiMining.gif. -->
+<style>
+/* plain colours, since a GIF holds 256 of them */
+.white { background: #f3f6ff; box-shadow: none; } .title span { background: none; color: #7ff0ff; }
+body { width: 960px; height: 500px; padding: 22px 28px; overflow: hidden; background: #1a1a78; } h1 { font-size: 38px; text-align: center; margin-bottom: 16px; }
+.two { display: grid; grid-template-columns: 1fr 410px; gap: 26px; } h2 { font-size: 22px; font-weight: 900; margin-bottom: 9px; }
+.receipt { display: flex; align-items: center; gap: 8px; height: 61px; margin-bottom: 9px; padding: 0 14px; border-radius: 15px; background: #a9b1de; }
+.receipt.hit { background: #f3f6ff; outline: 4px solid #5ff0ff; } .receipt em { font-style: normal; width: 26px; font-weight: 900; color: #6b74b8; }
+.item { padding: 4px 13px 5px; border-radius: 14px; background: #cdd8fb; font-size: 20px; font-weight: 700; } .item.on { background: #6a2be0; color: #fff; }
+.found { display: grid; grid-template-columns: 170px 1fr 62px; align-items: center; height: 43px; margin-bottom: 7px; padding: 0 13px; font-size: 20px; font-weight: 700; border-radius: 13px; }
+.found u { display: block; height: 15px; border-radius: 8px; text-decoration: none; } .found s { text-decoration: none; text-align: right; font-weight: 900; }
+.found u { background: #ff5cb8; } .found s { color: #0a8a4a; }
+.found.no { background: #a9b1de; } .no u { background: #7d86bd; } .no s { color: #a3224f; }
+</style>
+<h1 class="title">Which products <span>sell together?</span></h1><div class="two"><div><h2>Five receipts</h2>@RECEIPTS@</div><div><h2>In at least 3 receipts?</h2>@FOUND@</div></div>

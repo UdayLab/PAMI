@@ -21,3 +21,32 @@ dl.py.class > dt { font-size: 1.05rem; }
 .pami-panel .tocsection { font-weight: 600; margin-bottom: 0.25rem; }
 .pami-panel-text { margin: 0.25rem 0 0.5rem; line-height: 1.35; }
 .pami-panel-link { display: block; margin: 0.25rem 0; }
+
+/* pictures of the algorithms (_ext/pami_pictures.py, pami-pictures.js) */
+.pami-picture { --ink: #17145e; --soft: #4a5078; --card: #fff; --line: #d5dcf5; --hit: #e2f1ff; --on: #1557e6;
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(8rem, .7fr) minmax(0, 1.2fr); gap: 1.6rem; margin: 1.2rem 0 1.6rem; padding: 1rem;
+  border-radius: 16px; background: linear-gradient(120deg, #0a3f9e, #2b1e8a 55%, #7a22c2); font-size: .85rem; }
+html[data-theme="dark"] .pami-picture { --ink: #eef1ff; --soft: #b9c1ec; --card: #171b45; --line: #343c7d; --hit: #23408a; --on: #2f7bff; }
+.pami-picture section { position: relative; min-width: 0; padding: .7rem .8rem; border-radius: 12px; background: var(--card); color: var(--ink); }
+.pami-picture .pami-data::after, .pami-picture .pami-call::after { content: ""; position: absolute; right: -1.25rem; top: 45%; border: .6rem solid transparent; border-left-color: #fff; border-right: 0; }
+.pami-picture h4 { margin: 0 0 .5rem; font-size: .95rem; color: var(--ink); } .pami-picture h5 { margin: 0 0 .2rem; font-size: .75rem; color: var(--soft); }
+.pami-scroll { overflow-x: auto; }
+.pami-picture .pami-rules { grid-column: 1 / -1; } .pami-rules th { white-space: nowrap; font: 700 .8rem var(--pst-font-family-monospace); color: var(--ink); } .pami-rules tr:first-child td { font-size: .75rem; color: var(--soft); }
+.pami-rules code { padding: 0 .2rem; color: inherit; background: var(--hit); border: 0; }
+.pami-picture table { width: 100%; margin: 0; border-collapse: collapse; color: inherit; }
+.pami-picture th, .pami-picture td { padding: .22rem .35rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; background: none; font-weight: 400; }
+.pami-picture th { font-size: .75rem; color: var(--soft); }
+.pami-picture tr.hit td { background: var(--hit); }
+.pami-item { display: inline-block; margin: 1px 3px 1px 0; padding: 0 .45rem; border: 1px solid var(--line); border-radius: 1rem; transition: background .25s, color .25s; }
+.pami-item.on { background: var(--on); border-color: var(--on); color: #fff; font-weight: 700; }
+.pami-element { white-space: nowrap; } .pami-second td { white-space: nowrap; } .pami-found li button > span { float: right; margin-left: .6rem; }
+.pami-picture .pami-call { text-align: center; align-self: center; } .pami-call strong { display: block; margin-bottom: .4rem; font-size: .92rem; overflow-wrap: anywhere; }
+.pami-call code { display: block; margin: .25rem 0; color: var(--ink); background: var(--hit); border: 0; white-space: normal; overflow-wrap: anywhere; }
+.pami-found ul { margin: 0; padding: 0; list-style: none; } .pami-found li { margin: 0 0 .2rem; }
+.pami-found li > * { display: block; box-sizing: border-box; width: 100%; padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 7px; background: none; color: inherit; text-align: left; font: .78rem/1.45 var(--pst-font-family-monospace); overflow-wrap: anywhere; }
+.pami-found li button { cursor: pointer; } .pami-found li button[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: #fff; }
+.pami-found p, .pami-data > p { margin: .5rem 0 .3rem; font-size: .75rem; color: var(--soft); } .pami-second { margin-top: .7rem; }
+.pami-play { padding: .1rem .8rem; border: 1px solid var(--line); border-radius: 1rem; background: none; color: inherit; font-size: .75rem; }
+.pami-graphs { display: flex; flex-wrap: wrap; gap: .4rem; } .pami-graphs figure { margin: 0; width: 8.5rem; text-align: center; } .pami-graphs figcaption { font-size: .72rem; color: var(--soft); }
+.pami-graphs line { stroke: var(--soft); stroke-width: 2; } .pami-graphs circle { fill: var(--on); } .pami-graphs text { fill: var(--ink); font-size: 11px; text-anchor: middle; } .pami-graphs .vertex { fill: #fff; font-weight: 700; }
+@media (max-width: 760px) { .pami-picture { grid-template-columns: minmax(0, 1fr); } .pami-picture .pami-data::after, .pami-picture .pami-call::after { right: 48%; top: auto; bottom: -1.25rem; border: .6rem solid transparent; border-top-color: #fff; border-bottom: 0; } }

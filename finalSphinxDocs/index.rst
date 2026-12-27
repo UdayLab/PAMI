@@ -17,6 +17,10 @@ PAMI: Pattern Mining in Python
 
    </div>
 
+.. image:: ../images/pamiBanner.jpg
+   :width: 100%
+   :alt: PAMI Agent-AI: pattern mining in Python
+
 .. code-block:: console
 
    $ pip install pami
@@ -36,7 +40,7 @@ PAMI: Pattern Mining in Python
       :link: getting_started/index
       :link-type: doc
 
-      Install PAMI and mine your first patterns in five minutes.
+      Install PAMI and mine your first patterns in five minutes, or follow the tutorial for your group.
 
    .. grid-item-card:: User guide
       :link: user_guide/index
@@ -44,11 +48,17 @@ PAMI: Pattern Mining in Python
 
       The pattern models, the formats of the databases, and how to choose an algorithm.
 
+   .. grid-item-card:: Patterns in pictures
+      :link: user_guide/patterns
+      :link-type: doc
+
+      One picture for every pattern type: the data, the algorithm and the result.
+
    .. grid-item-card:: API reference
       :link: api/index
       :link-type: doc
 
-      Every algorithm, with its parameters, definitions, references and a runnable example.
+      Every algorithm, with an interactive picture, its parameters, definitions, references and a runnable example.
 
    .. grid-item-card:: Contributing
       :link: contributing/index

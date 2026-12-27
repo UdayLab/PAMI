@@ -7,6 +7,10 @@ Relative frequent patterns
 
 A relative frequent pattern is frequent and its support is a large enough fraction (minRS) of the support of its least frequent item.
 
+.. figure:: /images/patterns/relativeFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of relative frequent patterns
+
 Complete set
 ------------
 

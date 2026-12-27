@@ -7,6 +7,10 @@ Georeferenced partial periodic patterns
 
 A georeferenced partial periodic pattern is a partial periodic pattern whose items are pairwise neighbours.
 
+.. figure:: /images/patterns/georeferencedPartialPeriodicPattern.jpg
+   :width: 100%
+   :alt: An example of georeferenced partial periodic patterns
+
 Complete set
 ------------
 

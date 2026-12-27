@@ -35,6 +35,8 @@ def familyPage(name, spec):
                       if d.name in VARIANTS else 99)
     groups = [(None, folder)] + [(d.name, d) for d in variants]
     body = [f".. _api-{name}:\n", title(head), f"``PAMI.{name}`` -- {DATABASES[db][0].lower()}.\n", definition, ""]
+    if (ROOT / "finalSphinxDocs" / "images" / "patterns" / f"{name}.jpg").exists():      # see docs_images.py
+        body += [f".. figure:: /images/patterns/{name}.jpg", "   :width: 100%", f"   :alt: An example of {head[0].lower() + head[1:]}", ""]
     count = 0
     for variant, d in groups:
         rows = []
@@ -52,7 +54,23 @@ def familyPage(name, spec):
     return "\n".join(body), count
 
 
+def gallery():
+    """The page user_guide/patterns.rst: one image for every pattern type, by the kind of database."""
+    page = [".. _patterns:\n", title("The pattern types in pictures"),
+            "Every picture shows a small database, one algorithm with its thresholds, and the patterns that it finds; the marked "
+            "rows belong to the marked pattern. A click on a picture opens the page of the family with all its algorithms.\n",
+            ".. contents:: On this page", "   :local:", "   :depth: 1", ""]
+    for db, (label, meaning) in DATABASES.items():
+        page += [title(label, "-"), meaning + "\n", ".. grid:: 1 1 2 2", "   :gutter: 3", ""]
+        for name, (head, kind, _) in FAMILIES.items():
+            if kind == db:
+                page += [f"   .. grid-item-card:: {head}", f"      :link: ../api/{name}", "      :link-type: doc",
+                         f"      :img-bottom: ../images/patterns/{name}.jpg", f"      :img-alt: An example of {head[0].lower() + head[1:]}", ""]
+    (OUT.parent / "user_guide" / "patterns.rst").write_text("\n".join(page), encoding="utf-8")
+
+
 def main():
+    gallery()
     OUT.mkdir(parents=True, exist_ok=True)
     index = [title("API reference"),
              "This reference lists every algorithm of PAMI, grouped by the kind of database it mines and then by the "

@@ -15,6 +15,12 @@ temporal form ``temporal.txt``, whose first value on every line is the timestamp
    :local:
    :depth: 1
 
+.. figure:: ../../tutorial/images/thresholds.jpg
+   :width: 100%
+   :alt: Bar chart: the number of patterns grows from 3 at minSup 30 to 1,199 at minSup 1
+
+   The effect of one threshold: the number of frequent patterns in a database of 60 receipts.
+
 .. _parameters-kinds:
 
 Input parameters and the threshold convention

@@ -6,6 +6,12 @@ benchmark database and with another algorithm. Every example that starts with ``
 ``tools/docstrings/run_doctests.py``, which the continuous integration runs, so that the outputs shown are the outputs
 that PAMI produces; the example of a benchmark database is not executed, since it downloads the database.
 
+.. figure:: ../../images/pamiQuickStart.gif
+   :width: 100%
+   :alt: Animation: a program of a few lines is typed, and its patterns appear
+
+   A first program in PAMI and its output.
+
 1. Prepare a database
 ---------------------
 

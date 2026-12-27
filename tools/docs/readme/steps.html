@@ -1,0 +1,17 @@
+<!-- Source of images/pamiSteps.jpg; the numbers are those of the recorded run in tools/docs/readme/demo.json. -->
+<style>
+body { padding: 34px 38px 38px; }
+h1 { font-size: 44px; text-align: center; margin-bottom: 24px; }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 32px; }
+.step { position: relative; padding: 18px 18px 20px; font-size: 20px; line-height: 1.25; }
+.step:not(:last-child)::after { content: ""; position: absolute; right: -25px; top: 84px; border: 13px solid transparent; border-left: 18px solid #fff; border-right: 0; }
+.step b { display: block; font-size: 30px; font-weight: 900; margin: 10px 0 3px; }
+.step .pill { position: absolute; right: 16px; top: 32px; font-size: 16px; }
+</style>
+<h1 class="title">You decide, <span>the agent does the work</span></h1><div class="steps">
+<div class="step white"><i class="badge blue"><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v12H11l-5 4v-4H4zM8 10h.01M12 10h.01M16 10h.01"/></svg></i><span class="pill pink">YOU</span><b>Ask</b>Say what you want to learn from your data</div>
+<div class="step white"><i class="badge teal"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13v1M15 13v1"/></svg></i><span class="pill blue">AGENT</span><b>Plan</b>It studies the data and compares algorithms</div>
+<div class="step white"><i class="badge green"><svg class="icon" viewBox="0 0 24 24"><path d="M5 13l5 5L20 6"/></svg></i><span class="pill pink">YOU</span><b>Approve</b>The full run waits for your yes</div>
+<div class="step white"><i class="badge violet"><svg class="icon" viewBox="0 0 24 24"><path d="M4 9c4-6 12-6 16 0-5-3-11-3-16 0zM12 7v14"/></svg></i><span class="pill blue">PAMI</span><b>Mine</b>@PATTERNS@ patterns in @TRANSACTIONS@ receipts, in @SECONDS@ s</div>
+<div class="step white"><i class="badge orange"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4"/></svg></i><span class="pill blue">AGENT</span><b>Check</b>A second algorithm tests the result where possible</div>
+</div>

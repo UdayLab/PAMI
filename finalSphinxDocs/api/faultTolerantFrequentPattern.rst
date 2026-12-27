@@ -7,6 +7,10 @@ Fault-tolerant frequent patterns
 
 A fault-tolerant frequent pattern is supported by transactions that contain all but a bounded number of its items, which tolerates noise in the transactions.
 
+.. figure:: /images/patterns/faultTolerantFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of fault-tolerant frequent patterns
+
 Complete set
 ------------
 
