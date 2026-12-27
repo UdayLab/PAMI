@@ -1,0 +1,441 @@
+"""Datasets, runs and patterns of a chat: everything that PAMI itself computes for the interface.
+
+A run is first *proposed*, by the language model or by the user, and starts only when the user approves it. It is
+executed by :func:`PAMI.agent._execute.run`, in a separate process with limits of time and memory. Where PAMI has an
+independent definition of the patterns, the result is checked against it.
+"""
+
+import csv
+import io
+import json
+import os
+import re
+import shutil
+import threading
+from collections import OrderedDict
+
+from PAMI import _databaseIO, constraints
+from PAMI._families import DATABASES, FAMILIES
+from PAMI.agent import _execute, _validate
+from PAMI.agent._profile import ProfileError, profile
+from PAMI.agent._registry import registry
+from PAMI.chat._store import now
+
+#: kinds of a dataset that the user may name; a neighbourhood or weight file is an auxiliary input of a run
+KINDS = ("transactional", "temporal", "utility", "temporalUtility", "fuzzy", "temporalFuzzy", "uncertain",
+         "temporalUncertain", "sequence", "graph", "auxiliary")
+_TEXT = ("txt", "csv", "tsv")
+_FILES = ("nFile", "wFile", "dbFile")                                  # parameters that name another input file
+_RESERVED = ("iFile", "sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates", "outFile", "recordPath",
+             "outputDir", "sparkConf", "stopContext")
+_ORDERED = ("sequence", "graph", "rules")                              # a pattern of these is not a set of items
+DEFAULT_SECONDS, DEFAULT_MEMORY = 300, 4096
+_CHECKED_PATTERNS = 200_000
+
+
+class MiningError(ValueError):
+    """The request of the user or of the model cannot be carried out; the message says why."""
+
+
+# ---- datasets
+
+def safeName(name):
+    """A file name without folders or control characters."""
+    name = re.sub(r"[\x00-\x1f\x7f]", "", str(name).replace("\\", "/").rsplit("/", 1)[-1]).strip()
+    return name[:120] or "dataset.txt"
+
+
+def addDataset(chat, name, source, size, limit):
+    """Copy an upload of ``size`` bytes from the stream ``source`` into the chat and profile it."""
+    if size > limit:
+        raise MiningError(f"the file is larger than the limit of {limit // 2 ** 20} MB")
+    name = safeName(name)
+    identifier = chat.nextId("datasets")
+    suffix = "." + name.rsplit(".", 1)[-1].lower() if re.search(r"\.[A-Za-z0-9]{1,8}$", name) else ".txt"
+    path = chat.folder / f"{identifier}{suffix}"
+    try:
+        with open(path, "wb") as file:
+            left = size
+            while left:
+                block = source.read(min(left, 2 ** 20))
+                if not block:
+                    raise MiningError("the upload was interrupted")
+                file.write(block)
+                left -= len(block)
+        dataset = {"id": identifier, "name": name, "file": path.name, "kind": None, "sep": None, "added": now()}
+        _convert(chat, dataset, path)
+        _profile(chat, dataset)
+    except BaseException:
+        for leftover in chat.folder.glob(f"{identifier}.*"):
+            leftover.unlink(missing_ok=True)
+        raise
+    with chat.lock:
+        chat.data["datasets"].append(dataset)
+        chat.data["notes"].append(f"The user added the dataset {describe(dataset)}")
+        chat.save()
+    return dataset
+
+
+def _convert(chat, dataset, path):
+    """Write a file in another format than text, such as Excel or Parquet, as PAMI's text format."""
+    if _databaseIO.getFileFormat(str(path)) in _TEXT:
+        return
+    target = path.with_suffix(".txt")
+    try:
+        with _databaseIO.openDatabase(str(path), "\t") as lines, open(target, "w", encoding="utf-8") as file:
+            for line in lines:
+                line = line.decode("utf-8") if isinstance(line, bytes) else line
+                file.write(line if line.endswith("\n") else line + "\n")
+    except Exception as error:                                         # each format raises errors of its own package
+        raise MiningError(f"the file {dataset['name']} cannot be read: {error}") from None
+    dataset["file"] = target.name
+
+
+def _profile(chat, dataset):
+    path = chat.folder / dataset["file"]
+    if dataset["kind"] in ("auxiliary", "sequence"):                  # not in a format that the profile describes
+        with open(path, errors="replace") as file:
+            lines = sum(1 for line in file if line.strip())
+        dataset["profile"] = {"kind": dataset["kind"], "lines": lines, "separator": dataset["sep"] or "\t"}
+        return
+    try:
+        found = profile(path, sep=dataset["sep"], kind=dataset["kind"])
+    except (ProfileError, ValueError, IndexError) as error:
+        message = str(error).replace(str(path), dataset["name"])
+        raise MiningError(f"the file {dataset['name']} is not a database that PAMI can read: {message}") from None
+    keep = ("kind", "separator", "transactions", "items", "minLength", "averageLength", "maxLength", "density",
+            "itemSupport", "problems", "temporal", "blankLinesNote", "truncated")
+    dataset["profile"] = {key: found[key] for key in keep if found.get(key) not in (None, {}, [])}
+
+
+def changeDataset(chat, dataset, kind=None, sep=None):
+    """Read a dataset again as the kind, or with the separator, that the user names."""
+    if kind is not None and kind not in KINDS:
+        raise MiningError(f"the kind must be one of {', '.join(KINDS)}")
+    if sep is not None and not (isinstance(sep, str) and 0 < len(sep) <= 5):
+        raise MiningError("the separator must have one to five characters")
+    changed = dict(dataset, kind=kind or dataset["kind"], sep=sep or dataset["sep"])
+    _profile(chat, changed)
+    with chat.lock:
+        dataset.update(changed)
+        chat.data["notes"].append(f"The user changed how the dataset is read: {describe(dataset)}")
+        chat.save()
+
+
+def removeDataset(chat, dataset):
+    with chat.lock:
+        if any(run["status"] in ("running", "checking") for run in chat.data["runs"]):
+            raise MiningError("wait for the run to end, or stop it, before you remove a dataset")
+        chat.data["datasets"].remove(dataset)
+        chat.data["notes"].append(f"The user removed the dataset {dataset['id']} ({dataset['name']}).")
+        for path in chat.folder.glob(f"{dataset['id']}.*"):
+            path.unlink(missing_ok=True)
+        chat.save()
+
+
+def preview(chat, dataset, lines=12):
+    """The first lines of a dataset, for the user; they are not given to the language model."""
+    with open(chat.folder / dataset["file"], errors="replace") as file:
+        return [line.rstrip("\n")[:300] for _, line in zip(range(lines), file)]
+
+
+def describe(dataset):
+    """One line for the language model: the name, kind and statistics of a dataset, without its rows."""
+    return f"{dataset['id']} ({dataset['name']}): {json.dumps(dataset['profile'], ensure_ascii=False)}"
+
+
+def exampleDataset(chat):
+    """Add a small database of purchases, so that a user without data can try the interface."""
+    baskets = ["bread milk butter", "bread milk", "bread butter jam", "milk cereal", "bread milk butter jam",
+               "cereal milk banana", "bread butter", "milk banana cereal", "bread milk butter", "coffee sugar milk",
+               "coffee sugar", "bread milk butter coffee sugar", "bread jam butter", "cereal milk",
+               "coffee sugar bread",
+               "milk butter bread", "banana cereal milk", "bread butter milk jam", "coffee milk sugar", "bread milk"]
+    data = "".join(basket.replace(" ", "\t") + "\n" for basket in baskets).encode()
+    return addDataset(chat, "groceries.txt", io.BytesIO(data), len(data), 2 ** 20)
+
+
+# ---- algorithms
+
+def algorithms(database=None):
+    """The available algorithms by family, optionally those of one kind of database."""
+    families = {}
+    for entry in registry().values():
+        title, kind, definition = FAMILIES[entry["family"]]
+        if entry["available"] and not entry["knownFailure"] and database in (None, kind):
+            family = families.setdefault(entry["family"], {"title": title, "database": kind,
+                                                           "definition": definition, "algorithms": []})
+            family["algorithms"].append({"id": entry["id"], "name": entry["name"], "patterns": entry["output"],
+                                         "runsOn": entry["backend"], "parameters": _parameters(entry)})
+    return families
+
+
+def _parameters(entry):
+    """The parameters that a user may set: the required ones, then the optional ones with their default."""
+    listed = entry["parameters"] + entry.get("mineParameters", [])
+    result = {}
+    for item in sorted(listed, key=lambda item: not item["required"]):
+        if item["name"] not in _RESERVED:
+            result[item["name"]] = "required" if item["required"] else str(item["default"])
+    return result
+
+
+def resolve(name):
+    """The registry entry of an algorithm given by its id or its short name; a CPU algorithm is preferred."""
+    entries = registry()
+    if name in entries:
+        return entries[name]
+    short = str(name).rsplit(".", 1)[-1].lower()
+    found = [entry for entry in entries.values() if entry["name"].lower() == short]
+    if not found:
+        raise MiningError(f"PAMI has no algorithm named {name!r}; call list_algorithms for the names")
+    return min(found, key=lambda entry: (not entry["available"], entry["backend"] != "cpu",
+                                         ".basic." not in entry["id"]))
+
+
+def _number(value):
+    """A value as PAMI reads it: '3' is a count, whereas '3.0' is a proportion or a real number."""
+    if isinstance(value, str):
+        text = value.strip()
+        if text.lower() in ("true", "false", "none"):
+            return {"true": True, "false": False, "none": None}[text.lower()]
+        for kind in (int, float):
+            try:
+                return kind(text)
+            except ValueError:
+                continue
+        return text
+    return value
+
+
+def _checked(chat, dataset, entry, parameters):
+    """The arguments of the run as Python values, with every file replaced by its path; raises MiningError."""
+    if not isinstance(parameters, dict):
+        raise MiningError("the parameters must be an object of names and values")
+    parameters = _execute.canonicalParameters(entry, {str(k): _number(v) for k, v in parameters.items()})
+    parameters = {name: value for name, value in parameters.items() if value not in ("", None)}
+    forbidden = sorted(name for name in parameters if name in _RESERVED)
+    if forbidden:
+        raise MiningError(f"{', '.join(forbidden)} cannot be set here: the dataset, its separator and the limits "
+                          "belong to the run")
+    arguments = dict(parameters)
+    for name in parameters:
+        if name in _FILES:
+            other = chat.find("datasets", parameters[name])
+            if other is None:                                          # never a path: only what the user uploaded
+                raise MiningError(f"{name} must be a dataset of this chat, such as D2; ask the user to upload the file")
+            parameters[name] = other["id"]
+            arguments[name] = str(chat.folder / other["file"])
+    kind, needed = dataset["profile"]["kind"], entry["database"]
+    if kind == "auxiliary":
+        raise MiningError(f"{dataset['id']} was marked as an auxiliary file, not as a database")
+    if needed in ("graph", "sequence") and kind != needed:
+        raise MiningError(f"{entry['name']} needs a {DATABASES[needed][0].lower()[:-1]}, but {dataset['id']} is read "
+                          f"as {kind}; the user can change the kind of the dataset")
+    try:
+        _execute.arguments(entry, chat.folder / dataset["file"], arguments, dataset["profile"]["separator"])
+    except (_execute.ExecutionError, constraints.InvalidParameterError) as error:
+        raise MiningError(str(error).replace(str(chat.folder) + "/", "")) from None
+    return parameters, arguments
+
+
+def propose(chat, dataset, algorithm, parameters, reason="", seconds=DEFAULT_SECONDS, memory=DEFAULT_MEMORY):
+    """Add a run that waits for the approval of the user."""
+    found = chat.find("datasets", dataset)
+    if found is None:
+        known = ", ".join(item["id"] for item in chat.data["datasets"]) or "none; ask the user to upload one"
+        raise MiningError(f"there is no dataset {dataset!r}; the datasets are: {known}")
+    entry = resolve(algorithm)
+    if not entry["available"]:
+        raise MiningError(f"{entry['name']} cannot run on this computer: {entry['error']}")
+    shown, _ = _checked(chat, found, entry, parameters or {})
+    run = {"id": chat.nextId("runs"), "dataset": found["id"], "algorithm": entry["id"], "name": entry["name"],
+           "family": FAMILIES[entry["family"]][0], "parameters": {name: str(value) for name, value in shown.items()},
+           "optional": {name: default for name, default in _parameters(entry).items() if name not in shown},
+           "reason": str(reason)[:1000], "status": "proposed", "position": len(chat.data["messages"]),
+           "seconds": seconds, "memoryMB": memory, "added": now()}
+    with chat.lock:
+        chat.data["runs"].append(run)
+        chat.save()
+    return run
+
+
+def start(chat, run, parameters=None, seconds=None, memory=None):
+    """Start a run that the user has approved, with the parameters and limits that the user sees."""
+    with chat.lock:
+        if any(other["status"] in ("running", "checking") for other in chat.data["runs"]):
+            raise MiningError("another run of this chat has not ended yet")
+        dataset = chat.find("datasets", run["dataset"])
+        if dataset is None:
+            raise MiningError("the dataset of this run was removed")
+        if run["status"] == "ok":
+            raise MiningError("this run has ended; propose a new one")
+        entry = resolve(run["algorithm"])
+        shown, arguments = _checked(chat, dataset, entry, run["parameters"] if parameters is None else parameters)
+        limits = {}
+        for name, value, low, high in (("seconds", seconds, 1, 86400), ("memoryMB", memory, 64, 2 ** 20)):
+            value = run[name] if value is None else value
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not low <= value <= high:
+                raise MiningError(f"the limit of {'time' if name == 'seconds' else 'memory'} must lie between {low} "
+                                  f"and {high}")
+            limits[name] = value
+        run.update(limits, parameters={name: str(value) for name, value in shown.items()}, status="running",
+                   started=now(), message=None, process=os.getpid())
+        chat.cancelled.discard(run["id"])
+        chat.save()
+    thread = threading.Thread(target=_execution, args=(chat, run, dataset, entry, arguments), daemon=True)
+    thread.start()
+    return thread
+
+
+def _execution(chat, run, dataset, entry, arguments):
+    database, output = chat.folder / dataset["file"], chat.folder / f"{run['id']}.jsonl"
+    separator = dataset["profile"]["separator"]
+    try:
+        result = _execute.run(entry["id"], database, arguments, output, separator, run["seconds"], run["memoryMB"],
+                              keepKeys=True, cancelled=lambda: run["id"] in chat.cancelled)
+    except Exception as error:                                         # a run must always end in a final state
+        result = {"status": "error", "error": type(error).__name__, "message": str(error)[:500]}
+    outcome = {key: result.get(key) for key in ("status", "error", "message", "patterns", "peakMemoryMB", "columns")
+               if result.get(key) is not None}
+    outcome["runtime"] = result.get("seconds")
+    if result["status"] == "error":
+        outcome["message"] = f"{result.get('error')}: {result.get('message')}".replace(str(chat.folder) + "/", "")
+    checkable = (_validate.DEFINED.get((entry["family"], entry["output"])) and result["status"] == "ok"
+                 and result["patterns"] <= _CHECKED_PATTERNS and dataset["profile"]["kind"] == entry["database"])
+    if checkable:
+        with chat.lock:
+            run.update(outcome, status="checking")
+            chat.save()
+        try:
+            (chat.folder / "check").mkdir(exist_ok=True)
+            limits = (min(60, run["seconds"]), run["memoryMB"])
+            checked = _validate.validate(
+                entry, result, database, arguments, chat.folder / "check",
+                lambda a, d, p, o: _execute.run(a, d, p, o, separator, *limits), sep=separator)
+            outcome["check"] = {"status": checked["status"], "note": checked["note"], "details": [
+                f"{item['check']}: {item['details']}" for item in checked["checks"] if not item["passed"]]}
+        except Exception as error:                                     # the patterns are there, only the check failed
+            outcome["check"] = {"status": "partial", "note": f"the check ended with an error: {error}", "details": []}
+        finally:
+            shutil.rmtree(chat.folder / "check", ignore_errors=True)
+    with chat.lock:
+        run.update(outcome, ended=now())
+        chat.data["notes"].append("The run " + summary(run))
+        chat.save()
+
+
+def summary(run):
+    """One line for the language model on the state of a run."""
+    text = f"{run['id']} ({run['name']} on {run['dataset']} with {json.dumps(run['parameters'])}) "
+    if run["status"] == "ok":
+        checked = run.get("check") or {}
+        text += f"ended with {run['patterns']} patterns in {run.get('runtime')} s"
+        return text + (f"; check against the definition: {checked['status']}." if checked else ".")
+    if run["status"] == "proposed":
+        return text + "waits for the approval of the user."
+    return text + f"has the status {run['status']}" + (f": {run['message']}." if run.get("message") else ".")
+
+
+# ---- patterns
+
+_cache, _cacheLock = OrderedDict(), threading.Lock()                   # the patterns of the last two runs shown
+
+
+def _read(chat, run):
+    if run["status"] not in ("ok", "checking"):
+        raise MiningError(f"the run {summary(run)}")
+    path = chat.folder / f"{run['id']}.jsonl"
+    key = (str(path), run.get("started"))
+    with _cacheLock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return _cache[key]
+    ordered = resolve(run["algorithm"])["database"] in _ORDERED
+    rows = []
+    try:
+        with open(path) as file:
+            for number, line in enumerate(file, 1):
+                record = json.loads(line)
+                parts = record["items"]
+                if ordered:
+                    parts = record["key"] if isinstance(record["key"], list) else [record["key"].strip()]
+                rows.append((number, parts, record["values"]))
+    except OSError:
+        raise MiningError("the result file is missing; run the algorithm again") from None
+    with _cacheLock:
+        _cache[key] = rows
+        while len(_cache) > 2:
+            _cache.popitem(last=False)
+    return rows
+
+
+def columns(run, rows):
+    """The names of the measures, from the data frame of the algorithm when they fit the values."""
+    width = max((len(values) for _, _, values in rows[:1000]), default=0)
+    names = (run.get("columns") or [])[1:]
+    return names if len(names) == width else ["Support"] if width == 1 else [f"Measure {i + 1}" for i in range(width)]
+
+
+def patterns(chat, run, search="", minLength=1, sort=None, descending=True, numbers=None):
+    """The measures' names and the patterns [(number, items, values)] that match, in the chosen order.
+
+    ``search`` holds words, each of which must occur in an item; ``sort`` is ``length``, ``pattern`` or the name of a
+    measure; ``numbers`` keeps only the patterns with these numbers.
+    """
+    rows = _read(chat, run)
+    names = columns(run, rows)
+    words = str(search or "").lower().split()
+    if words or minLength > 1 or numbers:
+        wanted = set(numbers or ())
+        rows = [row for row in rows if len(row[1]) >= minLength and (not wanted or row[0] in wanted)
+                and all(any(word in item.lower() for item in row[1]) for word in words)]
+    if sort == "length":
+        rows = sorted(rows, key=lambda row: len(row[1]), reverse=descending)
+    elif sort == "pattern":
+        rows = sorted(rows, key=lambda row: row[1], reverse=descending)
+    elif sort is not None:
+        if sort not in names:
+            raise MiningError(f"sort must be length, pattern or one of the measures {', '.join(names)}")
+        index = names.index(sort)
+        rows = sorted((row for row in rows if len(row[2]) > index), key=lambda row: row[2][index], reverse=descending)
+    return names, rows
+
+
+FORMATS = {"csv": "text/csv; charset=utf-8", "tsv": "text/tab-separated-values; charset=utf-8",
+           "json": "application/json",
+           "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+
+def export(names, rows, fileFormat):
+    """The patterns as the bytes of a csv, tsv, json or xlsx file: the items, the length and every measure."""
+    if fileFormat not in FORMATS:
+        raise MiningError(f"the format must be one of {', '.join(FORMATS)}")
+    if fileFormat == "json":
+        return json.dumps([dict(zip(names, values), Pattern=items) for _, items, values in rows],
+                          ensure_ascii=False, indent=1).encode()
+    header = ["Pattern", "Length", *names]
+    table = ([", ".join(items), len(items), *values] for _, items, values in rows)
+    if fileFormat == "xlsx":
+        if len(rows) >= 1_048_576:
+            raise MiningError("an Excel sheet cannot hold so many patterns; save them as csv")
+        try:
+            import openpyxl
+        except ImportError:
+            raise MiningError("Excel files need the package openpyxl: pip install openpyxl") from None
+        workbook = openpyxl.Workbook(write_only=True)
+        sheet = workbook.create_sheet("Patterns")
+        sheet.append(header)
+        for row in table:
+            cell = openpyxl.cell.WriteOnlyCell(sheet, value=row[0])
+            cell.data_type = "s"                                       # an item such as =1+1 is text, not a formula
+            sheet.append([cell, *row[1:]])
+        output = io.BytesIO()
+        workbook.save(output)
+        return output.getvalue()
+    text = io.StringIO()
+    writer = csv.writer(text, delimiter="," if fileFormat == "csv" else "\t", lineterminator="\r\n")
+    writer.writerow(header)
+    writer.writerows(table)
+    # the byte order mark tells Excel that a csv file is UTF-8, so that Japanese item names are shown correctly
+    return text.getvalue().encode("utf-8-sig" if fileFormat == "csv" else "utf-8")

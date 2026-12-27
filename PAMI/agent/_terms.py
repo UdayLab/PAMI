@@ -161,6 +161,33 @@ def allowRemote(provider):
     return _write(_remoteName(name), provider=name)
 
 
+def remoteAllowed(name):
+    """Whether the user has allowed sending requests to the remote provider recorded under ``name``.
+
+    Parameters
+    ----------
+    name : str
+        The name given to :func:`allowRemote`.
+
+    Returns
+    -------
+    bool
+        True if a permission is recorded and has not been withdrawn.
+    """
+    return _read(_remoteName(name)).get("provider") == name
+
+
+def withdrawRemote(name):
+    """Withdraw the permission recorded under ``name``, so that nothing more is sent to that provider.
+
+    Parameters
+    ----------
+    name : str
+        The name given to :func:`allowRemote`.
+    """
+    _path(_remoteName(name)).unlink(missing_ok=True)
+
+
 def mayUse(provider):
     """Whether a request may be sent to ``provider``, asking in the terminal before the first request to a remote one.
 
@@ -177,7 +204,7 @@ def mayUse(provider):
     if not provider.remote:
         return True
     name = providerId(provider)
-    if _read(_remoteName(name)).get("provider") == name:
+    if remoteAllowed(name):
         return True
     if not _interactive():
         return False

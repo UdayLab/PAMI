@@ -15,6 +15,8 @@ example database of ten transactions, on which every number they report can be c
 * :doc:`terminal` describes the command-line interfaces of the algorithms, of ``python -m PAMI`` and of
   ``PAMI.agent``, and the ways of obtaining help on an algorithm.
 * :doc:`databases` gives the formats of the input databases, and :doc:`choosing` how to select an algorithm.
+* :doc:`chat` describes ``PAMI.chat`` and ``PAMI.gui``, the conversation with a language model in a terminal and in
+  the browser, and how a package adds a language model to them.
 * :doc:`agent` describes ``PAMI.agent``, which chooses, runs and validates an algorithm for a request, and
   ``PAMI.assistant``, and it closes with notes for language models and software agents that write PAMI code.
 
@@ -27,4 +29,5 @@ example database of ten transactions, on which every number they report can be c
    terminal
    databases
    choosing
+   chat
    agent

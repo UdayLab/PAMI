@@ -77,9 +77,22 @@ try:
     count = 0
     with open(spec["output"], "w") as file:
         for key, value in pairs:
-            file.write(json.dumps({"items": items(key), "values": values(value)}) + "\n")
+            record = {"items": items(key), "values": values(value)}
+            if spec.get("keepKeys"):       # the pattern as the algorithm writes it: the order of a sequence matters
+                record["key"] = [str(x) for x in key] if isinstance(key, (tuple, list)) else str(key)
+            file.write(json.dumps(record) + "\n")
             count += 1
     summary = {"status": "ok", "patterns": count, "seconds": round(seconds, 6)}
+    if spec.get("keepKeys"):
+        try:                               # the names of the measures, from the data frame of a few patterns
+            if isinstance(patterns, dict) and hasattr(miner, "_finalPatterns") and miner._finalPatterns is patterns:
+                miner._finalPatterns = dict(list(patterns.items())[:2])
+            elif count > 100000:
+                raise ValueError("too many patterns for a data frame")
+            with contextlib.redirect_stdout(io.StringIO()):
+                summary["columns"] = [str(name) for name in miner.getPatternsAsDataFrame().columns]
+        except Exception:
+            pass
     for getter, key in (("getNumberOfCandidates", "candidates"), ("getMemoryRSS", "memoryRSS"),
                         ("getMemoryUSS", "memoryUSS"), ("getRuntime", "reportedRuntime")):
         if hasattr(miner, getter):
@@ -177,15 +190,20 @@ def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB
     return result
 
 
-def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLimitMB=4096, poll=0.05):
+def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLimitMB=4096, poll=0.05,
+        keepKeys=False, cancelled=None):
     """Run ``algorithm`` (a registry id) on ``database`` and write its patterns to ``output``.
+
+    With ``keepKeys``, every record of ``output`` also holds ``key``, the pattern as the algorithm writes it, and the
+    result ``columns``, the names of the columns of its data frame. ``cancelled``, a function without arguments, is
+    called at every poll; when it returns True the run is stopped with the status cancelled.
 
     Returns
     -------
     dict
-        ``status`` (ok, error, timeout or memory), the number of patterns, the runtime measured around ``mine()``,
-        the peak resident memory of the process in MB, the wall time, and the miner's own statistics (candidates,
-        memoryRSS, reportedRuntime) when it reports them; for an error, its type and message. A run is stopped by the
+        ``status`` (ok, error, timeout, memory or cancelled), the number of patterns, the runtime of
+        ``mine()``, the peak resident memory of the process in MB, the wall time, and the miner's own statistics
+        (candidates, memoryRSS, reportedRuntime) when it reports them; for an error, its type and message. A run is stopped by the
         time or memory limit either by the watchdog of this process or by the miner's own limit (a ``MemoryError`` or
         ``TimeoutError`` in the child), and both give the status timeout or memory.
 
@@ -204,7 +222,7 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
         raise ExecutionError(f"{entry['name']} cannot run here: {entry['error']}")
     spec = {"algorithm": algorithm, "output": str(output),
             "arguments": arguments(entry, database, parameters, sep, timeout, memoryLimitMB),
-            "mine": mineArguments(entry, parameters)}
+            "mine": mineArguments(entry, parameters), "keepKeys": bool(keepKeys)}
     started = time.time()
     folder = Path(output).resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
@@ -230,6 +248,8 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
                     stopped = "memory"
                 elif timeout is not None and time.time() - started > timeout:
                     stopped = "timeout"
+                elif cancelled is not None and cancelled():
+                    stopped = "cancelled"
                 if stopped:
                     _kill(process, watched)
                     break
@@ -250,6 +270,8 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
         return dict(base, status="memory", message=f"stopped: more than {memoryLimitMB} MB of memory")
     if stopped == "timeout":
         return dict(base, status="timeout", message=f"stopped: longer than {timeout} s")
+    if stopped == "cancelled":
+        return dict(base, status="cancelled", message="stopped by the user")
     marked = [line for line in stdout.splitlines() if line.startswith("@@")]
     if not marked:
         lines = stderr.strip().splitlines()

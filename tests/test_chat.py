@@ -1,0 +1,402 @@
+"""PAMI.chat and PAMI.gui, with a stub of a service that speaks the OpenAI chat API and no network."""
+
+import io
+import json
+import threading
+import time
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+
+import pytest
+
+from PAMI.chat import ChatError, ChatProvider, _conversation, _mining, _providers, _tools
+from PAMI.chat._store import Store
+from PAMI.chat._terminal import Terminal, clean
+from PAMI.gui._server import Server
+
+DATA = b"a\tb\tc\na\tb\na\tc\nb\tc\na\tb\tc\n"
+
+
+class StubService:
+    """Answers with the next reply of a script: a text, or a list of (tool, arguments)."""
+
+    def __init__(self):
+        stub = self
+        self.replies, self.requests = [], []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *arguments):
+                pass
+
+            def do_GET(self):
+                self._reply(json.dumps({"data": [{"id": "stub-1"}]}))
+
+            def _reply(self, text, status=200):
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(text.encode())))
+                self.end_headers()
+                self.wfile.write(text.encode())
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stub.requests.append((body, self.headers.get("Authorization")))
+                reply = stub.replies.pop(0)
+                if isinstance(reply, int):
+                    return self._reply('{"error": {"message": "stub error"}}', reply)
+                if isinstance(reply, str):
+                    deltas = [{"content": reply[i:i + 7]} for i in range(0, len(reply), 7)]
+                else:
+                    deltas = []
+                    for index, (name, arguments) in enumerate(reply):
+                        text = json.dumps(arguments)
+                        deltas += [{"tool_calls": [{"index": index, "id": f"c{index}",
+                                                    "function": {"name": name, "arguments": text[:5]}}]},
+                                   {"tool_calls": [{"index": index, "function": {"arguments": text[5:]}}]}]
+                events = [{"choices": [{"delta": delta}]} for delta in deltas]
+                events.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+                self._reply("".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n")
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def service():
+    stub = StubService()
+    yield stub
+    stub.server.shutdown()
+    stub.server.server_close()
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    return Store()
+
+
+@pytest.fixture
+def chat(store):
+    return store.create(_tools.SYSTEM_PROMPT, _tools.TOOLS)
+
+
+@pytest.fixture
+def models(store, chat, service):
+    models = _conversation.Models(store)
+    added = models.add("openai", None, {"service": "other", "url": service.url, "apiKey": "secret-key"}, False)
+    chat.data["model"] = {"connection": added["id"], "model": "stub-1"}
+    return models
+
+
+def add(chat, data=DATA, name="shop.txt"):
+    return _mining.addDataset(chat, name, io.BytesIO(data), len(data), 10 ** 6)
+
+
+def finished(chat, algorithm="Apriori", parameters=None):
+    run = _mining.propose(chat, "D1", algorithm, parameters or {"minSup": 2})
+    _mining.start(chat, run).join(60)
+    return run
+
+
+# ---- datasets and runs
+
+def test_run_patterns_and_export(chat):
+    dataset = add(chat)
+    assert dataset["profile"]["kind"] == "transactional" and dataset["profile"]["transactions"] == 5
+    run = finished(chat, parameters={"minSup": "2"})
+    assert (run["status"], run["patterns"], run["check"]["status"]) == ("ok", 7, "validated")
+    names, rows = _mining.patterns(chat, run, sort="Support")
+    assert names == ["Support"] and rows[0][2] == [4] and len(rows) == 7
+    assert {frozenset(row[1]) for row in _mining.patterns(chat, run, "a b")[1]} == {frozenset("ab"), frozenset("abc")}
+    names, rows = _mining.patterns(chat, run, minLength=3)
+    assert _mining.export(names, rows, "csv").decode("utf-8-sig").splitlines()[0] == "Pattern,Length,Support"
+    assert json.loads(_mining.export(names, rows, "json"))[0]["Support"] == 2
+    with pytest.raises(_mining.MiningError):
+        _mining.export(names, rows, "exe")
+
+
+def test_integer_and_real_thresholds_differ(chat):
+    add(chat)
+    assert finished(chat, parameters={"minSup": "1"})["patterns"] == 7
+    assert finished(chat, parameters={"minSup": "1.0"})["patterns"] == 0
+
+
+def test_spreadsheet_formula_is_text(chat):
+    openpyxl = pytest.importorskip("openpyxl")
+    data = _mining.export(["Support"], [(1, ["=1+1"], [3])], "xlsx")
+    sheet = openpyxl.load_workbook(io.BytesIO(data)).active
+    assert (sheet["A2"].value, sheet["A2"].data_type, sheet["C2"].value) == ("=1+1", "s", 3)
+
+
+@pytest.mark.parametrize("algorithm, parameters, message", [
+    ("Apriori", {}, "minSup"), ("Apriori", {"minSup": 2, "iFile": "/etc/passwd"}, "cannot be set"),
+    ("NoSuchMiner", {}, "no algorithm"), ("Apriori", {"minSup": 2, "nonsense": 1}, "nonsense"),
+    ("PFPGrowth", {"minSup": 2, "nFile": "/etc/passwd"}, "nFile")])
+def test_invalid_proposals(chat, algorithm, parameters, message):
+    add(chat)
+    with pytest.raises(_mining.MiningError, match=message):
+        _mining.propose(chat, "D1", algorithm, parameters)
+    assert not chat.data["runs"]
+
+
+def test_file_parameter_names_a_dataset(chat):
+    add(chat, b"a\tb\nb\tc\na\tb\tc\n")
+    add(chat, b"a\tb\nb\ta\tc\nc\tb\n", "neighbours.txt")
+    with pytest.raises(_mining.MiningError, match="dataset of this chat"):
+        _mining.propose(chat, "D1", "SpatialECLAT", {"minSup": 1, "nFile": "/etc/passwd"})
+    run = finished(chat, "SpatialECLAT", {"minSup": 1, "nFile": "D2"})
+    assert run["status"] == "ok", run
+    assert run["parameters"]["nFile"] == "D2"
+
+
+def test_cancel_and_time_limit(chat, monkeypatch):
+    real = _mining._execute.run
+    monkeypatch.setattr(_mining._execute, "run", lambda *a, **k: real(*a, **dict(k, cancelled=lambda: True)))
+    add(chat)
+    run = finished(chat)
+    assert run["status"] == "cancelled" and "R1" in chat.data["notes"][-1]
+
+
+def test_dataset_without_folder_and_too_large(chat):
+    assert add(chat, name="../../evil\n.txt")["name"] == "evil.txt"
+    with pytest.raises(_mining.MiningError, match="larger"):
+        _mining.addDataset(chat, "a.txt", io.BytesIO(DATA), len(DATA), 3)
+    with pytest.raises(_mining.MiningError, match="interrupted"):
+        _mining.addDataset(chat, "a.txt", io.BytesIO(DATA), len(DATA) + 1, 10 ** 6)
+    assert len(chat.data["datasets"]) == 1
+
+
+# ---- the conversation
+
+def test_conversation_proposes_but_never_starts(chat, models, service):
+    add(chat)
+    service.replies += [[("get_dataset", {"dataset": "D1"}), ("propose_run", {
+        "dataset": "D1", "algorithm": "FPGrowth", "parameters": {"minSup": 2}, "reason": "frequent sets"})],
+        "I propose FPGrowth."]
+    events = list(_conversation.answer(chat, models, "Find frequent patterns"))
+    assert [event["type"] for event in events if event["type"] != "text"] == ["tool", "tool", "run", "end"]
+    assert chat.data["runs"][0]["status"] == "proposed"
+    first, second = service.requests
+    assert first[1] == "Bearer secret-key"
+    assert "PAMI note" in first[0]["messages"][1]["content"] and "a\\tb" not in json.dumps(first[0])
+    assert [m["role"] for m in second[0]["messages"]] == ["system", "user", "assistant", "tool", "tool"]
+    assert second[0]["messages"][:2] == first[0]["messages"]
+    assert chat.data["title"] == "Find frequent patterns"
+
+
+def test_tool_errors_go_back_to_the_model(chat, models, service):
+    service.replies += [[("propose_run", {"dataset": "D9"}), ("nothing", {}), ("get_patterns", {"run": "R7"})],
+                        "Sorry."]
+    list(_conversation.answer(chat, models, "Go"))
+    assert all(m["error"] for m in chat.data["messages"] if m["role"] == "tool")
+
+
+def test_failed_turn_is_taken_back(chat, models, service):
+    add(chat)
+    notes = list(chat.data["notes"])
+    service.replies += [[("propose_run", {"dataset": "D1", "algorithm": "Apriori", "parameters": {"minSup": 2},
+                                           "reason": "x"})], 429]
+    events = list(_conversation.answer(chat, models, "Go"))
+    assert events[-1]["type"] == "error" and "429" in events[-1]["text"]
+    assert not chat.data["messages"] and not chat.data["runs"] and chat.data["notes"] == notes
+
+
+def test_remote_model_needs_permission(chat, store, monkeypatch):
+    models = _conversation.Models(store)
+    added = models.add("openai", None, {"service": "other", "url": "https://user:pw@example.org/v1"}, False)
+    chat.data["model"] = {"connection": added["id"], "model": "m"}
+    monkeypatch.setattr(_providers, "_open", lambda *a: pytest.fail("a request was sent"))
+    with pytest.raises(_conversation.PermissionNeeded) as error:
+        _conversation.answer(chat, models, "Hello")
+    assert error.value.address == "https://example.org/v1" and not chat.data["messages"]
+    models.allow(added["id"])
+    assert models.allowed(added["id"])
+    models.remove(added["id"])
+    again = models.add("openai", None, {"service": "other", "url": "https://example.org/v1"}, False)
+    assert not models.allowed(again["id"])
+
+
+def test_keys_are_stored_only_on_request(store, tmp_path):
+    models = _conversation.Models(store)
+    values = {"service": "other", "url": "http://127.0.0.1:1/v1", "apiKey": "secret-key"}
+    first = models.add("openai", None, values, False)
+    files = [path for path in (tmp_path / "cache").rglob("*") if path.is_file()]
+    assert not any("secret-key" in path.read_text() for path in files)
+    second = models.add("openai", None, values, True)
+    path = tmp_path / "cache" / "chat" / "secrets.json"
+    assert json.loads(path.read_text()) == {second["id"]: {"apiKey": "secret-key"}}
+    assert path.stat().st_mode & 0o077 == 0
+    assert "secret-key" not in json.dumps(models.listed())
+    assert Store().secrets(first["id"]) == {} and Store().secrets(second["id"]) == {"apiKey": "secret-key"}
+
+
+def test_key_of_the_environment_stays_with_its_service(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "from-environment")
+    assert _providers.OpenAIChat({"service": "openai"}).apiKey == "from-environment"
+    assert _providers.OpenAIChat({"service": "openai", "url": "https://example.org/v1"}).apiKey == ""
+
+
+def test_old_turns_are_left_out():
+    messages = [{"role": role, "content": "x" * 100} for _ in range(5) for role in ("user", "assistant")]
+    kept, shortened = _conversation._fit(messages, 450)
+    assert len(kept) == 4 and kept[0]["role"] == "user" and shortened
+    assert _conversation._fit(messages, 10 ** 6) == (messages, False)
+
+
+# ---- vendors
+
+def test_plugins(monkeypatch, chat, store):
+    class Echo(ChatProvider):
+        vendor, displayName, remote = "echo", "Echo", False
+
+        def models(self):
+            return [{"id": "e", "name": "e"}]
+
+        def stream(self, model, system, messages, tools, cancelled):
+            yield {"type": "done", "message": {"role": "assistant", "content": messages[-1]["content"]}}
+
+    def broken():
+        raise RuntimeError("no such library")
+
+    entries = [SimpleNamespace(name="echo", dist=SimpleNamespace(name="pami-echo"), load=lambda: Echo),
+               SimpleNamespace(name="bad", dist=None, load=broken),
+               SimpleNamespace(name="x", dist=None, load=lambda: int)]
+    monkeypatch.setattr(_providers.metadata, "entry_points", lambda group: entries)
+    found, failures = _providers.vendors()
+    assert found["echo"] == (Echo, "pami-echo") and [f["plugin"] for f in failures] == ["bad", "x"]
+    models = _conversation.Models(store)
+    chat.data["model"] = {"connection": models.add("echo", None, {}, False)["id"], "model": "e"}
+    assert list(_conversation.answer(chat, models, "Hi")) == [{"type": "end"}]
+    assert chat.data["messages"][-1]["content"] == "Hi"
+    with pytest.raises(TypeError):
+        _providers.registerProvider(int)
+
+
+def test_claude_history_and_request():
+    blocks = [{"type": "thinking", "thinking": "", "signature": "s"},
+              {"type": "tool_use", "id": "t1", "name": "get_dataset", "input": {"dataset": "D1"}}]
+    final = SimpleNamespace(stop_reason="end_turn", model="claude-opus-5-6",
+                            content=[SimpleNamespace(to_dict=lambda: {"type": "text", "text": "Hello"})])
+    seen = {}
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *arguments):
+            return False
+
+        def __iter__(self):
+            return iter([SimpleNamespace(type="text", text="Hello")])
+
+        def get_final_message(self):
+            return final
+
+    endpoint = SimpleNamespace(stream=lambda **request: seen.update(request) or Stream())
+    client = SimpleNamespace(beta=SimpleNamespace(messages=endpoint), messages=None)
+    history = [{"role": "user", "content": "q"},
+               {"role": "assistant", "content": "", "toolCalls": [{"id": "t1", "name": "get_dataset", "arguments": {}}],
+                "native": {"vendor": "anthropic", "blocks": blocks}},
+               {"role": "tool", "id": "t1", "name": "get_dataset", "content": "{}", "error": True}]
+    events = list(_providers.AnthropicChat({}, client).stream("claude-opus-5-6", "s", history, _tools.TOOLS,
+                                                              lambda: False))
+    assert events[-1]["message"]["content"] == "Hello"
+    assert seen["messages"][1]["content"] == blocks
+    assert seen["messages"][2] == {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "t1", "content": "{}", "is_error": True}]}
+    assert "temperature" not in seen and "tool_choice" not in seen and seen["fallbacks"] == "default"
+    final.stop_reason = "refusal"
+    with pytest.raises(ChatError, match="declined"):
+        list(_providers.AnthropicChat({}, client).stream("claude-opus-5-6", "s", history, [], lambda: False))
+
+
+# ---- the terminal
+
+def test_terminal(store, service, tmp_path):
+    (tmp_path / "shop.txt").write_bytes(DATA)
+    output = tmp_path / "patterns.csv"
+    service.replies += [[("propose_run", {"dataset": "D1", "algorithm": "Apriori", "parameters": {"minSup": 3},
+                                           "reason": "a \x1b[2Jreason"})], "Approve it.", "Bread and milk."]
+    typed = iter(["n", "Find patterns", "3", "9", service.url, "", "y\n", "minSup=2", "y", f"/save R1 {output}",
+                  "/wrong", "/quit"])
+    written = []
+    terminal = Terminal(lambda prompt: next(typed), lambda *a, **k: written.append(" ".join(map(str, a))),
+                        lambda p: "k")
+    assert terminal.run([str(tmp_path / "shop.txt")]) == 0
+    text = "\n".join(written)
+    assert "R1: 7 patterns" in text and "unknown command" in text and "\x1b" not in text
+    assert len(output.read_text(encoding="utf-8-sig").splitlines()) == 8
+
+
+def test_clean():
+    assert clean("a\x1b]0;x\x07\u202eb\n日本\tc") == "a]0;xb\n日本\tc"
+
+
+# ---- the web server
+
+@pytest.fixture
+def server(store):
+    server = Server()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def call(server, method, path, body=None, token=None, host=None):
+    connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=60)
+    headers = {"X-PAMI-Token": server.token if token is None else token}
+    if host:
+        headers["Host"] = host
+    connection.request(method, path, body if isinstance(body, bytes) or body is None else json.dumps(body), headers)
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, data
+
+
+def test_server_refuses_strangers(server):
+    assert call(server, "GET", "/api/state", token="")[0] == 401
+    assert call(server, "GET", "/api/state", token="wrong")[0] == 401
+    assert call(server, "GET", "/", host="evil.example")[0] == 403
+    assert call(server, "GET", "/../_server.py")[0] == 404
+    assert call(server, "GET", "/api/chats/..%2f..%2fetc")[0] == 404
+    status, page = call(server, "GET", "/", token="")
+    assert status == 200 and server.token.encode() not in page
+    assert server.server_address[0] == "127.0.0.1"
+
+
+def test_server_session(server, service):
+    chat = json.loads(call(server, "POST", "/api/chats", {})[1])
+    base = f"/api/chats/{chat['id']}"
+    assert call(server, "POST", f"{base}/datasets?name=shop.txt", DATA)[0] == 200
+    run = {"dataset": "D1", "algorithm": "Apriori", "parameters": {"minSup": "2"}}
+    assert json.loads(call(server, "POST", f"{base}/runs", run)[1])["runs"][0]["status"] == "proposed"
+    assert call(server, "POST", f"{base}/runs/R1/start", {})[0] == 200
+    for _ in range(300):
+        view = json.loads(call(server, "GET", base)[1])
+        if view["runs"][0]["status"] not in ("running", "checking"):
+            break
+        time.sleep(0.1)
+    assert view["runs"][0]["status"] == "ok"
+    page = json.loads(call(server, "GET", f"{base}/runs/R1/patterns?search=a&sort=length&descending=true")[1])
+    assert page["matching"] == 4 and page["rows"][0][1] == ["a", "b", "c"]
+    assert call(server, "GET", f"{base}/runs/R1/export?format=csv&search=a")[1].count(b"\r\n") == 5
+    added = json.loads(call(server, "POST", "/api/connections", {
+        "vendor": "openai", "values": {"service": "other", "url": service.url, "apiKey": "secret-key"}})[1])
+    assert b"secret-key" not in call(server, "GET", "/api/state")[1]
+    call(server, "PATCH", base, {"model": {"connection": added["id"], "model": "stub-1"}})
+    service.replies.append("Hello")
+    events = [json.loads(line) for line in call(server, "POST", f"{base}/messages", {"text": "Hi"})[1].splitlines()]
+    assert events[-1] == {"type": "end"}
+    view = json.loads(call(server, "GET", base)[1])
+    assert view["messages"][-1]["text"] == "Hello" and "system" not in view
+    assert call(server, "DELETE", base)[0] == 200 and call(server, "GET", base)[0] == 404
+
+
+def test_two_programs_share_a_chat(chat):
+    other = Store().chat(chat.id)
+    add(chat)
+    other.refresh()
+    assert other.data["datasets"][0]["name"] == "shop.txt"

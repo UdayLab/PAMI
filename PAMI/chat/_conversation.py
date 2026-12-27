@@ -1,0 +1,218 @@
+"""One turn of a chat: the message of the user, the calls of tools by the language model, and its answer."""
+
+from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
+from PAMI.chat import _tools
+from PAMI.chat._providers import ChatError, vendors
+from PAMI.chat._store import newId, now
+
+_ROUNDS = 12
+_TITLE = 48
+
+
+class PermissionNeeded(RuntimeError):
+    """The model is remote and the user has not allowed sending the conversation to it."""
+
+    def __init__(self, address):
+        super().__init__(address)
+        self.address = address
+
+
+class Models:
+    """The configured connections and the providers that serve them."""
+
+    def __init__(self, store):
+        self._store = store
+        self._open = {}
+
+    def add(self, vendor, label, values, remember):
+        """Check and store a connection; a key that is not to be remembered stays in memory."""
+        found, _ = vendors()
+        if vendor not in found:
+            raise ChatError(f"There is no vendor {vendor!r}.")
+        provider = found[vendor][0]
+        known = {setting.name: setting for setting in provider.settings}
+        values = {name: value for name, value in values.items() if name in known and value not in (None, "")}
+        for setting in provider.settings:
+            if setting.required and not values.get(setting.name):
+                raise ChatError(f"{setting.label} is missing.")
+        secrets = {name: value for name, value in values.items() if known[name].kind == "secret"}
+        opened = provider(values)                                      # raises ChatError for invalid values
+        name = getattr(opened, "name", None) or provider.displayName
+        connection = {"id": newId(), "vendor": vendor, "label": str(label or name)[:80],
+                      "values": {key: value for key, value in values.items() if key not in secrets}}
+        self._store.saveConnection(connection, secrets, remember)
+        self._open[connection["id"]] = opened
+        return connection
+
+    def remove(self, name):
+        try:
+            withdrawRemote(self.permission(name))
+        except ChatError:
+            pass                                                       # its plugin is gone, or its values are invalid
+        self._store.deleteConnection(name)
+        provider = self._open.pop(name, None)
+        if provider is not None:
+            provider.close()
+
+    def provider(self, name):
+        if name not in self._open:
+            connection = self._store.connections().get(name)
+            if connection is None:
+                raise ChatError("Choose a language model first.")
+            found, _ = vendors()
+            if connection["vendor"] not in found:
+                raise ChatError(f"The plugin of {connection['label']} is not installed any more.")
+            self._open[name] = found[connection["vendor"]][0]({**connection["values"], **self._store.secrets(name)})
+        return self._open[name]
+
+    def permission(self, name):
+        """The name under which the permission is recorded: a change of the address needs a new one. It differs from
+        the permission of PAMI.agent, which sends less."""
+        provider = self.provider(name)
+        return f"PAMI.chat {provider.vendor} {provider.address}"
+
+    def allowed(self, name):
+        return not self.provider(name).remote or remoteAllowed(self.permission(name))
+
+    def allow(self, name, allow=True):
+        (allowRemote if allow else withdrawRemote)(self.permission(name))
+
+    def listed(self):
+        """The connections for the interface, without any secret."""
+        result = []
+        for connection in self._store.connections().values():
+            item = dict(connection)
+            try:
+                provider = self.provider(connection["id"])
+                item.update(remote=provider.remote, address=provider.address, allowed=self.allowed(connection["id"]))
+            except ChatError as error:
+                item["error"] = str(error)
+            except Exception as error:                                 # whatever the code of a plugin raises
+                item["error"] = f"{type(error).__name__}: {error}"
+            result.append(item)
+        return result
+
+    def close(self):
+        for provider in self._open.values():
+            provider.close()
+        self._open.clear()
+
+
+def _fit(messages, limit):
+    """The latest whole turns that fit into ``limit`` characters, and whether older ones were left out."""
+    starts = [index for index, message in enumerate(messages) if message["role"] == "user"]
+    sizes = [len(str(message.get("content"))) + len(str(message.get("toolCalls") or "")) for message in messages]
+    for start in starts:
+        if sum(sizes[start:]) <= limit or start == starts[-1]:
+            return messages[start:], start > starts[0]
+    return messages, False
+
+
+def answer(chat, models, text):
+    """Answer a message of the user and yield the events that the interface shows.
+
+    The events are those of :meth:`ChatProvider.stream`, and ``tool`` (a tool is called), ``run`` (a run was proposed)
+    and ``error``. If the model fails, the turn is taken back, so that the user can send the message again.
+
+    Raises
+    ------
+    PermissionNeeded
+        Before anything is sent, if the user has not allowed the remote model.
+    ChatError
+        If no model is chosen.
+    """
+    choice = chat.data["model"] or {}
+    provider = models.provider(choice.get("connection"))
+    if not models.allowed(choice["connection"]):
+        raise PermissionNeeded(provider.address)
+    return _answer(chat, provider, choice["model"], text)
+
+
+def _answer(chat, provider, model, text):
+    messages = chat.data["messages"]
+    with chat.lock:
+        start, notes = len(messages), chat.data["notes"]
+        chat.data["notes"] = []
+        content = "".join(f"[PAMI note: {note}]\n" for note in notes) + ("\n" if notes else "") + text
+        messages.append({"role": "user", "content": content, "shown": text, "time": now()})
+        if chat.data["title"] == "New chat":
+            line = " ".join(text.split())
+            chat.data["title"] = line[:_TITLE] + ("..." if len(line) > _TITLE else "")
+        chat.save()
+    chat.stop.clear()
+    written = []
+    try:
+        for round_ in range(_ROUNDS + 1):
+            written, reply = [], None
+            sent, shortened = _fit(messages, provider.contextCharacters)
+            if shortened and round_ == 0:
+                yield {"type": "notice", "text": "The chat is long: its oldest messages are not sent to the model."}
+            # the tools are always listed, since a conversation with calls of tools is invalid without them
+            for event in provider.stream(model, chat.data["system"], sent, chat.data["tools"], chat.stop.is_set):
+                if event["type"] == "done":
+                    reply = event["message"]
+                else:
+                    written = [] if event["type"] == "restart" else written + [event.get("text", "")] \
+                        if event["type"] == "text" else written
+                    yield event
+            if chat.stop.is_set():
+                break
+            if reply is None:
+                raise ChatError("The model gave no answer.")
+            calls = reply.get("toolCalls") or []
+            if not calls and not reply["content"].strip():
+                raise ChatError("The model gave an empty answer; send the message again or choose another model.")
+            with chat.lock:
+                messages.append(dict(reply, time=now(), model=model))
+                written = []
+                if not calls:
+                    chat.save()
+                    yield {"type": "end"}
+                    return
+            for call in calls:
+                yield {"type": "tool", "name": call["name"]}
+                before = len(chat.data["runs"])
+                if chat.stop.is_set():
+                    result, failed = '{"error": "stopped by the user"}', True
+                elif round_ == _ROUNDS:
+                    result, failed = '{"error": "too many calls of tools"}', True
+                else:
+                    result, failed = _tools.call(chat, call["name"], call["arguments"])
+                with chat.lock:
+                    messages.append({"role": "tool", "id": call["id"], "name": call["name"], "content": result,
+                                     "error": failed})
+                    proposed = chat.data["runs"][before:] if call["name"] == "propose_run" and not failed else []
+                    if proposed:                                       # where the interface shows the card
+                        messages[-1]["run"] = proposed[0]["id"]
+                    chat.save()
+                if proposed:
+                    yield {"type": "run", "run": proposed[0]["id"]}
+            if chat.stop.is_set():
+                break
+        else:
+            raise ChatError("The model called too many tools without an answer; ask a more specific question.")
+        with chat.lock:                                                # stopped by the user: keep what was written
+            messages.append({"role": "assistant", "content": ("".join(written) + "\n\n(stopped)").strip(),
+                             "toolCalls": [], "time": now(), "model": model})
+            chat.save()
+        yield {"type": "end"}
+    except (GeneratorExit, KeyboardInterrupt):                         # Ctrl-C in the terminal
+        _takeBack(chat, start, notes)
+        raise
+    except Exception as error:
+        _takeBack(chat, start, notes)
+        message = str(error) if isinstance(error, ChatError) else f"{type(error).__name__}: {error}"
+        yield {"type": "error", "text": message[:600]}
+
+
+def _takeBack(chat, start, notes):
+    """Remove an unfinished turn, with the runs that it proposed and the user has not started."""
+    with chat.lock:
+        messages = chat.data["messages"]
+        runs = [message["run"] for message in messages[start:] if message.get("run")]
+        del messages[start:]
+        chat.data["notes"] = notes + chat.data["notes"]
+        for run in runs:
+            chat.data["runs"] = [item for item in chat.data["runs"] if item["id"] != run
+                                 or item["status"] != "proposed"]
+        chat.save()

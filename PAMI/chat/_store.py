@@ -1,0 +1,215 @@
+"""The files of the chat, which the terminal and the graphical interface share: chats, datasets, results, connections.
+
+Everything is kept in the folder ``chat`` of the cache folder of PAMI (``~/.cache/pami``, or ``$PAMI_CACHE``), which
+only the user may read. A chat is a folder with ``chat.json``, its datasets and its results; deleting the chat deletes
+the folder. An API key is written to ``secrets.json`` only when the user asks for it, and is otherwise kept in memory
+until the program ends.
+"""
+
+import json
+import os
+import re
+import shutil
+import threading
+import uuid
+from datetime import datetime, timezone
+
+from PAMI.assistant._download import cacheFolder
+
+_ID = re.compile(r"[0-9a-f]{12}")
+
+
+def now():
+    """The time in UTC; the interface shows it in the time zone of the browser."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def newId():
+    return uuid.uuid4().hex[:12]
+
+
+def root():
+    path = cacheFolder() / "chat"
+    path.mkdir(parents=True, exist_ok=True)
+    path.chmod(0o700)
+    return path
+
+
+def writeJson(path, value):
+    """Replace a file as a whole, readable by the user only, so that a crash never leaves half a file."""
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        json.dump(value, file, ensure_ascii=False, indent=1)
+    temporary.replace(path)
+
+
+def readJson(path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _alive(process):
+    import psutil
+
+    return process is not None and psutil.pid_exists(process)
+
+
+class Chat:
+    """One conversation: its messages, datasets and runs. ``data`` is what ``chat.json`` holds; every change is made
+    under ``lock`` and followed by :meth:`save`."""
+
+    def __init__(self, folder, data):
+        self.folder = folder
+        self.data = data
+        self.lock = threading.RLock()
+        self.stop = threading.Event()                                  # set when the user stops the reply
+        self.answering = threading.Lock()                              # held while a reply is written
+        self.cancelled = set()                                         # the runs that the user has stopped
+        self._stamp = self._modified()
+
+    def _modified(self):
+        try:
+            found = (self.folder / "chat.json").stat()
+            return found.st_mtime_ns, found.st_ino, found.st_size      # the clock of a file system is coarse
+        except OSError:
+            return None
+
+    def refresh(self):
+        """Read the chat again if another program, such as the terminal beside the browser, has changed it."""
+        with self.lock:
+            if self._modified() != self._stamp and not self.answering.locked() and not self.runsHere():
+                data = readJson(self.folder / "chat.json", None)
+                if data is not None:
+                    self.data, self._stamp = data, self._modified()
+
+    def runsHere(self):
+        """Whether this program executes a run of the chat."""
+        return any(run["status"] in ("running", "checking") and run.get("process") == os.getpid()
+                   for run in self.data["runs"])
+
+    @property
+    def id(self):
+        return self.data["id"]
+
+    def save(self):
+        with self.lock:
+            if self.folder.is_dir():                                   # the chat may have been deleted meanwhile
+                self.data["updated"] = now()
+                writeJson(self.folder / "chat.json", self.data)
+                self._stamp = self._modified()
+
+    def find(self, kind, name):
+        """The dataset or run with this id, or the dataset with this file name (the newest one), or None."""
+        items = self.data[kind]
+        found = [item for item in items if item["id"].lower() == str(name).strip().lower()]
+        found += [item for item in reversed(items) if item.get("name") == name]
+        return found[0] if found else None
+
+    def nextId(self, kind):
+        """D1, D2, ... for datasets and R1, R2, ... for runs; the number of a deleted one is not used again."""
+        with self.lock:
+            self.data["counters"][kind] += 1
+            return {"datasets": "D", "runs": "R"}[kind] + str(self.data["counters"][kind])
+
+
+class Store:
+    """The chats and connections of the user."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._chats = {}
+        self._keys = {}                                                # the API keys that are not written to disk
+        (root() / "chats").mkdir(exist_ok=True)
+
+    # ---- chats
+
+    def create(self, system, tools):
+        """A new chat. The instructions and tools are kept with it, since Claude accepts its own earlier reasoning
+        only in an unchanged conversation."""
+        name = newId()
+        folder = root() / "chats" / name
+        folder.mkdir()
+        chat = Chat(folder, {"id": name, "title": "New chat", "created": now(), "updated": now(), "model": None,
+                             "system": system, "tools": tools, "messages": [], "notes": [], "datasets": [],
+                             "runs": [], "counters": {"datasets": 0, "runs": 0}})
+        chat.save()
+        with self._lock:
+            self._chats[name] = chat
+        return chat
+
+    def chat(self, name):
+        """The chat with this id.
+
+        Raises
+        ------
+        KeyError
+            If there is none.
+        """
+        if not _ID.fullmatch(name or ""):
+            raise KeyError(name)
+        with self._lock:
+            if name not in self._chats:
+                folder = root() / "chats" / name
+                data = readJson(folder / "chat.json", None)
+                if data is None:
+                    raise KeyError(name)
+                self._chats[name] = Chat(folder, data)
+            chat = self._chats[name]
+        chat.refresh()
+        with chat.lock:
+            for run in chat.data["runs"]:
+                if run["status"] in ("running", "checking") and not _alive(run.get("process")):
+                    run.update(status="error", message="the program was closed during the run")
+        return chat
+
+    def chats(self):
+        """The id, title and time of every chat, the newest first."""
+        found = []
+        for folder in (root() / "chats").iterdir():
+            if _ID.fullmatch(folder.name):
+                try:
+                    data = self.chat(folder.name).data
+                except (KeyError, TypeError):
+                    continue
+                found.append({key: data[key] for key in ("id", "title", "created", "updated")})
+        return sorted(found, key=lambda chat: chat["updated"], reverse=True)
+
+    def delete(self, chat):
+        with self._lock, chat.lock:
+            chat.stop.set()
+            chat.cancelled.update(run["id"] for run in chat.data["runs"])
+            shutil.rmtree(chat.folder, ignore_errors=True)
+            self._chats.pop(chat.id, None)
+
+    # ---- connections
+
+    def connections(self):
+        """{id: {'id', 'vendor', 'label', 'values'}} without the secrets."""
+        return readJson(root() / "connections.json", {})
+
+    def saveConnection(self, connection, secrets, remember):
+        with self._lock:
+            connections = self.connections()
+            connections[connection["id"]] = connection
+            writeJson(root() / "connections.json", connections)
+            stored = readJson(root() / "secrets.json", {})
+            stored.pop(connection["id"], None)
+            self._keys.pop(connection["id"], None)
+            if secrets:
+                (stored if remember else self._keys)[connection["id"]] = secrets
+            writeJson(root() / "secrets.json", stored)
+
+    def deleteConnection(self, name):
+        with self._lock:
+            connections = self.connections()
+            connections.pop(name, None)
+            writeJson(root() / "connections.json", connections)
+            stored = readJson(root() / "secrets.json", {})
+            stored.pop(name, None)
+            writeJson(root() / "secrets.json", stored)
+            self._keys.pop(name, None)
+
+    def secrets(self, name):
+        return self._keys.get(name) or readJson(root() / "secrets.json", {}).get(name) or {}

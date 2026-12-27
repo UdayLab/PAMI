@@ -1,0 +1,365 @@
+"""The web server of PAMI.gui, which serves one user on this computer.
+
+It listens on the loopback address only. Since other users of a shared computer can reach that address too, every
+request for data must carry a random token, which only the page opened by the user knows; the check of the ``Host``
+header prevents a web site from reaching the server under another name.
+"""
+
+import hmac
+import json
+import os
+import secrets
+import tempfile
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
+from PAMI.chat import _mining, _tools
+from PAMI.chat._conversation import Models, PermissionNeeded, answer
+from PAMI.chat._providers import ChatError, vendors
+from PAMI.chat._store import Store
+
+_STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+           "/style.css": ("style.css", "text/css; charset=utf-8")}
+_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                               "img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+_MAX_JSON = 2 ** 20
+
+
+class _Refused(Exception):
+    """A request that is answered with an error status."""
+
+    def __init__(self, status, message, **more):
+        super().__init__(message)
+        self.status, self.body = status, dict(more, error=message)
+
+
+class Server(ThreadingHTTPServer):
+    """The server with the state of the user.
+
+    Parameters
+    ----------
+    port : int
+        Port on the loopback address; 0 takes a free one.
+    maxUploadMB : int
+        Largest file that can be added.
+    """
+
+    daemon_threads = True
+
+    def __init__(self, port=0, maxUploadMB=2048):
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.token = secrets.token_urlsafe(32)
+        self.store = Store()
+        self.models = Models(self.store)
+        self.maxUpload = maxUploadMB * 2 ** 20
+
+    @property
+    def url(self):
+        """The address of the page. The token is in the fragment, which a browser does not send or log."""
+        return f"http://127.0.0.1:{self.server_address[1]}/#token={self.token}"
+
+    def server_close(self):
+        self.models.close()
+        super().server_close()
+
+    def handle_error(self, request, client_address):
+        pass                                                           # a browser that closed its connection
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version, sys_version = "PAMI", ""
+    protocol_version = "HTTP/1.1"
+    timeout = 600
+
+    def log_message(self, *arguments):
+        pass
+
+    def _send(self, status, body, contentType="application/json", headers=()):
+        self.send_response(status)
+        for name, value in {**_HEADERS, "Content-Type": contentType, "Content-Length": str(len(body)),
+                            **dict(headers)}.items():
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, value, status=200):
+        self._send(status, json.dumps(value, ensure_ascii=False, default=str).encode())
+
+    def _handle(self):
+        self._unread = int(self.headers.get("Content-Length") or 0) if (
+            self.headers.get("Content-Length") or "0").isdigit() else 0
+        try:
+            host = urlsplit("//" + (self.headers.get("Host") or "")).hostname
+            if host not in ("127.0.0.1", "localhost"):                 # any port, for a tunnel of ssh
+                raise _Refused(403, "this address is not allowed")
+            address = urlsplit(self.path)
+            if self.command == "GET" and address.path in _STATIC:
+                name, contentType = _STATIC[address.path]
+                self._send(200, (resources.files("PAMI.gui") / "static" / name).read_bytes(), contentType)
+                return
+            if not hmac.compare_digest((self.headers.get("X-PAMI-Token") or "").encode(), self.server.token.encode()):
+                raise _Refused(401, "open the address that PAMI.gui printed in the terminal")
+            parts = [unquote(part) for part in address.path.strip("/").split("/")]
+            query = {name: values[-1] for name, values in parse_qs(address.query).items()}
+            result = self._route(parts, query)
+            if result is not None:
+                self._json(result)
+        except _Refused as error:
+            self._json(error.body, error.status)
+        except KeyError:
+            self._json({"error": "not found"}, 404)
+        except (ValueError, ChatError) as error:                       # MiningError is a ValueError
+            self._json({"error": str(error)}, 400)
+        except (BrokenPipeError, ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception as error:
+            self._json({"error": f"{type(error).__name__}: {error}"}, 500)
+        finally:
+            if self._unread > _MAX_JSON:                               # a refused upload
+                self.close_connection = True
+            elif self._unread:                                         # a body that no route needed
+                self.rfile.read(self._unread)
+
+    do_GET = do_POST = do_PATCH = do_DELETE = _handle
+
+    def _body(self):
+        if self._unread > _MAX_JSON:
+            raise _Refused(413, "the request is too large")
+        data, self._unread = self.rfile.read(self._unread), 0
+        value = json.loads(data or b"{}")
+        if not isinstance(value, dict):
+            raise ValueError("the request must be a JSON object")
+        return value
+
+    # ---- routes
+
+    def _route(self, parts, query):
+        if parts[0] != "api" or len(parts) < 2:
+            raise KeyError(self.path)
+        kind, rest, method = parts[1], parts[2:], self.command
+        store = self.server.store
+        if kind == "state" and method == "GET":
+            return self._state()
+        if kind == "terms" and method == "POST":
+            acceptTerms(self._body().get("accept") is True)
+            return {}
+        if kind == "algorithms" and method == "GET":
+            return _mining.algorithms(query.get("database"))
+        if kind == "connections":
+            return self._connections(rest, method)
+        if kind == "chats":
+            if not rest and method == "POST":
+                self._body()
+                return self._view(store.create(_tools.SYSTEM_PROMPT, _tools.TOOLS))
+            if rest:
+                return self._chat(store.chat(rest[0]), rest[1:], method, query)
+        raise KeyError(self.path)
+
+    def _state(self):
+        found, failures = vendors()
+        return {"chats": self.server.store.chats(), "connections": self.server.models.listed(), "vendors": [
+            {"vendor": name, "displayName": provider.displayName, "description": provider.description,
+             "plugin": plugin, "settings": [vars(setting) for setting in provider.settings]}
+            for name, (provider, plugin) in found.items()], "failures": failures,
+            "terms": TERMS_SUMMARY if termsAccepted() is None else None, "kinds": _mining.KINDS,
+            "formats": list(_mining.FORMATS), "maxUpload": self.server.maxUpload}
+
+    def _connections(self, rest, method):
+        models = self.server.models
+        if not rest and method == "POST":
+            body = self._body()
+            return models.add(body.get("vendor"), body.get("label"), body.get("values") or {},
+                              body.get("remember") is True)
+        if len(rest) == 1 and method == "DELETE":
+            models.remove(rest[0])
+            return {}
+        if rest[1:] == ["models"] and method == "GET":
+            return models.provider(rest[0]).models()
+        if rest[1:] == ["permission"] and method == "POST":
+            models.allow(rest[0], self._body().get("allow") is True)
+            return {}
+        raise KeyError(self.path)
+
+    @staticmethod
+    def _view(chat):
+        """What the page shows of a chat: without the instructions, the replies in the form of a vendor, and the
+        results of tools."""
+        with chat.lock:
+            data = chat.data
+            messages = []
+            for message in data["messages"]:
+                item = {"role": message["role"], "time": message.get("time")}
+                if message["role"] == "tool":
+                    item.update(name=message["name"], error=message["error"])
+                else:
+                    item["text"] = message.get("shown", message["content"])
+                messages.append(item)
+            view = {key: data[key] for key in ("id", "title", "created", "updated", "model", "datasets", "runs")}
+            return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))
+
+    def _chat(self, chat, rest, method, query):
+        if not rest:
+            if method == "PATCH":
+                self._change(chat, self._body())
+            elif method == "DELETE":
+                self.server.store.delete(chat)
+                return {}
+            elif method != "GET":
+                raise KeyError(self.path)
+            return self._view(chat)
+        if rest == ["messages"] and method == "POST":
+            return self._answer(chat, self._body())
+        if rest == ["stop"] and method == "POST":
+            chat.stop.set()
+            return {}
+        if rest == ["example"] and method == "POST":
+            _mining.exampleDataset(chat)
+            return self._view(chat)
+        if rest[0] == "datasets":
+            return self._datasets(chat, rest[1:], method, query)
+        if rest[0] == "runs":
+            return self._runs(chat, rest[1:], method, query)
+        raise KeyError(self.path)
+
+    @staticmethod
+    def _change(chat, body):
+        with chat.lock:
+            if isinstance(body.get("title"), str) and body["title"].strip():
+                chat.data["title"] = body["title"].strip()[:120]
+            choice = body.get("model")
+            if isinstance(choice, dict) and all(isinstance(choice.get(k), str) for k in ("connection", "model")):
+                chat.data["model"] = {"connection": choice["connection"], "model": choice["model"]}
+            chat.save()
+
+    def _datasets(self, chat, rest, method, query):
+        if not rest and method == "POST":
+            size, self._unread = self._unread, 0
+            try:
+                _mining.addDataset(chat, query.get("name", ""), self.rfile, size, self.server.maxUpload)
+            except BaseException:
+                self.close_connection = True                           # a part of the file may still be on its way
+                raise
+            return self._view(chat)
+        dataset = chat.find("datasets", rest[0]) if len(rest) == 1 else None
+        if dataset is None:
+            raise KeyError(self.path)
+        if method == "GET":
+            return {"lines": _mining.preview(chat, dataset)}
+        if method == "PATCH":
+            body = self._body()
+            _mining.changeDataset(chat, dataset, body.get("kind"), body.get("sep"))
+        elif method == "DELETE":
+            _mining.removeDataset(chat, dataset)
+        else:
+            raise KeyError(self.path)
+        return self._view(chat)
+
+    def _runs(self, chat, rest, method, query):
+        if not rest and method == "POST":
+            body = self._body()
+            _mining.propose(chat, body.get("dataset"), body.get("algorithm"), body.get("parameters"))
+            return self._view(chat)
+        run = chat.find("runs", rest[0]) if len(rest) == 2 else None
+        if run is None:
+            raise KeyError(self.path)
+        if rest[1] == "start" and method == "POST":
+            body = self._body()
+            _mining.start(chat, run, body.get("parameters"), body.get("seconds"), body.get("memoryMB"))
+            return self._view(chat)
+        if rest[1] == "cancel" and method == "POST":
+            chat.cancelled.add(run["id"])
+            return {}
+        if rest[1] in ("patterns", "export") and method == "GET":
+            numbers = [int(number) for number in query.get("numbers", "").split(",") if number]
+            names, rows = _mining.patterns(chat, run, query.get("search", ""), int(query.get("minLength") or 1),
+                                           query.get("sort") or None, query.get("descending") != "false", numbers)
+            if rest[1] == "patterns":
+                offset = max(0, int(query.get("offset") or 0))
+                return {"measures": names, "matching": len(rows), "offset": offset,
+                        "rows": rows[offset:offset + 50]}
+            form = query.get("format", "csv")
+            data = _mining.export(names, rows, form)
+            name = quote(f"{run['name']}_{run['id']}.{form}")
+            self._send(200, data, _mining.FORMATS[form],
+                       [("Content-Disposition", f"attachment; filename={name}")])
+            return None
+        raise KeyError(self.path)
+
+    def _answer(self, chat, body):
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("the message is empty")
+        if not chat.answering.acquire(blocking=False):
+            raise _Refused(409, "the model is still answering")
+        try:
+            try:
+                events = answer(chat, self.server.models, text.strip())
+            except PermissionNeeded as needed:
+                raise _Refused(403, "permission needed", permission=needed.address) from None
+            self.send_response(200)
+            for name, value in {**_HEADERS, "Content-Type": "application/x-ndjson", "Connection": "close"}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.close_connection = True
+            connected = True
+            for event in events:
+                if connected:
+                    try:
+                        self.wfile.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+                        self.wfile.flush()
+                    except OSError:                                    # the page was closed: finish and keep the answer
+                        connected = False
+        finally:
+            chat.answering.release()
+        return None
+
+
+def _openBrowser(url):
+    """Open the page through a file that only the user can read, since the arguments of a program, and thus the token,
+    are visible to the other users of the computer."""
+    handle, name = tempfile.mkstemp(prefix="pami-", suffix=".html")
+    with os.fdopen(handle, "w") as file:
+        file.write(f'<!DOCTYPE html><meta charset="utf-8"><title>PAMI</title>'
+                   f'<meta http-equiv="refresh" content="0;url={url}"><a href="{url}">Open PAMI</a>')
+    webbrowser.open(Path(name).as_uri())
+    return name
+
+
+def launch(port=0, browser=True, maxUploadMB=2048):
+    """Serve the interface until Ctrl-C is pressed.
+
+    Parameters
+    ----------
+    port : int
+        Port on this computer; 0 takes a free one.
+    browser : bool
+        Whether to open the page in the browser.
+    maxUploadMB : int
+        Largest file that can be added, in MB.
+    """
+    server = Server(port, maxUploadMB)
+    page = None
+    print(f"PAMI.gui runs at\n\n    {server.url}\n\nKeep this address to yourself: it gives access to your chats. "
+          "Ctrl-C ends the program.", flush=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        if browser:
+            page = _openBrowser(server.url)
+        while thread.is_alive():
+            thread.join(1)
+    except KeyboardInterrupt:
+        print("\nPAMI.gui has ended.")
+    finally:
+        server.shutdown()
+        server.server_close()
+        if page:
+            Path(page).unlink(missing_ok=True)
