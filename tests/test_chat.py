@@ -281,7 +281,8 @@ def test_table_is_prepared_step_by_step(chat, models, service):
     list(_conversation.answer(chat, models, "Continue"))
     sent = service.requests[-1][0]["messages"]
     assert "approved the preparation of D1" in sent[-1]["content"] and "D2 (sales (transactional))" in json.dumps(sent)
-    assert "101" not in json.dumps(sent)                               # no cell of the table
+    # no cell of the table; the runtime, such as 0.008101 s, may contain the same digits
+    assert not re.search(r"(?<![\d.])10[1-5](?!\d)", json.dumps(sent))
 
 
 def test_preparation_can_be_refused_stopped_or_corrected(chat):
