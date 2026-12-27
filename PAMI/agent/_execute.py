@@ -201,9 +201,9 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
     Returns
     -------
     dict
-        ``status`` (ok, error, timeout, memory or cancelled), the number of patterns, the runtime of
-        ``mine()``, the peak resident memory of the process in MB, the wall time, and the miner's own statistics
-        (candidates, memoryRSS, reportedRuntime) when it reports them; for an error, its type and message. A run is stopped by the
+        ``status`` (ok, error, timeout, memory or cancelled), the number of patterns, the runtime of ``mine()``, the
+        peak resident memory of the process in MB, the wall time, and the miner's own statistics (candidates,
+        memoryRSS, reportedRuntime) when it reports them; for an error, its type and message. A run is stopped by the
         time or memory limit either by the watchdog of this process or by the miner's own limit (a ``MemoryError`` or
         ``TimeoutError`` in the child), and both give the status timeout or memory.
 

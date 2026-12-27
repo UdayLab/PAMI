@@ -52,6 +52,12 @@ def main(argv=None):
                                                            "before their first run)")
     parser.add_argument("--spark", action="store_true", help="allow Spark algorithms (approved once, in every mode, "
                                                              "before their first run)")
+    parser.add_argument("--min-patterns", type=int, help="goal: at least so many patterns; the agent adjusts the "
+                                                         "threshold that is not given")
+    parser.add_argument("--max-patterns", type=int, help="goal: at most so many patterns")
+    parser.add_argument("--min-length", type=int, help="goal: count only patterns with at least so many items")
+    parser.add_argument("--max-rounds", type=int, default=12, help="with a goal, at most so many full runs")
+    parser.add_argument("--budget-seconds", type=float, default=1200, help="with a goal, the time of all full runs")
     parser.add_argument("--folder", help="where to store the experiment")
     parser.add_argument("--local", action="store_true", help="use the local open-weight model of PAMI.assistant")
     parser.add_argument("--url", help="an OpenAI-compatible chat server")
@@ -134,9 +140,10 @@ def main(argv=None):
     backends = ("cpu",) + (("cuda",) if args.gpu else ()) + (("spark",) if args.spark else ())
     try:
         policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
-                        backends=backends)
+                        backends=backends, maxRounds=args.max_rounds, budgetSeconds=args.budget_seconds)
     except ValueError as error:
         parser.error(str(error).replace("maxSeconds=", "--max-seconds ").replace("maxMemoryMB=", "--max-memory ")
+                     .replace("maxRounds=", "--max-rounds ").replace("budgetSeconds=", "--budget-seconds ")
                      .replace(" (or None for no limit)", ""))
     approve = (lambda request: print("\n" + request["summary"] + "\nApproved by --yes.") or True) if args.yes \
         else terminalApproval
@@ -145,6 +152,11 @@ def main(argv=None):
     if args.family:
         spec = {"family": args.family, "output": args.output, "parameters": parameters,
                 "primary": "memory" if args.memory else "runtime"}
+        goal = {"minPatterns": args.min_patterns, "maxPatterns": args.max_patterns, "minLength": args.min_length}
+        goal = {name: value for name, value in goal.items() if value is not None}
+        spec["goal"] = goal or None
+    elif args.min_patterns or args.max_patterns or args.min_length:
+        parser.error("with a request in natural language, state the number of patterns in the request")
     # with a request in natural language, the thresholds given here replace those that the model reads
     result = agent.run(args.request, args.database, spec=spec, sep=args.sep, kind=args.kind,
                        parameters=None if spec else parameters)

@@ -28,3 +28,4 @@ therefore shows progress and protects against regressions; it does not predict t
 | Version of the agent | Without a model | With the local model |
 |---|---|---|
 | Baseline, 2026-12-27 | 15 of 42 (36%) | |
+| Goals | 21 of 42 (50%) | |

@@ -89,7 +89,7 @@ def manifest(experiment, profile, parameters, algorithm, provider):
 
 
 def write(experiment, profile, spec, parameters, selection, algorithm, run, evaluation, validation, entries,
-          provider=None):
+          provider=None, goal=None):
     """Write ``report.md`` and ``manifest.json`` into the experiment folder; returns the path of the report."""
     def cite(name):
         return f"[{entries[name]}]"
@@ -140,6 +140,15 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
               + (f", {run['candidates']} candidates" if run.get("candidates") is not None else ""),
               f"- Pattern lengths: {evaluation['lengths']}", "", "Patterns with the largest support:", ""]
     lines += [f"- {' '.join(top['items'])}: {top['values']}" for top in evaluation["top"]]
+    if goal:
+        from PAMI.agent._goal import describe
+
+        lines += ["", "## Goal " + cite("goal"), "",
+                  f"{describe(goal['goal'])}: **{'met' if goal['met'] else 'not met'}** ({goal['why']})", "",
+                  "| Round | Parameters | Counted patterns |", "|---|---|---|"]
+        lines += [f"| {number} | {step['parameters']} | "
+                  f"{step['patterns'] if step['patterns'] is not None else 'limit exceeded'} |"
+                  for number, step in enumerate(goal["rounds"], 1)]
     lines += ["", "## Validation " + cite("validation"), ""]
     if validation is None:
         lines.append("Not validated (disabled by the policy).")

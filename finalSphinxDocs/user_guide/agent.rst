@@ -135,6 +135,35 @@ statistics) and the metadata of the algorithms, but never the rows of the databa
 as such, so that the orchestrator can state what leaves the machine. Every answer on which the program acts is JSON
 that is validated against a schema, so that a malformed or invented field is rejected rather than executed.
 
+.. _agent-goal:
+
+Goals on the number of patterns
+-------------------------------
+
+A user often knows how many patterns are useful, but not which threshold yields them. A *goal* states the least number
+of patterns ``minPatterns``, the largest number ``maxPatterns``, or both, and optionally ``minLength``, the number of
+items that a counted pattern must have. The *control* is the one threshold among ``minSup``, ``minPS`` and ``minUtil``
+that the specification does not give (for top-k mining it is ``k``, which the goal determines directly).
+
+.. code-block:: python
+
+   result = PAMIAgent().run(database="sample.txt", spec={"family": "frequentPattern",
+                                                         "goal": {"minPatterns": 5, "maxPatterns": 10}})
+   print(result.extra["goal"]["met"], result.parameters)
+
+The agent finds a first value of the control on a sample, and then repeats four steps on the whole database: it runs
+the algorithm, counts the patterns, stops if the goal is met, and otherwise changes the control. Since the number of
+patterns does not increase with the control, the search halves the interval between the largest value with too many
+patterns and the smallest value with too few. For maximal patterns, whose number may also increase with the control,
+the search is a heuristic and may miss a value that meets the goal. The approval names the goal and the budget, which
+consists of ``Policy.maxRounds`` runs (default 12) and ``Policy.budgetSeconds`` in all (default 1200), and is given
+once for all rounds. If an algorithm fails, the next one of the ranking replaces it, and a run that exceeds a limit
+counts as one with too many patterns.
+
+A threshold that the user gives is never changed. If the goal cannot be met, the experiment returns the run closest to
+it, and ``result.extra["goal"]`` states that it is not ``met``, together with the reason and every round. On the
+command line the goal is given by ``--min-patterns``, ``--max-patterns`` and ``--min-length``.
+
 .. _agent-example:
 
 A run on the running example
