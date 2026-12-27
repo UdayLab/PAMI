@@ -1,9 +1,13 @@
+import re
 from pathlib import Path
 
 import setuptools
 
 with open(Path(__file__).resolve().parent / 'README.md', 'r', encoding='utf-8') as fh:
-    long_description = fh.read()
+    # PyPI shows the README without the repository, so that its relative links need the full address
+    long_description = re.sub(r'\]\((?!https?://|#|mailto:)(?:\./)?([^)\s]+)\)', lambda link: '](https://%s/%s)' % (
+        'raw.githubusercontent.com/UdayLab/PAMI/main' if link.group(1).endswith(('.jpg', '.png'))
+        else 'github.com/UdayLab/PAMI/blob/main', link.group(1)), fh.read())
 
 _extras = {
     # GPU miners (*/cuda/, GPUEFIM, cuREFIM); needs an NVIDIA GPU and the CUDA toolkit. Install the cupy wheel that

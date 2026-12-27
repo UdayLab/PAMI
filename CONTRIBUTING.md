@@ -27,7 +27,7 @@ pip install -e ".[test,docs]"
 
 The `test` extra installs pytest and the optional packages the tests use (pyspark, openpyxl, bitarray); the Spark
 tests also need Java. The GPU algorithms need an NVIDIA GPU and `pip install -e ".[gpu]"`; their tests are skipped
-without one. The other extras are listed in the installation section of the [README](README.md#maintenance).
+without one. The other extras are listed in the installation section of the [README](README.md#installation).
 
 With conda, `environment.yml` creates the same environment that continuous integration uses (every CPU dependency,
 Spark with its own Java, and the test and documentation tools):
@@ -64,8 +64,8 @@ git checkout -b fix/short-description main
 - **Pruning.** A pruning condition must be proved to lose no desired pattern. If you add one, show that the output is
   unchanged and that the number of candidates does not increase.
 - **Public interface.** Keep the names, parameters, output formats and messages of existing algorithms. If a change is
-  unavoidable, keep the old form working with a `DeprecationWarning` and describe the change in the "Recent Updates"
-  section of the README.
+  unavoidable, keep the old form working with a `DeprecationWarning` and describe the change in
+  [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 

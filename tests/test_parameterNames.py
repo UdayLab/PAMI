@@ -130,7 +130,7 @@ def test_an_old_keyword_is_validated_like_the_new_one():
     ("PAMI.georeferencedPartialPeriodicPattern.basic.STEclat", "STEclat", "maxIAT", "maxPer")])
 def test_the_renamed_thresholds_are_checked(module, name, old, new):
     """period, periodicSupport, regularity, WS and maxIAT were not checked by the constructor; as maxPer, minPS and
-    minWS they are, so that 0, a negative value or a non-number is rejected (README, changes in behaviour)."""
+    minWS they are, so that 0, a negative value or a non-number is rejected (CHANGELOG, changes in behaviour)."""
     from PAMI import InvalidThresholdError
     cls = getattr(importlib.import_module(module), name)
     bound = {p: 1 for p in inspect.signature(cls).parameters if p not in ("timeout", "memoryLimitMB",

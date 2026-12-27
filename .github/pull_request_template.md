@@ -22,7 +22,7 @@ give the runtime, memory and number of candidates before and after. -->
 - [ ] `python -m PAMI.benchmark.check --changed origin/main` passes for the algorithms changed.
 - [ ] `python tools/docstrings/lint.py` and `python tools/docstrings/run_doctests.py` pass for the files changed.
 - [ ] Docstrings (Parameters, Notes, How it works, References, Examples) describe the changed behaviour.
-- [ ] The public interface is unchanged, or the change is deprecated with a warning and listed in "Recent Updates" of the README.
+- [ ] The public interface is unchanged, or the change is deprecated with a warning and listed in CHANGELOG.md.
 - [ ] Only published work is cited.
 
 See [CONTRIBUTING.md](https://github.com/UdayLab/PAMI/blob/main/CONTRIBUTING.md) for details.
