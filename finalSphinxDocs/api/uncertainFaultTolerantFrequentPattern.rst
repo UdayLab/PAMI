@@ -7,6 +7,10 @@ Uncertain fault-tolerant frequent patterns
 
 Fault-tolerant frequent patterns of an uncertain transactional database.
 
+.. figure:: /images/patterns/uncertainFaultTolerantFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of uncertain fault-tolerant frequent patterns
+
 Algorithms
 ----------
 

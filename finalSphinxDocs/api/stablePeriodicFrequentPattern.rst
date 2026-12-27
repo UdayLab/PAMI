@@ -7,6 +7,10 @@ Stable periodic-frequent patterns
 
 A stable periodic-frequent pattern is frequent and its periodic behaviour, measured by the lability of its gaps, stays within a bound over the whole database.
 
+.. figure:: /images/patterns/stablePeriodicFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of stable periodic-frequent patterns
+
 Complete set
 ------------
 

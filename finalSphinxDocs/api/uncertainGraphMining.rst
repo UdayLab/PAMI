@@ -7,6 +7,10 @@ Frequent subgraphs in uncertain graphs
 
 Frequent subgraphs of graphs whose edges exist with a probability.
 
+.. figure:: /images/patterns/uncertainGraphMining.jpg
+   :width: 100%
+   :alt: An example of frequent subgraphs in uncertain graphs
+
 MUSE
 ----
 

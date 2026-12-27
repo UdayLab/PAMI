@@ -7,6 +7,10 @@ High-utility georeferenced frequent patterns
 
 Patterns of neighbouring items that reach both a minimum utility and a minimum support.
 
+.. figure:: /images/patterns/highUtilityGeoreferencedFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of high-utility georeferenced frequent patterns
+
 Complete set
 ------------
 

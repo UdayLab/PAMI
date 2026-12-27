@@ -7,6 +7,10 @@ Partial periodic patterns in multiple time series
 
 Partial periodic patterns discovered across several time series that are discretised into a temporal database of events.
 
+.. figure:: /images/patterns/partialPeriodicPatternInMultipleTimeSeries.jpg
+   :width: 100%
+   :alt: An example of partial periodic patterns in multiple time series
+
 Algorithms
 ----------
 

@@ -7,6 +7,10 @@ Contiguous frequent patterns
 
 Frequent subsequences whose symbols are contiguous, such as motifs in biological sequences.
 
+.. figure:: /images/patterns/contiguousFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of contiguous frequent patterns
+
 Complete set
 ------------
 

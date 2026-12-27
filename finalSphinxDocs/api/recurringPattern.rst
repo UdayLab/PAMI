@@ -7,6 +7,10 @@ Recurring patterns
 
 A recurring pattern has at least minRec periodic intervals, i.e., runs of occurrences whose gaps are at most maxPer, each with a periodic support of at least minPS.
 
+.. figure:: /images/patterns/recurringPattern.jpg
+   :width: 100%
+   :alt: An example of recurring patterns
+
 Complete set
 ------------
 

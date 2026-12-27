@@ -7,6 +7,10 @@ Uncertain georeferenced frequent patterns
 
 Uncertain frequent patterns whose items are pairwise neighbours.
 
+.. figure:: /images/patterns/uncertainGeoreferencedFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of uncertain georeferenced frequent patterns
+
 Complete set
 ------------
 

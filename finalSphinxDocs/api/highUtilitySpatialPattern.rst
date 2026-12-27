@@ -7,6 +7,10 @@ High-utility spatial patterns
 
 High-utility patterns whose items are pairwise neighbours according to a neighbourhood file.
 
+.. figure:: /images/patterns/highUtilitySpatialPattern.jpg
+   :width: 100%
+   :alt: An example of high-utility spatial patterns
+
 Complete set
 ------------
 

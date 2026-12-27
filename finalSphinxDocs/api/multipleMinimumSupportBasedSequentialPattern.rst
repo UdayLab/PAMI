@@ -7,6 +7,10 @@ Sequential patterns with multiple minimum supports
 
 Sequential patterns in which each item has its own minimum support.
 
+.. figure:: /images/patterns/multipleMinimumSupportBasedSequentialPattern.jpg
+   :width: 100%
+   :alt: An example of sequential patterns with multiple minimum supports
+
 Complete set
 ------------
 

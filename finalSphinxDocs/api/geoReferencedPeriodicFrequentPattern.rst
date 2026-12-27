@@ -7,6 +7,10 @@ Georeferenced periodic-frequent patterns
 
 A georeferenced periodic-frequent pattern is a periodic-frequent pattern whose items are pairwise neighbours.
 
+.. figure:: /images/patterns/geoReferencedPeriodicFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of georeferenced periodic-frequent patterns
+
 Complete set
 ------------
 

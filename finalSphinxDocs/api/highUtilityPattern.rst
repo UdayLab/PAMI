@@ -7,6 +7,10 @@ High-utility patterns
 
 The utility of a pattern in a transaction is the sum of the utilities of its items there, and a pattern is a high-utility pattern if its total utility reaches a minimum utility (minUtil). Utility is not anti-monotone, so these miners prune with upper bounds such as the transaction-weighted utility.
 
+.. figure:: /images/patterns/highUtilityPattern.jpg
+   :width: 100%
+   :alt: An example of high-utility patterns
+
 Complete set
 ------------
 

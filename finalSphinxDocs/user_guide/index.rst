@@ -8,6 +8,7 @@ example database of ten transactions, on which every number they report can be c
 * :doc:`model` defines the pattern model (items, transactions, support, frequent and periodic-frequent patterns and
   candidates), the convention by which an ``int`` threshold is a count and a ``float`` threshold a proportion, and the
   mining problem.
+* :doc:`patterns` shows every pattern type in a picture.
 * :doc:`miners` describes the interface that all algorithms share and the anatomy of an algorithm: the package
   layout, the base classes and mixins, the constructor, the attributes, the methods and the main block of its module.
 * :doc:`parameters` states the valid values of every parameter, how :mod:`PAMI.constraints` checks them before a run,
@@ -26,6 +27,7 @@ example database of ten transactions, on which every number they report can be c
    :maxdepth: 2
 
    model
+   patterns
    miners
    parameters
    terminal

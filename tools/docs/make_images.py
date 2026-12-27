@@ -14,7 +14,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+from matplotlib.patches import FancyBboxPatch
 
 sys.path.insert(0, str(Path(__file__).parent))
 from families import DATABASES, FAMILIES  # noqa: E402
@@ -28,10 +28,6 @@ def box(ax, x, y, w, h, text, fc=FILL, ec=LINE, color=INK, size=10, weight="norm
     ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.12", fc=fc, ec=ec, lw=lw))
     ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=size, color=color, weight=weight,
             family=family or plt.rcParams["font.family"])
-
-
-def arrow(ax, a, b, color=MUTED):
-    ax.add_patch(FancyArrowPatch(a, b, arrowstyle="-|>", mutation_scale=14, color=color, lw=1.4))
 
 
 def save(fig, name):
@@ -63,32 +59,6 @@ def taxonomy():
                 ax.text(x + 0.25, y - 1.15 - i * 0.42, "\u2022  " + t, va="center", fontsize=9.2, color=INK)
         y -= h * 0.42 + 1.6
     save(fig, "pamiTaxonomy.png")
-
-
-def workflow():
-    fig, ax = plt.subplots(figsize=(11, 3.4))
-    ax.set_xlim(0, 22); ax.set_ylim(0, 6.6); ax.axis("off")
-    box(ax, 0.2, 2.2, 4.4, 2.2, "Database\n\nfile, URL or\npandas.DataFrame", size=10)
-    box(ax, 6.2, 1.6, 6.4, 3.4, "", fc=ACCENT_LIGHT, ec=ACCENT, lw=1.6)
-    ax.text(9.4, 4.45, "Miner", ha="center", fontsize=12, weight="bold", color=ACCENT)
-    ax.text(9.4, 3.35, "miner = FPGrowth(iFile,\n                 minSup=3)", ha="center", va="center",
-            family="DejaVu Sans Mono", fontsize=9.5)
-    ax.text(9.4, 2.2, "miner.mine()", ha="center", va="center", family="DejaVu Sans Mono", fontsize=10.5,
-            weight="bold")
-    outs = [("getPatterns()", "dict: pattern \u2192 measures"), ("getPatternsAsDataFrame()", "pandas.DataFrame"),
-            ("save(oFile)", "csv, parquet, json, xlsx, ..."),
-            ("getRuntime(), getMemoryUSS()", "seconds, bytes")]
-    for i, (m, d) in enumerate(outs):
-        yy = 5.0 - i * 1.35
-        box(ax, 14.4, yy, 7.4, 1.05, "", fc="white", ec=LINE)
-        ax.text(14.65, yy + 0.66, m, family="DejaVu Sans Mono", fontsize=9.2, va="center", color=INK)
-        ax.text(14.65, yy + 0.3, d, fontsize=8.8, va="center", color=MUTED)
-        arrow(ax, (12.6, 3.3), (14.4, yy + 0.52))
-    arrow(ax, (4.6, 3.3), (6.2, 3.3))
-    ax.text(5.4, 3.55, "iFile", ha="center", fontsize=8.8, color=MUTED)
-    ax.text(9.4, 0.75, "user-specified thresholds (minSup, maxPer, minUtil, ...)\nand the limits timeout and memoryLimitMB",
-            ha="center", va="top", fontsize=8.8, color=MUTED)
-    save(fig, "pamiWorkflow.png")
 
 
 def transactionalExample():
@@ -133,32 +103,6 @@ def transactionalExample():
     save(fig, "transactionalDatabaseExample.png")
 
 
-def databaseTypes():
-    rows = [
-        ("Transactional", "bread\tmilk\tbutter", "items"),
-        ("Temporal", "3\tbread\tmilk", "timestamp, items"),
-        ("Utility", "bread\tmilk:30:10\t20", "items : utility sum : item utilities"),
-        ("Fuzzy", "bread.High\tmilk.Low:0.6\t0.8", "fuzzy items : membership degrees"),
-        ("Uncertain", "bread\tmilk:0.9\t0.4", "items : existential probabilities"),
-        ("Sequence", "bread\tmilk : butter : jam", "itemsets of a sequence (separator depends on the miner)"),
-        ("Georeferenced", "Point(0 0)\tPoint(0 1)", "items are locations; neighbours in a separate file"),
-        ("Neighbourhood file", "Point(0 0)\tPoint(0 1)\tPoint(1 0)", "an item followed by its neighbours"),
-    ]
-    fig, ax = plt.subplots(figsize=(11, 4.4))
-    ax.set_xlim(0, 22); ax.set_ylim(0, len(rows) + 1.2); ax.axis("off")
-    ax.text(0.1, len(rows) + 0.6, "One line of each kind of database (\u21e5 is the separator, a tab by default)",
-            fontsize=11, weight="bold")
-    for i, (k, line, meaning) in enumerate(rows):
-        y = len(rows) - 0.5 - i
-        ax.add_patch(FancyBboxPatch((0, y - 0.42), 22, 0.84, boxstyle="round,pad=0,rounding_size=0.08",
-                                    fc=FILL if i % 2 == 0 else "white", ec="none"))
-        ax.text(0.3, y, k, va="center", weight="bold")
-        ax.text(4.6, y, line.replace("\t", "  \u21e5  "), va="center", family="DejaVu Sans Mono", fontsize=9.6,
-                color=ACCENT)
-        ax.text(13.8, y, meaning, va="center", color=MUTED, fontsize=9.2)
-    save(fig, "databaseTypes.png")
-
-
 def logo():
     """A small itemset lattice: three items, three pairs and their union, with the frequent ones filled."""
     fig, ax = plt.subplots(figsize=(1.6, 1.6))
@@ -179,4 +123,4 @@ def logo():
 
 
 if __name__ == "__main__":
-    logo(); taxonomy(); workflow(); transactionalExample(); databaseTypes()
+    logo(); taxonomy(); transactionalExample()

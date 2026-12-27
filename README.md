@@ -8,11 +8,24 @@
 
 [![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![License: AGPL v3 or later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](https://github.com/UdayLab/PAMI/blob/main/LICENSE) [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest) [![Downloads](https://static.pepy.tech/badge/pami)](https://pepy.tech/project/pami) [![JMLR](https://img.shields.io/badge/JMLR-25%28209%29%3A1--6%2C%202024-blue)](https://jmlr.org/papers/v25/22-1026.html)
 
-[**Quick start**](#quick-start) · [**Meet the agent**](#meet-the-agent) · [**Chat with your data**](#chat-with-your-data) · [Which pattern do I need?](#which-pattern-do-i-need) · [Tutorials](docs/tutorials.md) · [Documentation](https://pami-1.readthedocs.io) · [Get help](#getting-help)
+[**Quick start**](#quick-start) · [**Meet the agent**](#meet-the-agent) · [**Chat with your data**](#chat-with-your-data) · [Which pattern do I need?](#which-pattern-do-i-need) · [**Tutorial**](tutorial/README.md) · [Documentation](https://pami-1.readthedocs.io) · [Get help](#getting-help)
 
 </div>
 
 PAMI is a free Python library with **159 algorithms** that discover **47 families of patterns** in transactions, time series, locations, sequences, graphs and other data. PAMI Agent-AI adds an agent and two chats to it: say what you want to learn, approve the plan, and PAMI computes the answer. It is developed at the [University of Aizu](https://u-aizu.ac.jp/en/), Japan, and runs on ordinary computers, NVIDIA GPUs and Apache Spark clusters.
+
+## Start here
+
+[![Which group are you? Beginner, intermediate, master and expert, each with its tool](tutorial/images/levels.jpg)](tutorial/README.md)
+
+| You are | You want to | Your tutorial |
+|---|---|---|
+| 🌱 a **beginner** | find patterns by clicking, without programming | [Beginner](tutorial/beginner.md) |
+| 🚀 **intermediate** | mine your own files with a little Python | [Intermediate](tutorial/intermediate.md) |
+| 🎯 a **master** | choose the right pattern, prepare raw data and trust the result | [Master](tutorial/master.md) |
+| 🔬 an **expert** | scale up, automate, and write your own algorithm | [Expert](tutorial/expert.md) |
+
+New here? Follow the [setup for Windows, macOS and Linux](tutorial/setup.md) first. There are also a [gallery of all pattern types](tutorial/patterns.md), [exercises with solutions](tutorial/exercises.md), a [cheat sheet to print](tutorial/cheatsheet.pdf) and [help](tutorial/help.md).
 
 ## Meet the agent
 
@@ -34,6 +47,7 @@ The agent examines the database, advises `minSup`, compares algorithms on a samp
 
 ## Contents
 
+- [Start here](#start-here)
 - [Meet the agent](#meet-the-agent)
 - [What is pattern mining?](#what-is-pattern-mining)
 - [Installation](#installation)
@@ -253,7 +267,7 @@ prints the valid values of every parameter. Invalid values raise an error that s
 
 | | |
 |---|---|
-| **Learn** | [Tutorials with notebooks](docs/tutorials.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [Worked examples](https://udaylab.github.io/PAMI/) · [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html) |
+| **Learn** | [Tutorial for your group](tutorial/README.md) · [Pattern gallery](tutorial/patterns.md) · [Notebooks of the algorithms](docs/tutorials.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [Worked examples](https://udaylab.github.io/PAMI/) · [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html) |
 | **Look up** | [Documentation and API](https://pami-1.readthedocs.io) · [Datasets](docs/datasets.md) · [Comparison of Apriori with other libraries](docs/evaluation.md) |
 | **Develop** | [Coders manual](https://udaylab.github.io/PAMI/codersManual/index.html) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [How an algorithm is added](images/pamiDevelopmentSteps.png) · [Inputs and outputs of an algorithm](images/inputOutputPAMIalgo.png) |
 

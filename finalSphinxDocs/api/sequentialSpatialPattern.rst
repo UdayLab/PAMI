@@ -7,6 +7,10 @@ Spatial sequential patterns
 
 Frequent sequential patterns whose items are pairwise neighbours according to a neighbourhood file.
 
+.. figure:: /images/patterns/sequentialSpatialPattern.jpg
+   :width: 100%
+   :alt: An example of spatial sequential patterns
+
 Complete set
 ------------
 

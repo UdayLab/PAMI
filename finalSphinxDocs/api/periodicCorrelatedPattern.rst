@@ -7,6 +7,10 @@ Periodic-correlated patterns
 
 A periodic-correlated pattern is frequent, periodic and correlated: its items have similar supports and similar periodicities.
 
+.. figure:: /images/patterns/periodicCorrelatedPattern.jpg
+   :width: 100%
+   :alt: An example of periodic-correlated patterns
+
 Complete set
 ------------
 

@@ -7,6 +7,10 @@ Uncertain periodic-frequent patterns
 
 Periodic-frequent patterns of an uncertain temporal database, with expected support.
 
+.. figure:: /images/patterns/uncertainPeriodicFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of uncertain periodic-frequent patterns
+
 Complete set
 ------------
 

@@ -7,6 +7,10 @@ Frequent subgraphs
 
 A frequent subgraph occurs in at least minSup graphs of a graph database.
 
+.. figure:: /images/patterns/subgraphMining.jpg
+   :width: 100%
+   :alt: An example of frequent subgraphs
+
 Complete set
 ------------
 

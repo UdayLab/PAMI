@@ -51,6 +51,11 @@ def fill(name, values):
     page = (TEMPLATES / f"{name}.html").read_text(encoding="utf-8")
     for key, value in values.items():
         page = page.replace(f"@{key}@", str(value))
+    return styled(page)
+
+
+def styled(page):
+    """A page with the common style."""
     style = (TEMPLATES / "style.css").read_text(encoding="utf-8")
     return f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><style>{style}</style></head><body>{page}</body></html>'
 
@@ -137,6 +142,14 @@ def agent():
         yield fill("demo", {"SCREEN": screen, "HEIGHT": 420, "TITLE": "PAMI.agent"}), seconds
 
 
+def colored(text):
+    """A Python program with the colours of its strings, comments and imports."""
+    text = html.escape(text, quote=False)
+    text = re.sub(r"(#.*)$", r"<u>\1</u>", text, flags=re.M)
+    text = re.sub(r'("[^"\n]*")', r"<em>\1</em>", text)
+    return re.sub(r"\b(import|from|as)\b(?![^<]*</)", r"<b>\1</b>", text)
+
+
 def quickStart():
     """The program of the quick start, typed line by line, and its real output."""
     import contextlib
@@ -152,20 +165,14 @@ def quickStart():
         finally:
             os.chdir(folder)
 
-    def color(text):
-        text = html.escape(text, quote=False)
-        text = re.sub(r"(#.*)$", r"<u>\1</u>", text, flags=re.M)
-        text = re.sub(r'("[^"\n]*")', r"<em>\1</em>", text)
-        return re.sub(r"\b(import|from|as)\b(?![^<]*</)", r"<b>\1</b>", text)
-
     def page(text):
         return fill("demo", {"SCREEN": text, "HEIGHT": 668, "TITLE": "quickstart.py"})
 
     lines = program.split("\n")
     for end in range(1, len(lines) + 1):
-        yield page(color("\n".join(lines[:end])) + "\u2588"), 0.28
-    yield page(color(program)), 1.5
-    yield page(color(program) + "\n\n<b>" + html.escape(output.getvalue().strip()) + "</b>"), 7.0
+        yield page(colored("\n".join(lines[:end])) + "\u2588"), 0.28
+    yield page(colored(program)), 1.5
+    yield page(colored(program) + "\n\n<b>" + html.escape(output.getvalue().strip()) + "</b>"), 7.0
 
 
 def mining():
@@ -194,8 +201,11 @@ def mining():
     yield page(len(candidates), 0), 4.0
 
 
-def chat(browser):
-    """A real session in the browser chat, without a language model: screenshots and seconds."""
+def session(browser):
+    """A new session of PAMI.gui: (the tab, a function that takes a screenshot, a function that ends the session).
+
+    ``shot(target)`` marks the element that is used next.
+    """
     os.environ["PAMI_CACHE"] = tempfile.mkdtemp()
     from PAMI.gui._server import Server
 
@@ -215,6 +225,12 @@ def chat(browser):
 
     tab.goto(server.url)
     tab.click("text=I accept")
+    return tab, shot, server.shutdown
+
+
+def chat(browser):
+    """A real session in the browser chat, without a language model: screenshots and seconds."""
+    tab, shot, end = session(browser)
     example = tab.get_by_text("Try an example dataset")
     yield shot(), 1.2
     yield shot(example), 1.2
@@ -237,7 +253,7 @@ def chat(browser):
     yield shot(search), 2.2
     save = tab.locator(".card").get_by_text("Save", exact=True).first
     yield shot(save), 3.0
-    server.shutdown()
+    end()
 
 
 def still(name, browser):
@@ -258,17 +274,22 @@ def still(name, browser):
 
 def animation(name, browser):
     """Write one of the animations."""
-    from PIL import Image
-
     def recorded():
         for picture, seconds in chat(browser):
             yield fill("chat", {"PICTURE": base64.b64encode(picture).decode()}), seconds
 
     pages = {"pamiAgent.gif": agent, "pamiQuickStart.gif": quickStart, "pamiMining.gif": mining, "pamiChat.gif": recorded}
     height = {"pamiAgent.gif": 420, "pamiQuickStart.gif": 668, "pamiMining.gif": 500, "pamiChat.gif": 640}[name]
+    writeAnimation(browser, pages[name](), height, ROOT / "images" / name)
+
+
+def writeAnimation(browser, pages, height, path):
+    """Write a GIF from pages of HTML and the seconds that each is shown."""
+    from PIL import Image
+
     tab = browser.new_page(viewport={"width": 960, "height": height}, device_scale_factor=1.5)
     shots = []
-    for page, seconds in pages[name]():
+    for page, seconds in pages:
         tab.set_content(page)
         shots.append((tab.screenshot(), seconds))
     frames = [Image.open(io.BytesIO(picture)).convert("RGB") for picture, _ in shots]
@@ -282,7 +303,7 @@ def animation(name, browser):
         sample.paste(frames[(len(frames) - 1) * number // 3], (0, number * height))
     palette = sample.quantize(200)
     frames = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
-    frames[0].save(ROOT / "images" / name, save_all=True, append_images=frames[1:], loop=0, optimize=True,
+    frames[0].save(path, save_all=True, append_images=frames[1:], loop=0, optimize=True,
                    duration=[round(1000 * seconds) for _, seconds in shots])
 
 

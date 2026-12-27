@@ -7,6 +7,10 @@ Relative high-utility patterns
 
 High-utility patterns whose utility is also a large enough ratio of the utility of their transactions.
 
+.. figure:: /images/patterns/relativeHighUtilityPattern.jpg
+   :width: 100%
+   :alt: An example of relative high-utility patterns
+
 Complete set
 ------------
 

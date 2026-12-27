@@ -1,0 +1,69 @@
+{
+ "about": "Outputs recorded on 2026-12-27: the installation on Linux, shortened, the agent on tutorial/data/sales.csv, and the correctness benchmark of FPGrowth.",
+ "agent": {
+  "command": "python -m PAMI.agent --database sales.csv --family frequentPattern --minSup 6 --significant --folder results",
+  "output": [
+   "Preparation of sales.csv, step 1 (first line): The first line names the 5 columns receipt, day, product, quantity, price, and is not a row of the data.",
+   "Approve? [y/N] y",
+   "",
+   "Preparation of sales.csv, step 2 (transactions): The 213 rows are grouped by receipt into 60 transactions of the items in the column product. The first ones are {bread, butter, coffee, sugar, milk, tea, ...}; {bread, butter, jam, apples}; {bread, butter, coffee, sugar, eggs}. Not used: day, quantity, price.",
+   "Approve? [y/N] y",
+   "",
+   "Plan: run PAMI.frequentPattern.basic.ECLATDiffset.ECLATDiffset on results/20261227T213709-7b1037/database.txt (60 transactions) with {'minSup': 6}, at most 300 s and at most 4096 MB. Only the patterns that are statistically significant at alpha=0.05, after the correction for multiple testing, are then kept. The validation then runs a second implementation (FPGrowth) on the full database, and ECLATDiffset on sub-databases, compared with plain enumeration.",
+   "Approve? [y/N] y",
+   "Experiment 20261227T213709-7b1037: COMPLETED",
+   "Algorithm: PAMI.frequentPattern.basic.ECLATDiffset.ECLATDiffset",
+   "Patterns: 62 in 0.020 s, peak memory 111.1 MB",
+   "Significance: 3 of 51 tested patterns of two or more items are significant at alpha=0.05 after the correction for multiple testing",
+   "Validation: validated",
+   "Report: results/20261227T213709-7b1037/report.md"
+  ]
+ },
+ "benchmark": {
+  "command": "python -m PAMI.benchmark.check PAMI.frequentPattern.basic.FPGrowth.FPGrowth",
+  "output": [
+   "  geopam/Wildfire_n200         ok   found=13 expected=13 missing=0 extra=0 wrong=0",
+   "  geopam/Wildfire_n400         ok   found=22 expected=22 missing=0 extra=0 wrong=0",
+   "  geopam/NDVI_n200             ok   found=14 expected=14 missing=0 extra=0 wrong=0",
+   "  geopam/NDVI_n400             ok   found=23 expected=23 missing=0 extra=0 wrong=0",
+   "  geopam/AOD_n200              ok   found=12 expected=12 missing=0 extra=0 wrong=0",
+   "  geopam/AOD_n400              ok   found=24 expected=24 missing=0 extra=0 wrong=0",
+   "  geopam/Drought_n200          ok   found=16 expected=16 missing=0 extra=0 wrong=0",
+   "  geopam/Drought_n400          ok   found=23 expected=23 missing=0 extra=0 wrong=0",
+   "  geopam/GSMaP_n200            ok   found=39 expected=39 missing=0 extra=0 wrong=0",
+   "  geopam/GSMaP_n400            ok   found=42 expected=42 missing=0 extra=0 wrong=0",
+   "  geopam/ENSO_n200             ok   found=14 expected=14 missing=0 extra=0 wrong=0",
+   "  geopam/ENSO_n400             ok   found=277 expected=277 missing=0 extra=0 wrong=0",
+   "| Algorithm | Pattern type | Result | Cases passed |",
+   "| `PAMI.frequentPattern.basic.FPGrowth.FPGrowth` | frequent | :white_check_mark: pass | 12/12  |"
+  ]
+ },
+ "setup": [
+  [
+   "$ ",
+   "python3 -m venv pami-env",
+   []
+  ],
+  [
+   "$ ",
+   "source pami-env/bin/activate",
+   []
+  ],
+  [
+   "(pami-env) $ ",
+   "python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip",
+   [
+    "Collecting https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip",
+    "...",
+    "Successfully installed ... pami-2026.12.26.1 ..."
+   ]
+  ],
+  [
+   "(pami-env) $ ",
+   "python -c \"from PAMI.frequentPattern.basic.FPGrowth import FPGrowth; print('PAMI is ready')\"",
+   [
+    "PAMI is ready"
+   ]
+  ]
+ ]
+}

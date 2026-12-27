@@ -6,6 +6,7 @@ sequences, graphs and other data. Install it with `pip install pami`.
 | | |
 |---|---|
 | **Start** | [Install PAMI and mine your first patterns](https://pami-1.readthedocs.io/en/latest/getting_started/index.html) |
+| **Begin** | [Tutorial for beginners, intermediate users, masters and experts](https://github.com/UdayLab/PAMI/blob/main/tutorial/README.md), [setup](https://github.com/UdayLab/PAMI/blob/main/tutorial/setup.md), [pattern gallery](https://github.com/UdayLab/PAMI/blob/main/tutorial/patterns.md) |
 | **Learn** | [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html), [tutorials with notebooks](tutorials.md) and the worked examples below |
 | **Look up** | [Every algorithm](https://pami-1.readthedocs.io/en/latest/api/index.html), [formats of the databases](https://pami-1.readthedocs.io/en/latest/user_guide/databases.html), [ready-made datasets](datasets.md) |
 | **Develop** | [Coder's manual](codersManual/index.md), [source code](https://github.com/UdayLab/PAMI) |

@@ -1,0 +1,15 @@
+<!-- One frame of the animations of finalSphinxDocs/images: apriori.gif, eclat.gif, fpgrowth.gif, periodicity.gif. -->
+<style>
+body { width: 960px; height: 100vh; padding: 22px 26px; } h1 { font-size: 32px; } h2 { font-size: 20px; font-weight: 400; color: #eef1ff; margin: 6px 0 16px; min-height: 54px; }
+.both { display: grid; grid-template-columns: 290px 1fr; gap: 22px; } .row { display: flex; align-items: center; gap: 5px; padding: 8px 11px; margin-bottom: 9px; border-radius: 13px; opacity: .55; }
+.row.on { opacity: 1; box-shadow: 0 0 0 3px var(--mint); } .row em { font: 900 17px Lato; width: 20px; color: #6a2be0; }
+.chip { display: inline-block; font-size: 16px; border: 1.5px solid #b9c4ee; border-radius: 14px; padding: 1px 9px 2px; } .chip.hit { background: #1557e6; border-color: #1557e6; color: #fff; font-weight: 700; }
+.levels > div { display: grid; grid-template-columns: 86px 1fr; align-items: center; margin-bottom: 12px; } .levels > div > div { display: flex; flex-wrap: wrap; gap: 9px; } .levels b.name { font-size: 16px; color: var(--soft); }
+.node { padding: 8px 13px; border-radius: 13px; font-size: 18px; font-weight: 700; color: #17145e; background: #fff; } .node s { text-decoration: none; margin-left: 8px; color: #1557e6; font-weight: 900; }
+.node.no { background: #ffd3e6; } .node.no s { color: #b0155f; } .node.now { box-shadow: 0 0 0 4px var(--mint); } .node.open { opacity: .45; }
+svg.tree { width: 600px; height: 380px; } .tree line { stroke: #aebcff; stroke-width: 3; } .tree rect { fill: #fff; } .tree rect.now { stroke: #6fe9ff; stroke-width: 5; } .tree text { font: 700 18px Lato; fill: #17145e; text-anchor: middle; }
+.line { position: relative; height: 200px; margin: 30px 20px 0; } .line .axis { position: absolute; left: 0; right: 0; top: 110px; height: 4px; border-radius: 2px; background: #aebcff; }
+.line .dot { position: absolute; top: 96px; width: 32px; height: 32px; margin-left: -16px; border-radius: 50%; background: #6fe9ff; } .line .tick { position: absolute; top: 140px; width: 40px; margin-left: -20px; text-align: center; font-size: 18px; color: var(--soft); }
+.line .gap { position: absolute; top: 52px; text-align: center; font-weight: 900; font-size: 21px; border-bottom: 3px solid #ff9bf0; padding-bottom: 4px; } .line .gap.max { color: #ff9bf0; }
+</style>
+<h1 class="title">@TITLE@</h1><h2>@TEXT@</h2>@CONTENT@

@@ -7,7 +7,8 @@ Build
 .. code-block:: console
 
    $ pip install -e ".[docs]"
-   $ python tools/docs/make_images.py        # the figures in finalSphinxDocs/images
+   $ python tools/docs/make_images.py        # the taxonomy, the lattice and the logo in finalSphinxDocs/images
+   $ python tools/docs/docs_images.py        # the other images there: animations, and one picture per pattern type
    $ python tools/docs/generate_api.py       # the pages in finalSphinxDocs/api
    $ sphinx-build -b html finalSphinxDocs finalSphinxDocs/_build/html
 
@@ -26,6 +27,28 @@ worked examples are generated too, since every page shows the patterns that PAMI
 
 ``tests/test_docs_website.py`` fails when a page is out of date, when its patterns differ from the independent
 definition, or when a link within the repository leads nowhere.
+
+The pictures of the algorithms
+------------------------------
+
+The page of an algorithm shows its example as an interactive picture: the data, the call, the patterns, and below them the
+input, the valid values of the thresholds and the output. ``finalSphinxDocs/_ext/pami_drawing.py`` draws it from the
+docstring when the documentation is built, so that a new algorithm needs no image; its docstring needs the sections
+*Parameters*, *Validity constraints* and *Examples* of the template. For a new family, run
+``python tools/docs/docs_images.py <family>``, which writes the picture of the pattern type.
+
+The tutorial
+------------
+
+The folder ``tutorial/`` holds one page for each group of users. The outputs on the pages are real:
+
+.. code-block:: console
+
+   $ python tools/docs/tutorial.py           # run the examples; write their outputs, the gallery and the notebooks
+   $ python tools/docs/tutorial_images.py    # the pictures, the animations and the cheat sheet
+
+``tests/test_tutorial.py`` fails when an example, an output, a command or a link of the tutorial is wrong. The scripts that
+draw images need the packages ``playwright`` and ``pillow``, Google Chrome and the font Lato.
 
 Check
 -----

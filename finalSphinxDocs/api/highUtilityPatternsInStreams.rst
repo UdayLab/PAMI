@@ -7,6 +7,10 @@ High-utility patterns in data streams
 
 High-utility patterns over a sliding window of a data stream, updated as panes of transactions arrive and leave the window.
 
+.. figure:: /images/patterns/highUtilityPatternsInStreams.jpg
+   :width: 100%
+   :alt: An example of high-utility patterns in data streams
+
 Algorithms
 ----------
 

@@ -18,6 +18,12 @@ it gives PAMI code to a user; the classes and functions named here are documente
    :local:
    :depth: 1
 
+.. figure:: ../../images/pamiAgent.gif
+   :width: 100%
+   :alt: Animation: the agent shows its plan, the user approves it, and the validated result follows
+
+   A recorded run of the agent on the database Retail.
+
 The workflow of PAMI.agent
 --------------------------
 
@@ -222,6 +228,12 @@ counts as one with too many patterns.
 A threshold that the user gives is never changed. If the goal cannot be met, the experiment returns the run closest to
 it, and ``result.extra["goal"]`` states that it is not ``met``, together with the reason and every round. On the
 command line the goal is given by ``--min-patterns``, ``--max-patterns`` and ``--min-length``.
+
+.. figure:: ../../tutorial/images/master.gif
+   :width: 100%
+   :alt: Animation: the agent prepares a table in two steps, asks for approval, and finds 62 patterns, 3 of them significant
+
+   The agent prepares a raw table and keeps the statistically significant patterns.
 
 .. _agent-significance:
 

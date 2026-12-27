@@ -7,6 +7,10 @@ Georeferenced frequent patterns
 
 A georeferenced (spatial) frequent pattern is a frequent pattern whose items, locations such as sensors, are pairwise neighbours according to a neighbourhood file.
 
+.. figure:: /images/patterns/georeferencedFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of georeferenced frequent patterns
+
 Complete set
 ------------
 

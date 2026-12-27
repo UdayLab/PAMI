@@ -7,6 +7,10 @@ Fuzzy periodic-frequent patterns
 
 Fuzzy frequent patterns of a fuzzy temporal database whose periodicity is at most maxPer.
 
+.. figure:: /images/patterns/fuzzyPeriodicFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of fuzzy periodic-frequent patterns
+
 Complete set
 ------------
 

@@ -7,6 +7,10 @@ Frequent patterns
 
 A frequent pattern is a set of items whose support, the number of transactions that contain it, is at least a user-specified minimum support (minSup). The variants mine all frequent patterns (basic), the closed or maximal ones, the *k* most frequent ones (top-k), or run on GPUs (CUDA) and Spark clusters (PySpark).
 
+.. figure:: /images/patterns/frequentPattern.jpg
+   :width: 100%
+   :alt: An example of frequent patterns
+
 Complete set
 ------------
 

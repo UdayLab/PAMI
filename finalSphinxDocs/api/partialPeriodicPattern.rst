@@ -7,6 +7,10 @@ Partial periodic patterns
 
 A partial periodic pattern has many periodic occurrences, i.e., gaps of at most a maximum period, even if it is not periodic over the whole database.
 
+.. figure:: /images/patterns/partialPeriodicPattern.jpg
+   :width: 100%
+   :alt: An example of partial periodic patterns
+
 Complete set
 ------------
 

@@ -7,6 +7,10 @@ Partial periodic-frequent patterns
 
 A partial periodic-frequent pattern is frequent and most of its gaps, a fraction measured by periodic-ratio, are at most a maximum periodicity.
 
+.. figure:: /images/patterns/partialPeriodicFrequentPattern.jpg
+   :width: 100%
+   :alt: An example of partial periodic-frequent patterns
+
 Complete set
 ------------
 

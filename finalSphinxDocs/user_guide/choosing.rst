@@ -5,6 +5,12 @@ An algorithm is chosen in two steps. First, the kind of database and the kind of
 the subpackage of PAMI; second, the size and the density of the database may favour one algorithm of the family,
 which is best determined empirically.
 
+.. figure:: ../../images/pamiQuestions.jpg
+   :width: 100%
+   :alt: Ten questions and the patterns that answer them
+
+   Begin with the question. The page :doc:`patterns` shows an example of every pattern type.
+
 .. figure:: ../images/pamiTaxonomy.png
    :width: 100%
    :alt: The pattern families of PAMI, grouped by the kind of database they mine
@@ -42,15 +48,29 @@ pattern is the size of its tid-set.
 * **Breadth-first search with candidate generation** (Apriori and its variants) generates the candidate
   :math:`(k+1)`-patterns by joining the frequent :math:`k`-patterns and then counts their supports in a pass over
   the database, so that it makes one pass for every length of candidate.
+
+  .. figure:: ../images/apriori.gif
+     :width: 100%
+     :alt: Animation: Apriori counts the candidates of one item, then of two, and drops the infrequent ones
+
 * **Pattern growth** (FP-growth and the ``-growth`` algorithms) compresses the database into a prefix tree and
   extends a pattern only by the items of its conditional pattern base. It therefore does not generate candidates by
   joining the patterns of the previous level, as Apriori does, although it still computes the support of every
   extension that it considers, which PAMI counts as a candidate (Definition 6 of :doc:`model`).
+
+  .. figure:: ../images/fpgrowth.gif
+     :width: 100%
+     :alt: Animation: FP-growth inserts five receipts into a prefix tree and reads the frequent patterns from it
+
 * **Vertical depth-first search** (ECLAT and the ``-ECLAT`` or ``-DFS`` algorithms) stores the tid-set of every
   pattern as a list, as a bit vector or as a diffset, which holds the tids by which the tid-set of a pattern differs
   from that of its prefix, and it obtains the tid-set of an extension by intersecting the tid-sets of two patterns. A
   diffset is smaller than the tid-set when most transactions that contain the prefix also contain the extension, as
   on dense databases.
+
+  .. figure:: ../images/eclat.gif
+     :width: 100%
+     :alt: Animation: ECLAT intersects the sets of the numbers of the receipts
 
 On the running example of :doc:`model` at :math:`minSup = 4`, for example, Apriori, FPGrowth, ECLAT, ECLATbitset and
 ECLATDiffset all return the seven frequent patterns of Example 3 and all report 13 candidates through

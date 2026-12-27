@@ -124,6 +124,12 @@ the algorithms of the frequent-pattern family rely on the following property to 
 **Property 1 (Downward closure).** If :math:`X \subseteq X'`, then :math:`sup(X) \geq sup(X')`; hence, if
 :math:`X` is not frequent, no superset of :math:`X` is frequent.
 
+.. figure:: ../../images/pamiMining.gif
+   :width: 100%
+   :alt: Animation: candidates are counted in five receipts, and those on at least three receipts are kept
+
+   Support in motion: five receipts, and the patterns that reach minSup = 3.
+
 The threshold convention
 ------------------------
 
@@ -186,6 +192,12 @@ implemented by the class :class:`~PAMI.periodicFrequentPattern.basic.PFPGrowth.P
 returns six periodic-frequent patterns, namely :math:`\{a\}`, :math:`\{b\}` and :math:`\{c\}` with periodicity 2 and
 :math:`\{a, b\}`, :math:`\{a, c\}` and :math:`\{b, c\}` with periodicity 3, and it excludes :math:`\{e\}`. In a
 file, the timestamp is the first value of a line (``1<tab>a<tab>b<tab>c``).
+
+.. figure:: ../images/periodicity.gif
+   :width: 100%
+   :alt: Animation: the gaps between the sales of two products; the largest gap is the periodicity
+
+   The periodicity of two products that are sold equally often. Only one of them is periodic at maxPer = 3.
 
 Candidates
 ----------
