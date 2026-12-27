@@ -1,0 +1,51 @@
+# Privacy and Data Handling
+
+*Effective 27 December 2026. This document is part of the [Consumer Terms of Use](CONSUMER_TERMS.md).*
+
+This document states what PAMI does with the data that you give it. "We" means the authors and contributors of PAMI.
+
+## 1. PAMI runs on your machine
+
+PAMI is a library that you install and run yourself. We operate no server that receives your databases, your results
+or information about how you use PAMI. PAMI contains no telemetry, no analytics and no advertising, and it does not
+send your databases anywhere unless you direct it to, as described in Section 2.
+
+## 2. When data leaves your machine
+
+Data leaves your machine only in the following cases, each of which you start yourself:
+
+| Action | What is sent | To whom |
+|---|---|---|
+| Reading a database from a URL | an HTTP request for that URL | the server that you named |
+| `PAMI.datasets` downloads a benchmark database | an HTTP request with the User-Agent `PAMI dataset loader` | the server of the University of Aizu that hosts the datasets |
+| PAMI.assistant downloads a language model | an HTTP request for the model files | Hugging Face, or the server that you configure |
+| PAMI.agent with a remote provider, such as `AnthropicProvider` or an `OpenAICompatibleProvider` on another machine | your request in natural language, the names and descriptions of the pattern families, and summary statistics of the database (its kind, the numbers of transactions and items, the average length, the density and whether it is temporal) | the provider that you chose, under that provider's own terms and privacy policy |
+| PAMI.assistant with a remote server | your question and the answers of PAMI's tools that the model asks for | the server that you configure |
+| `PAMI.extras.messaging` (Discord, Gmail) | the message that you compose | the service that you use |
+
+The rows of a database are never sent to a language model by PAMI.agent. Note, however, that your request in natural
+language is sent as you wrote it, so that anything confidential that you write in it reaches the provider. With the
+`LocalProvider` of PAMI.agent, or the default local model of PAMI.assistant, no text leaves your machine.
+
+## 3. What PAMI stores on your machine
+
+- PAMI.agent keeps every experiment in a folder, by default under `~/.cache/pami/experiments`: the specification, a
+  ledger of every decision and measurement, the patterns found, and, when the database was given as a pandas
+  DataFrame, a copy of that DataFrame as a file. You can choose another folder with `--folder` and delete these
+  folders at any time.
+- PAMI.assistant stores downloaded models and its registry of algorithms in its cache folder.
+- The `save()` methods of the miners write only the files that you name.
+
+## 4. Your responsibilities
+
+You are responsible for the data that you mine. If a database contains personal data, you must have a lawful basis to
+process it, you must comply with the data-protection law that applies to you (such as Japan's Act on the Protection of
+Personal Information or the EU General Data Protection Regulation), and you should remove or pseudonymise identifiers
+that the analysis does not need. Before you use a remote language-model provider, read its terms and privacy policy
+and decide whether your request and the summary statistics of your database may be sent to it.
+
+## 5. Changes and contact
+
+We will record changes to this document in the history of the repository. Questions about privacy can be raised as an
+issue in the [GitHub repository](https://github.com/UdayLab/PAMI); security problems should be reported as described
+in [SECURITY.md](SECURITY.md).
