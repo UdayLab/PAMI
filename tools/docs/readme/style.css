@@ -1,10 +1,10 @@
 /* The common style of the images of the README. */
 * { box-sizing: border-box; margin: 0; }
-:root { --ink: #06181b; --panel: #0e2a2e; --line: #1f474b; --text: #eefaf7; --soft: #a5c4c2; --mint: #41e8c3;
-        --amber: #ffbd5c; }
+:root { --ink: #0b1142; --panel: #171d66; --line: #4552c4; --text: #f6f7ff; --soft: #c3cbf7; --mint: #6fe9ff;
+        --amber: #ff9bf0; }
 body { width: 1280px; color: var(--text); font: 20px/1.35 Lato, "DejaVu Sans", sans-serif;
-       background: radial-gradient(900px 520px at 82% 0, #0f4a4a 0, transparent 70%),
-                   radial-gradient(700px 480px at 0 100%, #0c3a42 0, transparent 70%), var(--ink); }
+       background: radial-gradient(900px 520px at 82% 0, #4a1a9a 0, transparent 70%),
+                   radial-gradient(700px 480px at 0 100%, #0d4fa8 0, transparent 70%), var(--ink); }
 code { font: 17px "DejaVu Sans Mono", monospace; color: var(--mint); white-space: nowrap; }
 svg { display: block; }
 .icon { width: 34px; height: 34px; fill: none; stroke: var(--mint); stroke-width: 2; stroke-linecap: round;

@@ -1,6 +1,6 @@
 """Render the images of the README from the templates in tools/docs/readme.
 
-* ``images/pamiBanner.png``: the banner; its lattice is mined by PAMI from the receipts of the quick start;
+* ``images/pamiBanner.jpg``: the banner; the screens of the robot show the patterns of the quick start, mined by PAMI;
 * ``images/pamiAgent.gif``: a recorded run of PAMI.agent (``readme/demo.json``) on the database Retail;
 * ``images/pamiSteps.png``: the steps of the agent, with the numbers of that run;
 * ``images/pamiOverview.jpg``: the overview, with the numbers of the registry.
@@ -59,8 +59,8 @@ def numbers():
             "BACKENDS": " &middot; ".join(f"<b>{backends[name]}</b> {text}" for name, text in BACKENDS.items())}
 
 
-def lattice():
-    """The itemset lattice of four products as SVG; the patterns with minSup=3, found by PAMI, are lit."""
+def robot():
+    """The robot; its screens show the lattice of four products with the patterns of minSup=3, and their supports."""
     import pandas as pd
 
     from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
@@ -74,29 +74,23 @@ def lattice():
     for size in range(5):
         level = [frozenset(chosen) for chosen in combinations(items, size)]
         for number, node in enumerate(level):
-            place[node] = (300 + (number - (len(level) - 1) / 2) * (96 if size == 2 else 134), 402 - size * 90)
+            place[node] = (95 + (number - (len(level) - 1) / 2) * (28 if size == 2 else 40), 174 - size * 38)
     lit = set(frequent) | {frozenset()}
-    parts = ['<svg width="600" height="440" viewBox="0 0 600 440" font-family="Lato" text-anchor="middle" overflow="visible">'
-             '<defs><filter id="g" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="9"/></filter></defs>']
     edges = [(low, high) for low in place for high in place if len(high) == len(low) + 1 and low < high]
-    for low, high in sorted(edges, key=lambda edge: edge[0] in lit and edge[1] in lit):
-        bright = low in lit and high in lit
-        (x1, y1), (x2, y2) = place[low], place[high]
-        parts.append(f'<path d="M{x1} {y1}L{x2} {y2}" stroke="{"#41e8c3" if bright else "#23494d"}" '
-                     f'stroke-width="{3 if bright else 1.3}"/>')
-    for node, (x, y) in place.items():
-        if node in frequent:
-            name = " + ".join(sorted(node))
-            wide = 39 if len(node) == 1 else 64
-            parts.append(f'<rect x="{x - wide}" y="{y - 24}" width="{2 * wide}" height="48" rx="24" fill="#41e8c3" '
-                         f'opacity=".55" filter="url(#g)"/><rect x="{x - wide}" y="{y - 24}" width="{2 * wide}" '
-                         f'height="48" rx="24" fill="#41e8c3"/><text x="{x}" y="{y - 1}" font-size="17" font-weight="900" '
-                         f'fill="#06181b">{name}</text><text x="{x}" y="{y + 16}" font-size="14" fill="#06181b">'
-                         f'{frequent[node]} of {len(RECEIPTS)}</text>')
-        else:
-            parts.append(f'<circle cx="{x}" cy="{y}" r="{8 if node else 6}" fill="{"#12343a" if node else "#41e8c3"}" '
-                         f'stroke="{"#33666a" if node else "#41e8c3"}" stroke-width="1.5"/>')
-    return "".join(parts) + "</svg>"
+    lines = "".join(f'<path d="M{place[low][0]} {place[low][1]}L{place[high][0]} {place[high][1]}" '
+                    f'stroke="{"#7df3ff" if bright else "#a9b8ff"}" stroke-width="{3.5 if bright else 1}" '
+                    f'stroke-opacity="{1 if bright else .55}"/>'
+                    for bright, low, high in sorted(((low in lit and high in lit, low, high) for low, high in edges),
+                                                    key=lambda edge: edge[0]))
+    dots = "".join(f'<circle cx="{x}" cy="{y}" r="{8 if node in lit else 5}" fill="{"#7df3ff" if node in lit else "#8c9be8"}"/>'
+                   for node, (x, y) in place.items())
+    ranked = sorted(frequent.items(), key=lambda pattern: -pattern[1])
+    bars = "".join(f'<rect x="{20 + 29 * number}" y="{158 - 30 * support}" width="21" height="{30 * support}" rx="5" '
+                   f'fill="{color}"/>' for number, ((_, support), color) in
+                   enumerate(zip(ranked, ["#5ce1ff", "#6fb6ff", "#8f9bff", "#b98aff", "#f58cf0"])))
+    drawing = (TEMPLATES / "robot.svg").read_text(encoding="utf-8")
+    return drawing.replace("@LATTICE@", lines + dots).replace("@BARS@", bars + '<path d="M14 160h150" stroke="#fff" '
+                                                              'stroke-width="2.5" stroke-linecap="round"/>')
 
 
 def screens(demo):
@@ -129,7 +123,7 @@ def main():
     run = re.search(r"Patterns: (\d+) in ([\d.]+) s", "\n".join(demo["result"]))
     size = int(re.search(r"\((\d+) transactions\)", demo["plan"]).group(1))
     values = numbers()
-    pages = {"pamiBanner.png": fill("banner", {**values, "LATTICE": lattice()}),
+    pages = {"pamiBanner.jpg": fill("banner", {**values, "ROBOT": robot()}),
              "pamiSteps.png": fill("steps", {"PATTERNS": run.group(1), "SECONDS": f"{float(run.group(2)):.2f}",
                                              "TRANSACTIONS": f"{size:,}"}),
              "pamiOverview.jpg": fill("overview", values)}
@@ -138,7 +132,7 @@ def main():
         tab = browser.new_page(viewport={"width": 1280, "height": 100}, device_scale_factor=2)
         for name, page in pages.items():
             tab.set_content(page)
-            options = {"type": "jpeg", "quality": 88} if name.endswith("jpg") else {}
+            options = {"type": "jpeg", "quality": 90} if name.endswith("jpg") else {}
             tab.screenshot(path=ROOT / "images" / name, full_page=True, **options)
         tab = browser.new_page(viewport={"width": 960, "height": 420}, device_scale_factor=1.5)
         frames, times = [], []

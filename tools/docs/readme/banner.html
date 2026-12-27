@@ -1,18 +1,55 @@
-<!-- Source of images/pamiBanner.png; the lattice is mined by PAMI from the receipts of the quick start. -->
+<!-- Source of images/pamiBanner.jpg. The robot is drawn here; its screens show the shop of the quick start, mined by PAMI. -->
 <style>
-body { height: 470px; position: relative; overflow: hidden; }
-.text { position: absolute; left: 60px; top: 62px; width: 620px; }
-h1 { font-size: 104px; font-weight: 900; line-height: .95; letter-spacing: -2px; }
-h1 span { display: block; font-size: 66px; letter-spacing: -1px; color: var(--mint); margin-top: 6px; }
-.say { font-size: 34px; font-weight: 700; margin-top: 26px; }
-.sub { color: var(--soft); font-size: 22px; margin-top: 8px; }
-.facts { display: flex; gap: 30px; margin-top: 28px; }
-.facts div { font-size: 19px; color: var(--soft); } .facts b { display: block; font-size: 33px; line-height: 1.1; color: var(--text); }
-.lattice { position: absolute; right: 14px; top: 14px; }
+body { height: 720px; position: relative; overflow: hidden;
+  background: radial-gradient(560px 420px at 50% 47%, #2f6bff 0, transparent 72%), radial-gradient(620px 460px at 100% 96%, #b832ff 0, transparent 70%),
+              radial-gradient(560px 420px at 0 100%, #0aa5e8 0, transparent 68%), linear-gradient(120deg, #0a1550, #1b1470 55%, #41128a); }
+.abs { position: absolute; }
+.waves { left: 0; top: 0; }
+.ribbon { left: -78px; top: 44px; width: 330px; padding: 11px 0; transform: rotate(-38deg); text-align: center; font-size: 25px; font-weight: 900;
+  background: linear-gradient(90deg, #ff3fa4, #a42cf0); box-shadow: 0 6px 20px #0006; }
+.top { left: 0; right: 0; top: 24px; text-align: center; }
+h1 { font-size: 100px; line-height: 1; font-weight: 900; letter-spacing: -2px; filter: drop-shadow(0 5px 14px #0007); }
+h1 span { background: linear-gradient(95deg, #6fe9ff, #9db4ff 45%, #ff9bf0); -webkit-background-clip: text; color: transparent; }
+.tag { display: inline-block; margin-top: 14px; padding: 7px 34px 9px; border-radius: 40px; background: #fff; color: #17145e; font-size: 29px; font-weight: 900; box-shadow: 0 0 26px #72b9ff99; }
+.left { left: 38px; top: 236px; width: 300px; display: grid; gap: 16px; }
+.fact { display: grid; grid-template-columns: 62px 1fr; gap: 16px; align-items: center; padding: 13px 16px; border-radius: 20px; background: linear-gradient(160deg, #fff, #dbe7ff);
+  color: #17145e; font-size: 21px; line-height: 1.15; box-shadow: 0 8px 22px #0005; }
+.fact b { display: block; font-size: 34px; font-weight: 900; line-height: 1; }
+.fact i, .step i { display: grid; place-items: center; border-radius: 18px; width: 62px; height: 62px; }
+.icon { stroke: #fff; width: 38px; height: 38px; stroke-width: 2.1; }
+.robot { left: 330px; top: 196px; }
+.right { right: 38px; top: 236px; width: 304px; border-radius: 22px; border: 2px solid #8fc4ff; background: #14145fd9; box-shadow: 0 0 28px #6e8bffaa; padding: 14px 14px 14px; }
+.right h2 { font-size: 26px; font-weight: 900; text-align: center; margin-bottom: 11px; }
+.box { background: linear-gradient(160deg, #fff, #dfe6ff); border-radius: 15px; padding: 11px 14px 12px; color: #17145e; font-size: 20px; font-weight: 700; line-height: 1.32; }
+.box + .box { margin-top: 10px; }
+.box span { display: inline-block; font-size: 18px; color: #fff; border-radius: 20px; padding: 2px 14px 3px; margin-bottom: 5px; }
+.steps { left: 38px; right: 38px; bottom: 30px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 30px; }
+.step { position: relative; display: grid; grid-template-columns: 54px 1fr; gap: 13px; align-items: center; padding: 12px 12px; border-radius: 20px; background: linear-gradient(160deg, #fff, #dbe7ff); color: #17145e;
+  font-size: 18px; line-height: 1.15; box-shadow: 0 8px 22px #0005; }
+.step b { display: block; font-size: 25px; font-weight: 900; } .step i { width: 54px; height: 54px; border-radius: 50%; } .step .icon { width: 32px; height: 32px; }
+.step:not(:last-child)::after { content: ""; position: absolute; right: -24px; top: 50%; margin-top: -11px; border: 11px solid transparent; border-left: 16px solid #fff; border-right: 0; }
+.blue { background: linear-gradient(140deg, #22a7ff, #1557e6); } .violet { background: linear-gradient(140deg, #a26bff, #6a2be0); } .green { background: linear-gradient(140deg, #25c46f, #0a8a4a); }
+.teal { background: linear-gradient(140deg, #1fcfc4, #07898f); } .orange { background: linear-gradient(140deg, #ffb13d, #ef7a11); }
 </style>
-<div class="text"><h1>PAMI<span>Agent-AI</span></h1>
-<p class="say">Ask your data. Get its patterns.</p>
-<p class="sub">Pattern mining in Python, by code or by conversation</p>
-<div class="facts"><div><b>@ALGORITHMS@</b>algorithms</div><div><b>@FAMILIES@</b>pattern families</div>
-<div><b>CPU &middot; GPU &middot; Spark</b>from laptop to cluster</div></div></div>
-<div class="lattice">@LATTICE@</div>
+<svg class="abs waves" width="1280" height="720" fill="none">
+<g stroke="#7fe3ff" stroke-opacity=".28"><path d="M0 560C200 480 330 700 640 650S1090 520 1280 610"/><path d="M0 580C200 500 330 712 640 664S1090 540 1280 590"/><path d="M0 600C200 520 330 724 640 678S1090 560 1280 570"/><path d="M0 620C200 540 330 736 640 692S1090 580 1280 550"/></g>
+<g fill="#fff"><circle cx="352" cy="206" r="2.500"/><circle cx="930" cy="214" r="3"/><circle cx="905" cy="560" r="2.500"/><circle cx="380" cy="545" r="3"/><circle cx="1190" cy="120" r="3"/><circle cx="1090" cy="196" r="2"/></g>
+<path d="M1168 40l6 18 18 6-18 6-6 18-6-18-18-6 18-6z" fill="#fff"/></svg>
+<div class="abs ribbon">Now agentic!</div>
+<div class="abs top"><h1>PAMI <span>Agent-AI</span></h1><p class="tag">Ask your data. Get its patterns.</p></div>
+<div class="abs left">
+<div class="fact"><i class="blue"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.500"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.600 5.600l2.200 2.200m8.400 8.400l2.200 2.200M18.400 5.600l-2.200 2.200m-8.400 8.400l-2.200 2.200"/></svg></i><div><b>@ALGORITHMS@</b>algorithms</div></div>
+<div class="fact"><i class="violet"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5"/></svg></i><div><b>@FAMILIES@</b>pattern families</div></div>
+<div class="fact"><i class="green"><svg class="icon" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/></svg></i><div><b>Free</b>open source, Python</div></div>
+</div>
+<div class="abs robot">@ROBOT@</div>
+<div class="abs right"><h2>Works with your LLM</h2>
+<div class="box"><span class="green">Free, on your computer</span><br>PAMI's local model,<br>Ollama, LM Studio, vLLM</div>
+<div class="box"><span class="violet">Cloud, with your account</span><br>Claude, OpenAI, Gemini,<br>Mistral, DeepSeek, Groq</div></div>
+<div class="abs steps">
+<div class="step"><i class="blue"><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v12H11l-5 4v-4H4zM8 10h.01M12 10h.01M16 10h.01"/></svg></i><div><b>Ask</b>in plain words</div></div>
+<div class="step"><i class="teal"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13v1M15 13v1"/></svg></i><div><b>Plan</b>by the agent</div></div>
+<div class="step"><i class="green"><svg class="icon" viewBox="0 0 24 24"><path d="M5 13l5 5L20 6"/></svg></i><div><b>Approve</b>you decide</div></div>
+<div class="step"><i class="violet"><svg class="icon" viewBox="0 0 24 24"><path d="M4 9c4-6 12-6 16 0-5-3-11-3-16 0zM12 7v14"/></svg></i><div><b>Mine</b>PAMI computes</div></div>
+<div class="step"><i class="orange"><svg class="icon" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 11c.5.500.5 1 .5 2h6c0-1 0-1.500.5-2A6 6 0 0 0 12 3z"/></svg></i><div><b>Explain</b>in plain words</div></div>
+</div>

@@ -1,6 +1,6 @@
 <div align="center">
 
-![PAMI Agent-AI. Ask your data. Get its patterns. Pattern mining in Python, by code or by conversation, with 159 algorithms and 47 families of patterns, on CPU, GPU and Spark. Beside it, the itemset lattice of a shop with its frequent patterns lit.](images/pamiBanner.png)
+![PAMI Agent-AI: ask your data, get its patterns. A friendly robot with a pickaxe between a pattern lattice and a bar chart. 159 algorithms, 47 pattern families, free and open source; works with free models on your computer and with cloud models. Five steps: ask, plan, approve, mine, explain.](images/pamiBanner.jpg)
 
 # PAMI Agent-AI: PAttern MIning in Python
 

@@ -1,0 +1,33 @@
+<svg width="620" height="400" viewBox="0 0 620 400" overflow="visible" font-family="Lato">
+<defs>
+<radialGradient id="white" cx=".36" cy=".22" r=".95"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#e9efff"/><stop offset="1" stop-color="#8fa3e6"/></radialGradient>
+<linearGradient id="visor" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2374"/><stop offset=".5" stop-color="#080b2e"/><stop offset="1" stop-color="#1a1160"/></linearGradient>
+<linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4fd2ff"/><stop offset="1" stop-color="#2b4bf0"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4aa8ff" stop-opacity=".5"/><stop offset="1" stop-color="#5b2be0" stop-opacity=".5"/></linearGradient>
+<linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#8b9ad6"/></linearGradient>
+<linearGradient id="ring" x1="0" x2="1"><stop offset="0" stop-color="#38e8ff"/><stop offset="1" stop-color="#ff62e6"/></linearGradient>
+<filter id="glow" filterUnits="userSpaceOnUse" x="0" y="-40" width="620" height="480"><feGaussianBlur stdDeviation="7"/></filter>
+</defs>
+<g transform="translate(18 95) skewY(5)"><rect width="180" height="196" rx="14" fill="url(#glass)" stroke="#8fe3ff" stroke-width="2"/>@LATTICE@</g>
+<g transform="translate(430 111) skewY(-5)"><rect width="168" height="180" rx="14" fill="url(#glass)" stroke="#d3a8ff" stroke-width="2"/>@BARS@</g>
+<ellipse cx="310" cy="374" rx="188" ry="27" fill="none" stroke="url(#ring)" stroke-width="12" filter="url(#glow)"/>
+<ellipse cx="310" cy="374" rx="188" ry="27" fill="#101a6a" fill-opacity=".55" stroke="url(#ring)" stroke-width="4"/>
+<!-- the arm that rests -->
+<path d="M246 262C206 270 194 304 204 334" fill="none" stroke="#7f92dc" stroke-width="37" stroke-linecap="round"/><path d="M245 260C207 268 196 302 205 330" fill="none" stroke="#eef2ff" stroke-width="30" stroke-linecap="round"/>
+<circle cx="206" cy="340" r="22" fill="url(#white)"/><path d="M189 326q16-9 33 0" stroke="#2b3bd0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<!-- the arm that holds the pickaxe -->
+<path d="M372 268C410 334 452 326 474 288" fill="none" stroke="#7f92dc" stroke-width="37" stroke-linecap="round"/><path d="M372 266C410 331 451 322 473 285" fill="none" stroke="#eef2ff" stroke-width="30" stroke-linecap="round"/>
+<g transform="rotate(13 478 262)"><rect x="471" y="126" width="15" height="196" rx="7" fill="#d97a2c"/><rect x="471" y="126" width="6" height="196" rx="3" fill="#ffc07a"/>
+<path d="M400 168C430 112 527 112 557 168C523 143 434 143 400 168z" fill="url(#steel)" stroke="#4a57b8" stroke-width="2.500" stroke-linejoin="round"/><rect x="463" y="119" width="31" height="31" rx="7" fill="#3b46a8"/><path d="M469 126h19" stroke="#8fa0ff" stroke-width="3" stroke-linecap="round"/></g>
+<rect x="453" y="238" width="52" height="46" rx="19" fill="url(#white)" stroke="#8193da" stroke-width="2"/><path d="M467 251h30M466 261h32M468 271h28" stroke="#8193da" stroke-width="2.500" stroke-linecap="round"/>
+<!-- the body -->
+<path d="M234 252C240 236 380 236 386 252C400 296 388 350 368 378Q310 394 252 378C232 350 220 296 234 252z" fill="url(#white)"/>
+<rect x="282" y="218" width="56" height="26" rx="11" fill="#1a2170"/><path d="M284 231h52" stroke="#4fd2ff" stroke-width="3"/>
+<text x="310" y="306" text-anchor="middle" font-size="40" font-weight="900" fill="#1d2bb0">PAMI</text><text x="310" y="332" text-anchor="middle" font-size="22" font-weight="900" fill="#7a2be0">Agent-AI</text>
+<!-- the head -->
+<path d="M310 44V22" stroke="#c9d4ff" stroke-width="7" stroke-linecap="round"/><circle cx="310" cy="14" r="17" fill="#5ff0ff" filter="url(#glow)"/><circle cx="310" cy="14" r="11" fill="#c9fbff"/>
+<rect x="168" y="96" width="38" height="76" rx="19" fill="url(#blue)"/><rect x="414" y="96" width="38" height="76" rx="19" fill="url(#blue)"/>
+<rect x="188" y="38" width="244" height="190" rx="88" fill="url(#white)"/><path d="M228 66Q262 48 312 48" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round"/>
+<rect x="212" y="80" width="196" height="116" rx="54" fill="url(#visor)" stroke="#5a78ff" stroke-width="3"/><path d="M238 100Q258 89 292 90" stroke="#8fa4ff" stroke-opacity=".6" stroke-width="6" fill="none" stroke-linecap="round"/>
+<g fill="none" stroke="#5ff0ff" stroke-linecap="round"><g stroke-width="13" filter="url(#glow)"><path d="M246 142q17-25 34 0M340 142q17-25 34 0"/></g><g stroke-width="10"><path d="M246 142q17-25 34 0M340 142q17-25 34 0"/></g><path d="M294 160q16 15 32 0" stroke-width="6"/></g>
+</svg>
