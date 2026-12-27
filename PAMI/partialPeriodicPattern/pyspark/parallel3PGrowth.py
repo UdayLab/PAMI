@@ -31,7 +31,7 @@ import pandas as pd
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 _periodicSupport = float()
@@ -293,6 +293,7 @@ class Tree(object):
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
+@_deprecatedAttributes(numPartitions='_numPartitions')
 class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     r"""Partial periodic pattern mining with a parallel 3P-growth algorithm on Apache Spark.
 
@@ -316,7 +317,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp (the time span of
         the database).
     numWorkers : int, default=1
-        Number of partitions into which the input is read (``numPartitions``, changed with
+        Number of partitions into which the input is read (``_numPartitions``, changed with
         :meth:`setPartitions`), and the number of local cores of a SparkContext that :meth:`mine` starts when no
         master is configured.
     sep : str, default='\t'
@@ -330,21 +331,15 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    numPartitions : int
-        Number of partitions into which the input is read, and thus the number of local 3P-trees (set from
-        ``numWorkers`` or with :meth:`setPartitions`).
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -493,7 +488,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _maxTS = 0
     _dbSize = 0
 
-    numPartitions = 5
+    _numPartitions = 5
 
     @_renamedParameters('period')
     def __init__(self, iFile, minPS, maxPer, numWorkers=1, sep='\t'):
@@ -503,7 +498,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._rankdup = {}
         super().__init__(iFile, minPS, maxPer, numWorkers, sep)
         # the input is read into numWorkers partitions (setPartitions changes it)
-        self.numPartitions = int(numWorkers)
+        self._numPartitions = int(numWorkers)
         # the thresholds as the user gave them: mine() converts them anew in every run
         self._minPSInput = minPS
         self._periodInput = maxPer
@@ -545,13 +540,13 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
         self._iFile = _storage.normalize(self._iFile)
-        sc, createdContext = _storage.sparkContext(APP_NAME, self.numPartitions, [self._iFile])
+        sc, createdContext = _storage.sparkContext(APP_NAME, self._numPartitions, [self._iFile])
 
         self._startTime = _ab._time.time()
 
         sep = self._sep
         # a pattern is a set of items, so an item repeated within a transaction counts once
-        data = sc.textFile(self._iFile, self.numPartitions).map(lambda x: [y for y in x.strip().split(sep) if y]) \
+        data = sc.textFile(self._iFile, self._numPartitions).map(lambda x: [y for y in x.strip().split(sep) if y]) \
             .filter(lambda x: len(x) > 0).map(lambda x: [x[0], *dict.fromkeys(x[1:])])
         # a proportion (0.01 or "0.01") of minPS is a proportion of the number of transactions, and one of period a
         # proportion of the largest timestamp (the time span of the database), as in PPPGrowth
@@ -561,7 +556,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             self._dbSize = data.count()
         self._period = self._convert(self._periodInput, self._maxTS)
         self._minPS = self._convert(self._minPSInput, self._dbSize)
-        # self.numPartitions = data.getNumPartitions()
+        # self._numPartitions = data.getNumPartitions()
         # numPartitions = 50
         freqItems, RecItems = self.getFrequentItems(data)
         # print(RecItems)
@@ -726,7 +721,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         # every item of the database is a candidate: its periodic support is computed and compared with minPS
         allItems=singleItems.reduceByKey(lambda x,y: x + y).map(lambda c :(c[0],self.getPF(c[1])))
         minPS=self._minPS
-        if self.keepCandidates:
+        if self._keepCandidates:
             RecItems=allItems.collect()
             self._recordCandidates((item,) for item,_ in RecItems)
             RecItems=[c for c in RecItems if c[1]>=minPS]
@@ -782,7 +777,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         emptyTree.period=per
         emptyTree.minPS=minPS
         forest = workByPartition.aggregateByKey(emptyTree,lambda tree,transaction: tree.addTransaction(transaction[1:], transaction[0]),lambda tree1,tree2: tree1.merge(tree2))
-        keep=self.keepCandidates
+        keep=self._keepCandidates
         mined = forest.flatMap(lambda partId_bonsai: _minePartition(partId_bonsai,perFreqItems,numPartitions,keep))
         # the patterns and, in the records ('N', count, candidates), the candidates of the partitions
         self._minedPatterns=[]
@@ -926,7 +921,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         print("Total ExecutionTime in seconds:",  self.getRuntime())
 
     def setPartitions(self,nums):
-        self.numPartitions = nums
+        self._numPartitions = nums
 
 def cond_trans(cond_pat,cond_tids,period,minPS,tested=None):
     """

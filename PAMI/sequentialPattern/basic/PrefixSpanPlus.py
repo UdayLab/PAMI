@@ -24,9 +24,10 @@ sys.setrecursionlimit(10000)
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
+@_deprecatedAttributes(seqSeq='_seqSeq')
 class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     r"""Sequential pattern mining with PrefixSpan under maximum length and gap constraints.
 
@@ -66,7 +67,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -75,11 +76,6 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    seqSeq : str
-        Unused; always the empty string, and kept for compatibility with earlier versions.
 
     Validity constraints
     --------------------
@@ -248,7 +244,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._startTime = float()
         self._endTime = float()
         self._finalPatterns = {}
-        self.seqSeq=""
+        self._seqSeq=""
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._Database = []

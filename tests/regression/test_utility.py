@@ -241,15 +241,15 @@ def test_bug04_tkshuim_state_between_objects_and_calls(files):
 def test_bug05_tkshuim_seeded_itemsets_are_named_by_items(files):
     mod = importlib.import_module("PAMI.highUtilitySpatialPattern.topk.TKSHUIM")
     m = mod.TKSHUIM(files.sdb, files.nb, 10, " ")
-    m.dataset = mod.Dataset(files.sdb, " ")
-    m.utilityBinArrayLU, m.Neighbours, m.heapList, m.minUtil = {}, {}, [], 0
+    m._dataset = mod.Dataset(files.sdb, " ")
+    m._utilityBinArrayLU, m._neighbours, m._heapList, m._minUtil = {}, {}, [], 0
     for line in NEIGHBOURS:
         parts = line.split(" ")
-        m.Neighbours[m.dataset.strToint[parts[0]]] = [m.dataset.strToint.get(x) for x in parts[1:]]
-    m.useUtilityBinArrayToCalculateLocalUtilityFirstTime(m.dataset)
+        m._neighbours[m._dataset.strToint[parts[0]]] = [m._dataset.strToint.get(x) for x in parts[1:]]
+    m.useUtilityBinArrayToCalculateLocalUtilityFirstTime(m._dataset)
     names = {"bread", "milk", "butter", "jam"}
-    assert m.heapList
-    assert all(set(itemset.split("\t")) <= names for _, itemset in m.heapList)
+    assert m._heapList
+    assert all(set(itemset.split("\t")) <= names for _, itemset in m._heapList)
 
 
 def test_bug06_rhuim_state_between_objects(files):

@@ -36,15 +36,16 @@ class GFPCBitDFSPlus(_GFPVerticalMiner):
         Number of threads that mine independent equivalence classes. None reads the environment variable
         ``GFP_THREADS``, and one thread is used if it is not set.
     timeout : float or None
-        Not an argument of this constructor, which accepts only the arguments above. The limit is the attribute
-        ``timeout`` (2700 seconds, or the value of ``PAMI_MINING_TIMEOUT``), which may be assigned after
+        Not an argument of this constructor, which accepts neither ``timeout`` nor ``memoryLimitMB``. The limit is
+        the attribute ``timeout`` (2700 seconds, or the value of ``PAMI_MINING_TIMEOUT``), which may be assigned after
         construction or passed to :meth:`mine` as ``mine(timeout=...)``.
     memoryLimitMB : float or None
         Not an argument of this constructor. The limit is the attribute ``memoryLimitMB`` (None), which may be
         assigned after construction or passed to :meth:`mine` as ``mine(memoryLimitMB=...)``.
-    keepCandidates : bool
-        Not an argument of this constructor; the attribute ``keepCandidates`` (False) may be assigned after
-        construction.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
@@ -53,12 +54,6 @@ class GFPCBitDFSPlus(_GFPVerticalMiner):
         of ``PAMI_MINING_TIMEOUT``, unless it is assigned after construction.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`); False unless it is assigned after construction.
-    phases : dict
-        Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
-        :meth:`mine`, in seconds, and the number of threads.
 
     Validity constraints
     --------------------
@@ -154,7 +149,7 @@ class GFPCBitDFSPlus(_GFPVerticalMiner):
        :math:`|D(Pxy)| > sup(Px) - minSup`, which is equivalent to :math:`sup(Pxy) < minSup`.
     7. *Termination.* A task ends when its stack is empty. The nodes of all tasks are decoded into patterns of item
        names, which :meth:`getPatterns` returns with the frequent items, and the times of the phases are stored in
-       ``phases``.
+       ``_phases``.
 
     *Pruning and invariant.* They are those of GFP-CBitDFS: a join whose support is below minSup is discarded with its
     subtree, since support is anti-monotone, and a join of two items that are not neighbours is never formed, so

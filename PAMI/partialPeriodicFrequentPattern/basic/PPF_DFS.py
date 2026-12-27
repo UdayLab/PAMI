@@ -31,9 +31,11 @@ import pandas as pd
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 
 
+@_deprecatedAttributes(oFile='_oFile')
 class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     r"""Partial periodic-frequent pattern mining with the partial periodic-frequent depth-first search (PPF-DFS) algorithm.
 
@@ -68,7 +70,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -77,11 +79,6 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    oFile : str or None
-        Name of the file written by the last call of :meth:`save` in a text format; None before.
 
     Validity constraints
     --------------------
@@ -222,7 +219,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     __runTime = float()
     _maxTS = None
     _dbSize = None
-    oFile = None
+    _oFile = None
 
 
     def __init__(self, iFile, minSup, maxPer, minPR, sep='\t'):
@@ -238,58 +235,28 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :return: None
         """
         self._Database = []
-        if isinstance(self._partialPeriodicPatterns__iFile, (str, pd.DataFrame)):
-            if isinstance(self._partialPeriodicPatterns__iFile, str) and validators.url(self._partialPeriodicPatterns__iFile):
-                data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
+        if isinstance(self._iFile, (str, pd.DataFrame)):
+            if isinstance(self._iFile, str) and validators.url(self._iFile):
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
+                    temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
                     self._Database.append(temp)
             else:
                 try:
-                    _dbIO.checkColumns(self._partialPeriodicPatterns__iFile, type(self).__name__, 'temporal',
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal',
                                        cells=True)
-                    with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
-                            temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
+                            temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
                     
-
-    def _partialPeriodicPatterns__getPerSup(self, tids):
-        """
-        calculate ip of a pattern
-
-        :param tids: tid list of the pattern
-        :type tids: list
-        :return: ip
-        """
-        # print(lno)
-        tids = list(set(tids))
-        tids.sort()
-        #per = 0
-        sup = 0
-        #cur = 0
-        if len(tids) == 0:
-            return 0
-        if abs(0 - tids[0]) <= self._partialPeriodicPatterns__maxPer:
-            sup += 1
-        for j in range(len(tids) - 1):
-            i = j + 1
-            per = abs(tids[i] - tids[j])
-            if per <= self._partialPeriodicPatterns__maxPer:
-                sup += 1
-        if abs(tids[len(tids) - 1] - self.__last) <= self._partialPeriodicPatterns__maxPer:
-            sup += 1
-        if sup == 0:
-            return 0
-        return sup
-
 
     def __convert(self, value):
         """
@@ -337,7 +304,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         sorted_arr = sorted(arr)
         count = 0
         for i in range(1, len(sorted_arr)):
-            if sorted_arr[i] - sorted_arr[i-1] <= self._partialPeriodicPatterns__maxPer:
+            if sorted_arr[i] - sorted_arr[i-1] <= self._maxPer:
                 count += 1
         return count
     
@@ -360,14 +327,14 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             for j in range(i + 1, len(cands)):
                 self._recordCandidate(cands[i] + (cands[j][-1],))
                 intersection = items[cands[i]].intersection(items[cands[j]])
-                if len(intersection) >= self._partialPeriodicPatterns__minSup:
+                if len(intersection) >= self._minSup:
                     perSup = self._getPerSup(intersection)
                     ratio = perSup / (len(intersection) + 1)
                     nCand = cands[i] + tuple([cands[j][-1]])
                     newCands.append(nCand)
                     nitems[nCand] = intersection
-                    if ratio >= self._partialPeriodicPatterns__minPR:
-                        self._partialPeriodicPatterns__finalPatterns[nCand] = [len(intersection), ratio]
+                    if ratio >= self._minPR:
+                        self._finalPatterns[nCand] = [len(intersection), ratio]
             if len(newCands):
                 self.__recursive(newCands, nitems)
 
@@ -387,9 +354,9 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self._partialPeriodicPatterns__startTime = time.time()
+        self._startTime = time.time()
         self._creatingItemSets()
-        self._partialPeriodicPatterns__finalPatterns = {}
+        self._finalPatterns = {}
         
         # tid-sets hold row indexes, so that rows sharing a timestamp stay separate transactions
         items = {}
@@ -411,42 +378,42 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._dbSize = len(self._rowTS)
         # convert from the user's inputs, so that a second mine() gives the same result
         if not hasattr(self, '_minSupInput'):
-            self._minSupInput = self._partialPeriodicPatterns__minSup
-            self._maxPerInput = self._partialPeriodicPatterns__maxPer
-            self._minPRInput = self._partialPeriodicPatterns__minPR
-        self._partialPeriodicPatterns__minSup = self.__convert(self._minSupInput)
-        self._partialPeriodicPatterns__maxPer = self.__convert(self._maxPerInput)
-        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
+            self._minSupInput = self._minSup
+            self._maxPerInput = self._maxPer
+            self._minPRInput = self._minPR
+        self._minSup = self.__convert(self._minSupInput)
+        self._maxPer = self.__convert(self._maxPerInput)
+        self._minPR = float(self._minPRInput)
 
         cands = []
         nitems = {}
 
         self._recordCandidates(items)
         for k, v in items.items():
-            if len(v) >= self._partialPeriodicPatterns__minSup:
+            if len(v) >= self._minSup:
                 perSup = self._getPerSup(v)
                 cands.append(k)
                 nitems[k] = v
                 ratio = perSup / (len(v) + 1)
-                if ratio >= self._partialPeriodicPatterns__minPR:
-                    self._partialPeriodicPatterns__finalPatterns[k] = [len(v), ratio]
+                if ratio >= self._minPR:
+                    self._finalPatterns[k] = [len(v), ratio]
 
         self.__recursive(cands, nitems)
 
         temp = {}
-        for k,v in self._partialPeriodicPatterns__finalPatterns.items():
+        for k,v in self._finalPatterns.items():
             k = list(k)
             k = "\t".join(k)
             temp[k] = v
-        self._partialPeriodicPatterns__finalPatterns = temp
+        self._finalPatterns = temp
 
-        self._partialPeriodicPatterns__endTime = time.time()
-        self.__runTime = self._partialPeriodicPatterns__endTime - self._partialPeriodicPatterns__startTime
+        self._endTime = time.time()
+        self.__runTime = self._endTime - self._startTime
         process = psutil.Process(os.getpid())
-        self._partialPeriodicPatterns__memoryUSS = float()
-        self._partialPeriodicPatterns__memoryRSS = float()
-        self._partialPeriodicPatterns__memoryUSS = process.memory_full_info().uss
-        self._partialPeriodicPatterns__memoryRSS = process.memory_info().rss
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -457,7 +424,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             Memory in bytes that is private to the process.
         """
 
-        return self._partialPeriodicPatterns__memoryUSS
+        return self._memoryUSS
 
     def getMemoryRSS(self):
         """Return the resident set size (RSS) memory of the process after the last mining run.
@@ -468,7 +435,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             Resident memory in bytes, including shared libraries.
         """
 
-        return self._partialPeriodicPatterns__memoryRSS
+        return self._memoryRSS
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -496,7 +463,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         # print("Storing the patterns in a dataframe")
         dataFrame = {}
         data = []
-        for a, b in self._partialPeriodicPatterns__finalPatterns.items():
+        for a, b in self._finalPatterns.items():
             data.append([a, b[0], b[1]])
         dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
         return dataFrame
@@ -514,9 +481,9 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        with open(self.oFile, 'w') as f:
-            for x, y in self._partialPeriodicPatterns__finalPatterns.items():
+        self._oFile = outFile
+        with open(self._oFile, 'w') as f:
+            for x, y in self._finalPatterns.items():
                 # print(list(x), y)
                 f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
 
@@ -528,7 +495,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         dict
             Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
         """
-        return self._partialPeriodicPatterns__finalPatterns
+        return self._finalPatterns
 
 
     def printResults(self):

@@ -33,10 +33,14 @@ import pandas as pd
 from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
+@_deprecatedAttributes(Patterns='_patterns', allStore='_allStore', inputFile='_inputFile', memoryRSS='_memoryRSS',
+                       memoryUSS='_memoryUSS', minUtil='_minUtil', oFile='_oFile', ratio='_ratio', rename='_rename',
+                       runtime='_runtime', sep='_sep', start='_start', threads='_threads')
 class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     r"""Relative high utility pattern mining with a parallel, level-wise variant of EFIM.
 
@@ -73,43 +77,15 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    inputFile : str or os.PathLike
-        The input database, as given by ``iFile``.
-    minUtil : int or float
-        The minimum utility, as given.
-    ratio : float
-        The minimum utility ratio, converted with ``float`` by :meth:`mine`.
-    sep : str
-        The separator of the input file.
-    threads : int
-        Number of worker processes.
-    Patterns : dict
-        The patterns of the last call of :meth:`mine`, keyed by the items joined by a tab; each value holds the
-        utility and the utility ratio. Read it with :meth:`getPatterns`.
-    rename : dict of int to str
-        The item of every integer code used by the search.
-    allStore : dict of str to int
-        The utility :math:`u(\{i\})` of every item of the database.
-    runtime : float or None
-        Wall-clock time of the last call of :meth:`mine`, in seconds; read it with :meth:`getRuntime`.
-    memoryUSS, memoryRSS : int or None
-        Unique and resident memory of the process after the last call of :meth:`mine`, in bytes.
-    start : float or None
-        Start time of the last call of :meth:`mine`, in seconds since the epoch.
-    oFile : str or None
-        Name of the last output file; None until :meth:`save` is called.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -188,7 +164,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     parallel. The algorithm has the following steps.
 
     1. *First scan.* One scan of the file computes the TWU of every item and the utility :math:`u(\{i\})` of every
-       item (``allStore``). The items whose TWU is below minUtil are removed, since no superset of them is a HUI,
+       item (``_allStore``). The items whose TWU is below minUtil are removed, since no superset of them is a HUI,
        and the others are renamed by integers in ascending order of TWU.
     2. *Initial database.* Every transaction is reduced to the remaining items in this order, and transactions with
        the same items are merged into one entry of a dictionary keyed by their item set, whose utilities are the
@@ -271,19 +247,19 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
     def __init__(self, iFile, minUtil, ratio, sep="\t", threads=1):
         super().__init__(iFile, minUtil, ratio, sep)
-        self.oFile = None
-        self.runtime = None
-        self.memoryUSS = None
-        self.memoryRSS = None
-        self.start = None
-        self.inputFile = iFile
-        self.minUtil = minUtil
-        self.sep = sep
-        self.Patterns = {}
-        self.rename = {}
-        self.threads = threads
-        self.ratio = ratio
-        self.allStore = {}
+        self._oFile = None
+        self._runtime = None
+        self._memoryUSS = None
+        self._memoryRSS = None
+        self._start = None
+        self._inputFile = iFile
+        self._minUtil = minUtil
+        self._sep = sep
+        self._patterns = {}
+        self._rename = {}
+        self._threads = threads
+        self._ratio = ratio
+        self._allStore = {}
 
     # Read input file
     def _read_file(self):
@@ -302,15 +278,15 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         twu = {}
 
         # the columns of a DataFrame are looked up by name, as EFIM looks them up
-        with _dbIO.openDatabase(_dbIO.sectionColumns(self.inputFile, 'efimParallel', 'utility', _dbIO.UTILITY),
-                                self.sep) as f:
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'efimParallel', 'utility', _dbIO.UTILITY),
+                                self._sep) as f:
             for line in f:
                 if not line.strip():
                     continue
                 line = line.strip().split(":")
                 
                 # Parse and process the line
-                line = [x.split(self.sep) for x in line]
+                line = [x.split(self._sep) for x in line]
                 weight = int(line[1][0])
 
                 # Update file data with the parsed items
@@ -318,7 +294,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
                 # utility of every single item, needed for the utility ratio of the itemsets that contain it
                 for k, u in zip(line[0], file_data[-1][1]):
-                    self.allStore[k] = self.allStore.get(k, 0) + u
+                    self._allStore[k] = self._allStore.get(k, 0) + u
 
                 for k in line[0]:
                     if k not in twu:
@@ -327,7 +303,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                         twu[k] += weight
 
         # Filter TWU dictionary based on minUtil (minimum utility threshold)
-        twu = {k: v for k, v in twu.items() if v >= self.minUtil}
+        twu = {k: v for k, v in twu.items() if v >= self._minUtil}
 
         # Sort TWU items by utility
         twu = {k: v for k, v in sorted(twu.items(), key=lambda item_: item_[1], reverse=True)}
@@ -336,14 +312,15 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         t = len(twu)
         for k in twu.keys():
             strToInt[k] = t
-            self.rename[t] = k
+            self._rename[t] = k
             t -= 1
 
         # the bound of the utility ratio of RHUIM, applied with the empty prefix to the items that may extend a
         # pattern: an itemset that contains the item k has a utility of at most TWU(k) and a summed item utility of
         # at least u({k}); the single items themselves are reported without a ratio test, so that the primary items
         # of the root are not restricted by the ratio
-        secondary = set(k for k in self.rename.keys() if twu[self.rename[k]] / self.allStore[self.rename[k]] >= self.ratio)
+        secondary = set(k for k in self._rename.keys()
+                        if twu[self._rename[k]] / self._allStore[self._rename[k]] >= self._ratio)
 
         # Filter and sort transactions
         subtree = {}
@@ -374,7 +351,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                         subtree[item] += subUtil - temp
                     temp += val[i]
 
-        primary = [key for key in subtree.keys() if subtree[key] >= self.minUtil]
+        primary = [key for key in subtree.keys() if subtree[key] >= self._minUtil]
 
         return filtered_transactions, primary, secondary
     
@@ -482,11 +459,11 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         # the bounds of RHUIM: every extension Z of beta U {k} has u(Z) at most the subtree (local) utility of k,
         # and its summed item utility is at least that of beta U {k}, so that the ratio of Z is at most the bound
         # divided by this sum
-        itemUtilitySum = sum(self.allStore[self.rename[x]] for x in beta)
-        nprimary = [key for key in subtree_utils.keys() if subtree_utils[key] >= self.minUtil and
-                    subtree_utils[key] / (itemUtilitySum + self.allStore[self.rename[key]]) >= self.ratio]
-        nsecondary = set([key for key in local_utils.keys() if local_utils[key] >= self.minUtil and
-                          local_utils[key] / (itemUtilitySum + self.allStore[self.rename[key]]) >= self.ratio])
+        itemUtilitySum = sum(self._allStore[self._rename[x]] for x in beta)
+        nprimary = [key for key in subtree_utils.keys() if subtree_utils[key] >= self._minUtil and
+                    subtree_utils[key] / (itemUtilitySum + self._allStore[self._rename[key]]) >= self._ratio]
+        nsecondary = set([key for key in local_utils.keys() if local_utils[key] >= self._minUtil and
+                          local_utils[key] / (itemUtilitySum + self._allStore[self._rename[key]]) >= self._ratio])
 
         return beta, projected_db, nsecondary, nprimary, utility
     
@@ -501,8 +478,8 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             collections (list): The collections to search in.
         """
 
-        if self.threads > 1:
-            with Parallel(n_jobs=self.threads) as parallel:
+        if self._threads > 1:
+            with Parallel(n_jobs=self._threads) as parallel:
                 #a = 0
                 while len(collections) > 0:
                     new_collections = []
@@ -512,18 +489,18 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
                     for i in range(len(results)):
                         beta, projected_db, secondary, primary, utility = results[i]
-                        self._recordCandidate(tuple(self.rename[x] for x in beta))
-                        pattern = "\t".join([self.rename[x] for x in beta])
-                        if utility >= self.minUtil:
+                        self._recordCandidate(tuple(self._rename[x] for x in beta))
+                        pattern = "\t".join([self._rename[x] for x in beta])
+                        if utility >= self._minUtil:
                             if len(beta) == 1:
-                              self.Patterns[pattern] = [utility, 1.0]
+                              self._patterns[pattern] = [utility, 1.0]
                             else:
                               allutil = 0
                               for x in beta:
-                                allutil += self.allStore[self.rename[x]]
+                                allutil += self._allStore[self._rename[x]]
                               ratio = utility / allutil
-                              if ratio >= self.ratio:
-                                self.Patterns[pattern] = [utility, ratio]
+                              if ratio >= self._ratio:
+                                self._patterns[pattern] = [utility, ratio]
 
                         if len(primary) > 0:
                             new_collections.append([beta, projected_db, primary, secondary])
@@ -537,20 +514,20 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                 for i in range(len(collections)):
                     for j in range(len(collections[i][2])):
                         beta, projected_db, secondary, primary, utility = self._project(collections[i][0] + [collections[i][2][j]], collections[i][1], collections[i][3])
-                        self._recordCandidate(tuple(self.rename[x] for x in beta))
-                        pattern = "\t".join([self.rename[x] for x in beta])
+                        self._recordCandidate(tuple(self._rename[x] for x in beta))
+                        pattern = "\t".join([self._rename[x] for x in beta])
                         
-                        if utility >= self.minUtil:
+                        if utility >= self._minUtil:
                             if len(beta) == 1:
-                              # self.Patterns[tuple(beta)] = utility
-                              self.Patterns[pattern] = [utility, 1.0]
+                              # self._patterns[tuple(beta)] = utility
+                              self._patterns[pattern] = [utility, 1.0]
                             else:
                               allutil = 0
                               for x in beta:
-                                allutil += self.allStore[self.rename[x]]
+                                allutil += self._allStore[self._rename[x]]
                               ratio = utility / allutil
-                              if ratio >= self.ratio:
-                                self.Patterns[pattern] = [utility, ratio]
+                              if ratio >= self._ratio:
+                                self._patterns[pattern] = [utility, ratio]
                         if len(primary) > 0:
                             new_collections.append([beta, projected_db, primary, secondary])
 
@@ -585,11 +562,11 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
-        self.start = time.time()
-        self.Patterns = {}
-        self.rename = {}
-        self.allStore = {}
-        self.ratio = float(self.ratio)
+        self._start = time.time()
+        self._patterns = {}
+        self._rename = {}
+        self._allStore = {}
+        self._ratio = float(self._ratio)
 
         fileData, primary, secondary = self._read_file()
 
@@ -597,11 +574,11 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
         self._search(collection)
 
-        self.memoryRSS = ps.memory_info().rss
-        self.memoryUSS = ps.memory_full_info().uss
+        self._memoryRSS = ps.memory_info().rss
+        self._memoryUSS = ps.memory_full_info().uss
 
         end = time.time()
-        self.runtime = end - self.start
+        self._runtime = end - self._start
         print("Relative High Utility patterns were generated successfully using parallelRHUIM algorithm")
 
     def save(self, outFile, fileFormat="csv"):
@@ -617,9 +594,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self.Patterns.items():
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
+        for x, y in self._patterns.items():
             patternsAndSupport = x.strip() + ":" + str(y)
             writer.write("%s \n" % patternsAndSupport)
     
@@ -636,7 +613,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         dataFrame = {}
         data = []
-        for a, b in self.Patterns.items():
+        for a, b in self._patterns.items():
             data.append([a.replace('\t', ' '), b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
 
@@ -650,7 +627,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         dict
             Maps each pattern (str, the items of the pattern joined by a tab character) to the utility and the utility ratio of the pattern (list of an int and a float).
         """
-        return self.Patterns
+        return self._patterns
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -660,7 +637,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         float
             Runtime in seconds.
         """
-        return self.runtime
+        return self._runtime
 
     def getMemoryRSS(self):
         """Return the resident set size (RSS) memory of the process after the last mining run.
@@ -670,7 +647,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         float
             Resident memory in bytes, including shared libraries.
         """
-        return self.memoryRSS
+        return self._memoryRSS
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -680,7 +657,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         float
             Memory in bytes that is private to the process.
         """
-        return self.memoryUSS
+        return self._memoryUSS
 
 
     def printResults(self):

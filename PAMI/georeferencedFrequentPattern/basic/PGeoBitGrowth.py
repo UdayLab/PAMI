@@ -13,7 +13,7 @@ except ImportError as _error:
 from PAMI import _databaseIO as _dbIO
 from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import FSPGrowth, _ab
 from PAMI.georeferencedFrequentPattern.basic._gfpFastIO import TokenTable, csr_transpose, remap
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 _DEB = np.uint64(0x03F79D71B4CA8B09)
 _TAB = np.zeros(64, dtype=np.int64)
@@ -338,6 +338,7 @@ def _mine_items(xs, tptr, titems, xptr, xtids, nptr, nbrs, minsup, tab, keep):
     return opar[:on], oitem[:on], osup[:on], nc, cpar[:cn], citem[:cn]
 
 
+@_deprecatedAttributes(chunkTimes='_chunkTimes', fastio='_fastIO', phases='_phases', threads='_threads')
 class PGeoBitGrowth(FSPGrowth):
     r"""Geo-referenced frequent pattern mining with the parallel GeoBit-growth (PGeoBit-growth) algorithm.
 
@@ -378,7 +379,7 @@ class PGeoBitGrowth(FSPGrowth):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -387,18 +388,6 @@ class PGeoBitGrowth(FSPGrowth):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    threads : int
-        Number of threads that mine the local bases.
-    fastIO : bool
-        Whether local text files are read by the compiled reader.
-    phases : dict
-        Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
-        :meth:`mine`, in seconds, with the numbers of chunks, tasks and threads.
-    chunkTimes : list of float
-        Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
 
     Validity constraints
     --------------------
@@ -489,8 +478,8 @@ class PGeoBitGrowth(FSPGrowth):
        :math:`p` that contain bit :math:`j`; a counting pass sizes the projected bases and a second pass fills them,
        after which they are merged and pushed on the stack.
     7. *Termination.* A task ends when its stack is empty. The nodes are decoded into patterns of item names, which
-       :meth:`getPatterns` returns with the frequent items; the times of the phases are stored in ``phases`` and the
-       time of every chunk in ``chunkTimes``.
+       :meth:`getPatterns` returns with the frequent items; the times of the phases are stored in ``_phases`` and the
+       time of every chunk in ``_chunkTimes``.
 
     *Pruning and invariant.* They are those of GeoBit-growth: an infrequent bit is dropped, since every superset of
     an infrequent pattern is infrequent, and a bit outside :math:`A_j` is dropped from the base of :math:`b_j`,
@@ -556,9 +545,9 @@ class PGeoBitGrowth(FSPGrowth):
     @_renamedParameters('fastio')
     def __init__(self, iFile, nFile, minSup, sep="\t", threads=None, fastIO=True):
         super().__init__(iFile, nFile, minSup, sep)
-        self.threads = int(threads or os.environ.get("GEOBIT_THREADS", 1))
-        self.fastio = fastIO
-        self.phases = {}
+        self._threads = int(threads or os.environ.get("GEOBIT_THREADS", 1))
+        self._fastIO = fastIO
+        self._phases = {}
 
     def _canReadFast(self):
         """True if both inputs are local text files with a one-byte separator, which the compiled reader parses."""
@@ -623,7 +612,7 @@ class PGeoBitGrowth(FSPGrowth):
         self._finalPatterns = {}
         T = time.time
         t0 = T()
-        tt, ids, ptr, nids, nptr_ = self._read_fast() if self.fastio and self._canReadFast() else self._read_pami()
+        tt, ids, ptr, nids, nptr_ = self._read_fast() if self._fastIO and self._canReadFast() else self._read_pami()
         t1 = T()
         m = len(ptr) - 1
         self._lno = m
@@ -664,7 +653,7 @@ class PGeoBitGrowth(FSPGrowth):
         cost = sup1 * (kprec + 1)
         items = np.nonzero(kprec > 0)[0]
         items = items[np.argsort(-cost[items], kind="stable")]
-        P = self.threads
+        P = self._threads
         target = max(1, cost[items].sum() // (P * 32))
         chunks, cur, acc = [], [], 0
         for x in items:
@@ -687,7 +676,7 @@ class PGeoBitGrowth(FSPGrowth):
         else:
             with ThreadPoolExecutor(P) as ex:
                 res = list(ex.map(run, chunks))
-        self.chunkTimes = [r[1] for r in res]
+        self._chunkTimes = [r[1] for r in res]
         res = [r[0] for r in res]
         t3 = T()
         out = {(fp[r],): int(sup1[r]) for r in range(len(fp))}
@@ -709,9 +698,9 @@ class PGeoBitGrowth(FSPGrowth):
                 self._countCandidates(int(nc))
         self._finalPatterns = {"\t".join(p): s for p, s in out.items()}
         t4 = T()
-        self.phases = {"read": t1 - t0, "prepare": t2 - t1, "mine": t3 - t2, "output": t4 - t3,
-                       "chunks": len(chunks), "tasks": int(len(items)), "work": float(sum(self.chunkTimes)),
-                       "maxChunk": float(max(self.chunkTimes, default=0.0)), "threads": P}
+        self._phases = {"read": t1 - t0, "prepare": t2 - t1, "mine": t3 - t2, "output": t4 - t3,
+                       "chunks": len(chunks), "tasks": int(len(items)), "work": float(sum(self._chunkTimes)),
+                       "maxChunk": float(max(self._chunkTimes, default=0.0)), "threads": P}
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
@@ -744,15 +733,16 @@ class PGeoBitGrowth1(PGeoBitGrowth):
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
     timeout : float or None
-        Not an argument of this constructor, which accepts only the arguments above. The limit is the attribute
-        ``timeout`` (2700 seconds, or the value of ``PAMI_MINING_TIMEOUT``), which may be assigned after
+        Not an argument of this constructor, which accepts neither ``timeout`` nor ``memoryLimitMB``. The limit is
+        the attribute ``timeout`` (2700 seconds, or the value of ``PAMI_MINING_TIMEOUT``), which may be assigned after
         construction or passed to :meth:`mine` as ``mine(timeout=...)``.
     memoryLimitMB : float or None
         Not an argument of this constructor. The limit is the attribute ``memoryLimitMB`` (None), which may be
         assigned after construction or passed to :meth:`mine` as ``mine(memoryLimitMB=...)``.
-    keepCandidates : bool
-        Not an argument of this constructor; the attribute ``keepCandidates`` (False) may be assigned after
-        construction.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the default of the class, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
@@ -761,18 +751,6 @@ class PGeoBitGrowth1(PGeoBitGrowth):
         of ``PAMI_MINING_TIMEOUT``, unless it is assigned after construction.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`); False unless it is assigned after construction.
-    threads : int
-        Number of threads, always 1.
-    fastIO : bool
-        Whether local text files are read by the compiled reader; always True.
-    phases : dict
-        Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
-        :meth:`mine`, in seconds, with the numbers of chunks, tasks and threads.
-    chunkTimes : list of float
-        Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
 
     Validity constraints
     --------------------
@@ -859,8 +837,8 @@ class PGeoBitGrowth1(PGeoBitGrowth):
        :math:`p` that contain bit :math:`j`; a counting pass sizes the projected bases and a second pass fills them,
        after which they are merged and pushed on the stack.
     7. *Termination.* A task ends when its stack is empty. The nodes are decoded into patterns of item names, which
-       :meth:`getPatterns` returns with the frequent items; the times of the phases are stored in ``phases`` and the
-       time of every chunk in ``chunkTimes``.
+       :meth:`getPatterns` returns with the frequent items; the times of the phases are stored in ``_phases`` and the
+       time of every chunk in ``_chunkTimes``.
 
     *Pruning and invariant.* They are those of GeoBit-growth: an infrequent bit is dropped, since every superset of
     an infrequent pattern is infrequent, and a bit outside :math:`A_j` is dropped from the base of :math:`b_j`,

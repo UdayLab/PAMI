@@ -30,10 +30,12 @@ from PAMI.periodicFrequentPattern.topk.kPFPMiner import abstract as _ab
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
+@_deprecatedAttributes(lno='_lno')
 class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     r"""Top-k periodic pattern mining with the kPFPMiner algorithm.
 
@@ -63,20 +65,15 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    lno : int
-        Largest timestamp of the database, set by :meth:`mine`; it ends the last period of every pattern.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -197,7 +194,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    lno = int()
+    _lno = int()
     _maximum = int()
 
     def __init__(self, iFile, k, sep='\t'):
@@ -256,7 +253,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 if bound is not None and per > bound:
                     return per
             cur = ts
-        return max(per, self.lno - cur)
+        return max(per, self._lno - cur)
 
     getPer_Sup = _deprecatedMethod('_getPerSup', 'getPer_Sup')
 
@@ -286,7 +283,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._tidList = {}
         self._finalPatterns = {}
         self._stamps = [int(line[0]) for line in self._Database]
-        self.lno = max(self._stamps, default=0)
+        self._lno = max(self._stamps, default=0)
         for row, line in enumerate(self._Database):
             for si in line[1:]:
                 self._tidList.setdefault(si, []).append(row)

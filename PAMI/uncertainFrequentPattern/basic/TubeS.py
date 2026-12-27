@@ -328,8 +328,10 @@ class _Tree(object):
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
+@_deprecatedAttributes(oFile='_oFile')
 class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
     r"""Frequent pattern mining in uncertain transactional databases with the TubeS algorithm.
 
@@ -359,7 +361,7 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -368,9 +370,6 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -537,7 +536,7 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
     _endTime = float()
     _minSup = float()
     _iFile = " "
-    oFile = " "
+    _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
@@ -764,8 +763,8 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)

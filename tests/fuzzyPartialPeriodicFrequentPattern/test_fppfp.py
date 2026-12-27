@@ -36,7 +36,7 @@ RUNNING_EXAMPLE = """\
 def _keepCandidates(monkeypatch):
     """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
     from PAMI._candidatePatterns import CandidatePatternsMixin
-    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+    monkeypatch.setattr(CandidatePatternsMixin, '_keepCandidates', True)
 
 def _write(tmp_path, text, name='db.txt'):
     path = tmp_path / name
@@ -122,7 +122,7 @@ def test_running_example(tmp_path, miner):
         frozenset(['a.UH']): (5.57, 8),
         frozenset(['d.UH', 'a.UH']): (2.84, 3),
     }
-    assert obj.representativeTerms['c'] == 'c.UH'            # tie with c.UH4SG: the higher term wins
+    assert obj._representativeTerms['c'] == 'c.UH'            # tie with c.UH4SG: the higher term wins
 
 
 def test_running_example_search_space(tmp_path):

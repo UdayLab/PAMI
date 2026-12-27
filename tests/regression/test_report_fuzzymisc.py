@@ -55,8 +55,8 @@ def test_misc47_gtcp_coverage_starts_from_cleared_bits(tmp_path, monkeypatch):
     miner = _gtcp(str(tmp_path / "graphs.txt"))
     _quiet(miner.mine)
     monkeypatch.setattr(module, "bitarray", uninitialised)
-    assert miner.patternCoverage([1]) == miner.Df[1]
-    assert miner.patternCoverage([1]).count() < len(miner.Sf)
+    assert miner.patternCoverage([1]) == miner._df[1]
+    assert miner.patternCoverage([1]).count() < len(miner._sf)
 
 
 def test_misc44_muse_reports_its_memory(tmp_path):

@@ -40,9 +40,12 @@ import psutil
 import sys
 import validators
 from urllib.request import urlopen
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
+@_deprecatedAttributes(endTime='_endTime', finalPatterns='_finalPatterns', iFile='_iFile', memoryRSS='_memoryRSS',
+                       memoryUSS='_memoryUSS', minUtil='_minUtil', nFile='_nFile', oFile='_oFile', sep='_sep',
+                       startTime='_startTime')
 class utilityPatterns(ABC):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
@@ -103,16 +106,16 @@ class utilityPatterns(ABC):
 
         """
 
-        self.iFile = iFile
-        self.sep = sep
-        self.nFile = nFile
-        self.minUtil = minUtil
-        self.oFile = " "
-        self.finalPatterns = {}
-        self.startTime = float()
-        self.endTime = float()
-        self.memoryUSS = float()
-        self.memoryRSS = float()
+        self._iFile = iFile
+        self._sep = sep
+        self._nFile = nFile
+        self._minUtil = minUtil
+        self._oFile = " "
+        self._finalPatterns = {}
+        self._startTime = float()
+        self._endTime = float()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
 
     @abstractmethod
     def startMine(self):

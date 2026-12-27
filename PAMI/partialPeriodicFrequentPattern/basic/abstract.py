@@ -66,17 +66,17 @@ class partialPeriodicPatterns(ABC):
         :type minSup: float/int
         """
 
-        self._partialPeriodicPatterns__iFile = iFile
-        self._partialPeriodicPatterns__minSup = minSup
-        self._partialPeriodicPatterns__maxPer = maxPer
-        self._partialPeriodicPatterns__minPR = minPR
-        self._partialPeriodicPatterns__sep = sep
-        self._partialPeriodicPatterns__startTime = float()
-        self._partialPeriodicPatterns__endTime = float()
-        self._partialPeriodicPatterns__memoryUSS = float()
-        self._partialPeriodicPatterns__memoryRSS = float()
-        self._partialPeriodicPatterns__finalPatterns = {}
-        self._partialPeriodicPatterns__oFile = ' '
+        self._iFile = iFile
+        self._minSup = minSup
+        self._maxPer = maxPer
+        self._minPR = minPR
+        self._sep = sep
+        self._startTime = float()
+        self._endTime = float()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._finalPatterns = {}
+        self._oFile = ' '
 
     @abstractmethod
     def startMine(self):

@@ -71,6 +71,8 @@ which refers to the last call of ``mine()``.
    * - ``getCandidatePatterns()``
      - the distinct candidates of the last run, rejected ones included, if the miner was built with
        ``keepCandidates=True``; otherwise a warning is issued and the list is empty
+   * - ``getParameters()``
+     - new dict of the parameters given to the constructor, by canonical name (:ref:`parameters-names`)
    * - ``getEnergyConsumed()``
      - energy of the last run in joules, or ``None`` before mining
    * - ``getEnergyMethod()``
@@ -298,7 +300,7 @@ and the parameters that are shared by the algorithm classes have the following m
    * - ``keepCandidates``
      - ``None``
      - keep the tested candidates, so that ``getCandidatePatterns()`` can return them; their number is counted in
-       either case. ``None`` keeps the class default, the class attribute ``keepCandidates``, which is ``False``
+       either case. ``None`` keeps the default of the class, which is ``False``
 
 The limits can also be given to a single call, as in ``miner.mine(timeout=60)``, in which case they override the
 values of the constructor for that call.
@@ -306,12 +308,13 @@ values of the constructor for that call.
 Attributes
 ~~~~~~~~~~
 
-The public attributes are ``verbose``, ``timeout``, ``memoryLimitMB`` and ``keepCandidates``, which hold the options
-of the constructor. The state of a run is held in protected attributes, which a caller should read only through the
-methods above: ``_iFile``, ``_sep``, ``_minSupInput`` (the value given by the user, kept so that repeated runs use the
-same threshold), ``_minSup`` (the internal value after ``mine()``), ``_finalPatterns``, ``_oFile``, ``_startTime``,
-``_endTime``, ``_memoryUSS`` and ``_memoryRSS``. Algorithms with further thresholds hold them likewise, as
-``_maxPer`` and ``_maxPerInput`` in PFP-growth.
+The public attributes are ``timeout`` and ``memoryLimitMB``, which hold the limits of ``mine()`` and can be assigned.
+All parameters of the constructor are returned by ``getParameters()`` (:ref:`parameters-names`). The state of a run is
+held in protected attributes, which a caller should read only through the methods above: ``_iFile``, ``_sep``,
+``_minSupInput`` (the value given by the user, kept so that repeated runs use the same threshold), ``_minSup`` (the
+internal value after ``mine()``), ``_finalPatterns``, ``_oFile``, ``_startTime``, ``_endTime``, ``_memoryUSS`` and
+``_memoryRSS``. Algorithms with further thresholds hold them likewise, as ``_maxPer`` and ``_maxPerInput`` in
+PFP-growth.
 
 The methods ``save`` and ``getPatterns``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

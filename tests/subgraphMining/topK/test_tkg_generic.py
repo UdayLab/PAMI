@@ -25,8 +25,8 @@ class TestTKG(unittest.TestCase):
     def test_initialization(self):
         self.generate_graph_data()
         tkg = TKG(iFile=self.input_file, k=3)
-        self.assertEqual(tkg.iFile, self.input_file)
-        self.assertEqual(tkg.k, 3)
+        self.assertEqual(tkg._iFile, self.input_file)
+        self.assertEqual(tkg._k, 3)
 
     def test_mine(self):
         self.generate_graph_data()

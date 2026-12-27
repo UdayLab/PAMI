@@ -1,6 +1,7 @@
 """Per-invocation wall-clock and process RSS limits for PAMI miners."""
 
 from PAMI._energy import EnergyMeter as _EnergyMeter
+from PAMI._parameterNames import constructorParameters as _constructorParameters
 import inspect
 import math
 import os
@@ -151,8 +152,8 @@ def _timed(method):
         active = getattr(_state, 'miner', None)
         if active is self:
             return method(self, *args, **kwargs)
-        seconds = _seconds(self.timeout if timeout is _USE_INSTANCE else timeout)
-        memory = _memory_limit(self.memoryLimitMB if memoryLimitMB is _USE_INSTANCE else memoryLimitMB)
+        seconds = _seconds(self._timeout if timeout is _USE_INSTANCE else timeout)
+        memory = _memory_limit(self._memoryLimitMB if memoryLimitMB is _USE_INSTANCE else memoryLimitMB)
         _state.miner = self
         meter = _EnergyMeter().start()
         try:
@@ -176,13 +177,65 @@ def _timed(method):
     return _with_limit_signature(timed, method, _USE_INSTANCE, _USE_INSTANCE)
 
 
-class MiningTimeoutMixin:
-    """Accept timeout in seconds at construction or on a mining call, and report the energy of the last run."""
+class _ConstructorSignature:
+    """The signature of a class, read from its ``__init__``: :func:`inspect.signature` would otherwise show the
+    ``(*args, **kwargs)`` of :meth:`MiningTimeoutMixin.__new__`."""
 
-    timeout = DEFAULT_TIMEOUT
-    memoryLimitMB = None
+    def __get__(self, instance, owner):
+        signature = inspect.signature(owner.__init__)
+        return signature.replace(parameters=list(signature.parameters.values())[1:])
+
+
+class MiningTimeoutMixin:
+    """Accept timeout in seconds at construction or on a mining call, report the energy of the last run, and return
+    the parameters given to the constructor."""
+
+    _timeout = DEFAULT_TIMEOUT
+    _memoryLimitMB = None
     _energy = None
     _energyMethod = None
+    __signature__ = _ConstructorSignature()
+
+    def __new__(cls, *args, **kwargs):
+        # the arguments as the user gave them, before any constructor converts them (see getParameters)
+        self = super().__new__(cls)
+        self._constructorArguments = (args, kwargs)
+        return self
+
+    @property
+    def timeout(self):
+        """Time limit of one call of ``mine()``, in seconds; None means no limit."""
+        return self._timeout
+
+    @timeout.setter
+    def timeout(self, value):
+        self._timeout = _seconds(value)
+
+    @property
+    def memoryLimitMB(self):
+        """Limit of the resident memory of the process during ``mine()``, in mebibytes; None means no limit."""
+        return self._memoryLimitMB
+
+    @memoryLimitMB.setter
+    def memoryLimitMB(self, value):
+        self._memoryLimitMB = _memory_limit(value)
+
+    def getParameters(self):
+        """Return the parameters of the constructor and their values.
+
+        The values are those given by the user, before the algorithm converts them, and the default value for a
+        parameter that was not given; a parameter given by a deprecated name is listed under its canonical name.
+        The default of ``timeout`` is the time limit in effect, which the environment variable
+        ``PAMI_MINING_TIMEOUT`` can set. The dict is new in every call, whereas the values are not copied.
+
+        :return: {canonical parameter name: value}, in the order of the signature
+        :rtype: dict
+        """
+        args, kwargs = self._constructorArguments
+        parameters = _constructorParameters(type(self), args, kwargs)
+        if 'timeout' in parameters and 'timeout' not in kwargs:             # a keyword-only parameter
+            parameters['timeout'] = self._timeout
+        return parameters
 
     def getEnergyConsumed(self):
         """Return the energy consumed by the latest mining run, in joules (None before mining).
@@ -222,8 +275,8 @@ class MiningTimeoutMixin:
             seconds = _configured_timeout() if timeout is _USE_INSTANCE else _seconds(timeout)
             memory = _memory_limit(memoryLimitMB)
             original_init(self, *args, **kwargs)
-            self.timeout = seconds
-            self.memoryLimitMB = memory
+            self._timeout = seconds
+            self._memoryLimitMB = memory
 
         if "timeout" not in inspect.signature(original_init).parameters:
             cls.__init__ = _with_limit_signature(init, original_init, DEFAULT_TIMEOUT, None)

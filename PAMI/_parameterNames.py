@@ -37,8 +37,8 @@ import sys
 import warnings
 
 __all__ = ['ALIASES', 'CLASS_SPECIFIC_ALIASES', 'CONCEPTS', 'DATABASE_PARAMETERS', 'FILE_PARAMETERS',
-           'canonicalName', 'classAliases', 'deprecatedMethod', 'parameterAliases', 'renamedParameters',
-           'warnDeprecated', 'withAliases']
+           'canonicalName', 'classAliases', 'constructorParameters', 'deprecatedAttributes', 'deprecatedMethod',
+           'parameterAliases', 'renamedParameters', 'warnDeprecated', 'withAliases']
 
 #: The deprecated name of a parameter -> its canonical name, for the names that have one meaning in every algorithm.
 ALIASES = {
@@ -239,6 +239,122 @@ def deprecatedMethod(newName, oldName):
     method.__doc__ = f"Deprecated alias of {target}, kept so that existing code keeps working."
     method._deprecatedAliasOf = newName
     return method
+
+
+#: (private attribute, public method that returns the same information), for the messages of the deprecated attributes
+_PUBLIC_METHODS = (
+    ('_patterns', 'getPatterns'), ('_finalPatterns', 'getPatterns'), ('_frequentPatterns', 'getPatterns'),
+    ('_frequentSubgraphs', 'getPatterns'), ('_kSubgraphs', 'getKSubgraphs'), ('_runtime', 'getRuntime'),
+    ('_runTime', 'getRuntime'), ('_memoryUSS', 'getMemoryUSS'), ('_memoryRSS', 'getMemoryRSS'),
+)
+
+
+def _deprecatedAttribute(oldName, newName):
+    """The read-only property ``oldName`` of :func:`deprecatedAttributes`, which reads ``newName``."""
+
+    def attribute(self):
+        value = getattr(self, newName)
+        cls = type(self)
+        method = dict(_PUBLIC_METHODS).get(newName)
+        parameter = canonicalName(oldName.removesuffix('Input'), cls)
+        if method is not None and callable(getattr(cls, method, None)):
+            advice = f"use {method}() instead."
+        elif parameter in inspect.signature(cls).parameters:
+            advice = f"use getParameters()[{parameter!r}] instead, the value given to the constructor."
+        else:
+            advice = "it is an internal variable of the algorithm and has no public replacement."
+        warnings.warn(f"{cls.__name__}.{oldName} is deprecated and will be removed in a future version; {advice}",
+                      DeprecationWarning, stacklevel=2)
+        return value
+
+    attribute.__name__ = oldName
+    # ':meta private:' keeps the deprecated names out of the API reference
+    attribute.__doc__ = "Deprecated read-only alias of an internal variable.\n\n:meta private:"
+    return property(attribute)
+
+
+def deprecatedAttributes(**names):
+    """Decorate a class whose public instance attributes have become private, so that the old names can still be read.
+
+    Each old name becomes a read-only property that returns the private attribute and emits one
+    :class:`DeprecationWarning`, which names the old attribute and the public method that replaces it, if there is
+    one; assigning to it raises :class:`AttributeError`. The pairs are recorded in the immutable class attribute
+    ``_deprecatedAttributes``, and subclasses inherit the properties.
+
+    Parameters
+    ----------
+    **names : str
+        The old, public name of each attribute and its private name, as ``oFile='_oFile'``.
+
+    Returns
+    -------
+    collections.abc.Callable
+        The decorator, which returns the class itself.
+
+    Raises
+    ------
+    ValueError
+        If the class still defines one of the old names.
+
+    Examples
+    --------
+    >>> import warnings
+    >>> from PAMI._parameterNames import deprecatedAttributes
+    >>> @deprecatedAttributes(count='_count')
+    ... class Miner:
+    ...     def __init__(self):
+    ...         self._count = 3
+    >>> with warnings.catch_warnings(record=True) as caught:
+    ...     warnings.simplefilter('always')
+    ...     Miner().count
+    3
+    >>> len(caught)
+    1
+    """
+
+    def decorate(cls):
+        for old, new in names.items():
+            if old in cls.__dict__:
+                raise ValueError(f"{cls.__name__} still defines {old!r}")
+            setattr(cls, old, _deprecatedAttribute(old, new))
+        cls._deprecatedAttributes = tuple(names.items())
+        return cls
+
+    return decorate
+
+
+def constructorParameters(algorithm, args, kwargs):
+    """Return {canonical parameter name: value} of a constructor called with ``args`` and ``kwargs``.
+
+    A parameter that was not given has its default value, and one given by a deprecated name is listed under its
+    canonical name. The values are not copied.
+
+    Parameters
+    ----------
+    algorithm : type
+        The class whose constructor was called.
+    args : tuple
+        The positional arguments, without the instance.
+    kwargs : dict
+        The keyword arguments.
+
+    Returns
+    -------
+    dict
+        The parameters, a new dict in the order of the signature.
+    """
+    aliases = parameterAliases(algorithm.__init__)
+    signature = inspect.signature(algorithm)
+    bound = signature.bind(*args, **{aliases.get(name, name): value for name, value in kwargs.items()})
+    bound.apply_defaults()
+    values = {}
+    for name, value in bound.arguments.items():
+        kind = signature.parameters[name].kind
+        if kind is inspect.Parameter.VAR_KEYWORD:
+            values.update(value)
+        elif kind is not inspect.Parameter.VAR_POSITIONAL:
+            values[name] = value
+    return values
 
 
 def _owner(function, args):

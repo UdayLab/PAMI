@@ -229,6 +229,21 @@ become private (``_sortTransaction``), again with a deprecated public alias. Two
 their papers although they are not in camel case, namely ``MIS``, the file of the minimum item supports of CFPGrowth,
 CFPGrowthPlus and MSECLAT, and ``X``, the scaling factor of MMSBprefixSpan.
 
+The method ``getParameters()`` of every algorithm returns the parameters of its constructor as a new dict, which maps
+each canonical name to the value given by the user, before any conversion, or to the default value. A value given by a
+deprecated name is listed under the canonical name, and a data frame is not copied. The variables of an algorithm,
+in contrast, are private: a former public attribute, such as ``minSup`` of GSpan or ``Patterns`` of gPPMiner, can still
+be read, with a :class:`DeprecationWarning` that names the method to use instead, but it can no longer be assigned.
+Only ``timeout`` and ``memoryLimitMB`` remain public attributes, which can be assigned after construction and are then
+checked as in the constructor.
+
+.. code-block:: python
+
+   >>> from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+   >>> parameters = PFPGrowth('temporal.txt', minSup=0.5, maxPer=3, timeout=60).getParameters()
+   >>> parameters['minSup'], parameters['maxPer'], parameters['timeout'], parameters['memoryLimitMB']
+   (0.5, 3, 60, None)
+
 .. _parameters-constraints:
 
 Validity constraints

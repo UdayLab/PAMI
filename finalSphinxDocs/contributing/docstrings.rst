@@ -41,9 +41,9 @@ extended summary          yes         the problem, the idea of the algorithm, an
 ``Parameters``            yes         every argument of the constructor, including ``verbose`` where the constructor
                                       takes it, ``timeout``, ``memoryLimitMB`` and ``keepCandidates``; the format of the
                                       input database
-``Attributes``            yes         the public attributes of an instance: ``timeout``, ``memoryLimitMB``,
-                                      ``keepCandidates``, ``verbose`` where the constructor takes it (the miners of
-                                      ``frequentPattern``), and any attribute of the algorithm itself
+``Attributes``            if any      the public attributes of an instance, which are ``timeout`` and
+                                      ``memoryLimitMB``; every other variable of an algorithm is private and is read
+                                      through a public method such as ``getParameters()``
 ``Validity constraints``  yes         the valid values of every parameter, in an ``important`` box; generated from
                                       ``PAMI/constraints.py`` by ``python tools/docs/constraints.py``, never written by
                                       hand
@@ -93,7 +93,7 @@ Template of a class
            Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
        keepCandidates : bool or None, default=None
            True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return
-           them, and False does not keep them; None, the default, takes the class attribute ``keepCandidates``,
+           them, and False does not keep them; None, the default, takes the default of the class,
            which is False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
        Validity constraints

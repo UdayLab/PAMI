@@ -23,7 +23,7 @@ from deprecated import deprecated as _deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.frequentPattern.basic import abstract as _abstract
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 Pattern = Tuple[int, ...]            # a pattern of encoded items
 
@@ -120,6 +120,7 @@ class _CandidateDecoder:
             store.setdefault(tuple([names[i] for i in pattern]), None)
 
 
+@_deprecatedAttributes(verbose='_verbose')
 class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
     """Base class of the frequent-pattern miners: the public interface shared by all of them.
 
@@ -158,7 +159,7 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
 
     def __init__(self, iFile, minSup, sep: str = '\t', *, verbose: bool = True) -> None:
         super().__init__(iFile, minSup, sep)
-        self.verbose = verbose
+        self._verbose = verbose
         self._minSupInput = minSup
         self._finalPatterns: Dict = {}
         self._database = None
@@ -245,7 +246,7 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
         process = _psutil.Process(_os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        if self.verbose:
+        if self._verbose:
             print(self._message.format(name=self._name))
 
     @_deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")

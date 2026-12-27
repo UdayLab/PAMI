@@ -5,12 +5,16 @@
 - no class of PAMI holds a mutable container (dict, list, set, ...) as a class attribute, which every instance would
   share until it assigns its own; such containers are created per instance in ``__init__``;
 - every algorithm of the registry has ``getPatterns()``; before ``mine()`` it returns an empty dict that belongs to
-  the instance, and two instances constructed on the example database of the algorithm share no container.
+  the instance, and two instances constructed on the example database of the algorithm share no container;
+- no algorithm class, nor an abstract base class of one, assigns a public instance attribute; a former public name is a
+  read-only property that emits one DeprecationWarning;
+- every algorithm returns the parameters of its constructor by ``getParameters()``.
 """
 import ast
 import contextlib
 import doctest
 import importlib
+import inspect
 import io
 import os
 import threading
@@ -20,6 +24,7 @@ from pathlib import Path
 import pytest
 
 import PAMI
+from PAMI._families import FAMILIES
 from PAMI.agent._registry import registry
 
 ROOT = Path(PAMI.__file__).resolve().parent
@@ -188,6 +193,17 @@ def _examples(cls, skipped=False):
             for e in t.examples if skipped or not e.options.get(doctest.SKIP)]
 
 
+def _instance(cls, entry, folder):
+    """A new instance of the algorithm ``cls``, from its docstring example or the correctness benchmark."""
+    examples = _examples(cls)
+    miner = _construct(cls, examples, folder) if examples else None
+    if miner is None and entry["backend"] == "spark":      # constructing does not start Spark
+        miner = _construct(cls, _examples(cls, skipped=True), folder)
+    if miner is None and entry["benchmarkType"]:           # the example shows a related class only
+        miner = _benchmarkInstance(cls, entry, folder)
+    return miner
+
+
 def _containers(obj):
     return {name: value for name, value in vars(obj).items() if isinstance(value, (dict, list, set))}
 
@@ -198,18 +214,8 @@ def test_instances_share_no_state(tmp_path):
         if not entry["available"]:
             continue
         cls = _load(algorithmId)
-        examples = _examples(cls)
-
-        def build():
-            miner = _construct(cls, examples, tmp_path) if examples else None
-            if miner is None and entry["backend"] == "spark":      # constructing does not start Spark
-                miner = _construct(cls, _examples(cls, skipped=True), tmp_path)
-            if miner is None and entry["benchmarkType"]:     # the example shows a related class only
-                miner = _benchmarkInstance(cls, entry, tmp_path)
-            return miner
-
         try:
-            first, second = build(), build()
+            first, second = _instance(cls, entry, tmp_path), _instance(cls, entry, tmp_path)
         except Exception as error:
             problems.append(f"{algorithmId}: example does not construct: {type(error).__name__}: {error}")
             continue
@@ -239,7 +245,7 @@ def test_instances_share_no_state(tmp_path):
             problems.append(f"{algorithmId}: getPatterns() before mine() returned {patterns!r:.60}")
             continue
         patterns["changed by the first instance"] = 1
-        third = build()
+        third = _instance(cls, entry, tmp_path)
         with contextlib.redirect_stdout(io.StringIO()):
             if third.getPatterns() or second.getPatterns():
                 problems.append(f"{algorithmId}: a change to the result of one instance is seen by another")
@@ -278,3 +284,208 @@ def test_two_miners_in_two_threads_do_not_interfere(tmp_path):
             [t.start() for t in threads]
             [t.join() for t in threads]
             assert parallel == sequential, cls.__name__
+
+
+# ----------------------------------------------------------------------------------------- private attributes
+
+ENTRY_POINTS = {"mine", "startMine", "Mine", "run", "getPatterns"}
+# search engines and worker threads that a miner calls: they are internal helper classes, not algorithms
+HELPERS = {"_Vertical", "_VerticalPar", "GFPBitDFS", "GFPCBitDFS", "GFPTidDFS", "GFPBitDFSPlus", "GFPCBitDFSPlus",
+           "GFPTidDFSPlus", "DfsThread"}
+ENGINE_MODULES = {"_gfpVerticalCore.py", "_gfpVerticalParCore.py", "DFSThread.py"}
+
+
+def _minerClasses():
+    """(path, class) of the algorithm classes and their abstract bases in the pattern families, from the source."""
+    classes = []
+    for family in FAMILIES:
+        for path in sorted((ROOT / family).rglob("*.py")):
+            if ".ipynb_checkpoints" in path.parts:
+                continue
+            for node in ast.parse(path.read_text(encoding="utf-8", errors="replace")).body:
+                if isinstance(node, ast.ClassDef) and not (path.name in ENGINE_MODULES and node.name in HELPERS):
+                    classes.append((path, node))
+    names, size = set(), -1
+    while len(names) != size:                             # a class is a miner also if one of its bases is
+        size = len(names)
+        for path, node in classes:
+            bases = {ast.unparse(b).split(".")[-1] for b in node.bases}
+            methods = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
+            abstract = "abstract" in path.stem and bases & {"ABC", "_ABC"}
+            if methods & ENTRY_POINTS or abstract or bases & (names | {"CandidatePatternsMixin"}):
+                names.add(node.name)
+    return [(path, node) for path, node in classes if node.name in names]
+
+
+def test_no_miner_assigns_a_public_attribute():
+    miners, found = _minerClasses(), []
+    for path, cls in miners:
+        for method in (n for n in cls.body if isinstance(n, ast.FunctionDef) and n.args.args):
+            me = method.args.args[0].arg
+            for n in ast.walk(method):
+                if isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del)) \
+                        and isinstance(n.value, ast.Name) and n.value.id == me \
+                        and (not n.attr.startswith("_") or "__" in n.attr.lstrip("_")):
+                    found.append(f"{_relative(path)}:{n.lineno} {cls.name}.{n.attr}")
+    assert len(miners) > 200
+    assert not found, "public or externally mangled attributes assigned by miners:\n" + "\n".join(found)
+
+
+def test_deprecated_attributes_refer_to_private_attributes_of_the_module():
+    """Also for the classes that cannot be imported here: each alias names a private attribute that the module uses."""
+    pairs, problems = 0, []
+    for path, cls in _minerClasses():
+        for decorator in cls.decorator_list:
+            if isinstance(decorator, ast.Call) and ast.unparse(decorator.func) == "_deprecatedAttributes":
+                own = {n.attr for n in ast.walk(cls) if isinstance(n, ast.Attribute)} | \
+                      {t.id for n in cls.body if isinstance(n, ast.Assign) for t in n.targets
+                       if isinstance(t, ast.Name)}
+                for keyword in decorator.keywords:
+                    pairs += 1
+                    if not keyword.value.value.startswith("_") or keyword.value.value not in own or keyword.arg in own:
+                        problems.append(f"{_relative(path)} {cls.name}.{keyword.arg}")
+    assert pairs > 250
+    # the names of a module-level object or of a helper object may equal an old name (self._dataset.strToint)
+    allowed = {"items", "strToint", "intTostr", "runtime"}
+    assert not [p for p in problems if p.rsplit(".", 1)[1] not in allowed], problems
+
+
+def _aliases(cls):
+    """{old name: private name} of a class and its bases."""
+    pairs = {}
+    for klass in reversed(cls.__mro__):
+        pairs.update(vars(klass).get("_deprecatedAttributes", ()))
+    return pairs
+
+
+def test_old_attribute_names_are_deprecated_read_only_aliases(tmp_path):
+    checked, problems = 0, []
+    for algorithmId, entry in _entries():
+        if not entry["available"]:
+            continue
+        cls = _load(algorithmId)
+        miner = _instance(cls, entry, tmp_path)
+        aliases = _aliases(cls)
+        assert "keepCandidates" in aliases, algorithmId
+        for old, new in aliases.items():
+            if not hasattr(miner, new):                   # assigned by mine() only
+                setattr(miner, new, object())
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                value = getattr(miner, old)
+            if value is not getattr(miner, new):
+                problems.append(f"{algorithmId}.{old} differs from {new}")
+            if [w.category for w in caught] != [DeprecationWarning] or caught[0].filename != __file__ \
+                    or f"{type(miner).__name__}.{old} is deprecated" not in str(caught[0].message):
+                problems.append(f"{algorithmId}.{old}: warnings {[str(w.message) for w in caught]}")
+            try:
+                setattr(miner, old, None)
+                problems.append(f"{algorithmId}.{old} can be assigned")
+            except AttributeError:
+                pass
+            checked += 1
+    assert not problems, "\n".join(problems)
+    assert checked >= 200, f"only {checked} deprecated names were checked"
+
+
+def test_the_code_of_PAMI_does_not_use_the_old_names(tmp_path, monkeypatch):
+    """The docstring examples, which mine and save, emit no DeprecationWarning of PAMI from a line of PAMI."""
+    monkeypatch.chdir(tmp_path)
+    checked, found = 0, set()
+    for algorithmId, entry in _entries():
+        if not entry["available"] or entry["backend"] == "spark":
+            continue
+        examples = _examples(_load(algorithmId))
+        with warnings.catch_warnings(record=True) as caught, contextlib.redirect_stdout(io.StringIO()):
+            warnings.simplefilter("always")
+            namespace = {"__name__": "__example__"}
+            for source in examples:
+                exec(compile(source, "<example>", "exec"), namespace)
+        checked += bool(examples)
+        found |= {f"{w.filename}:{w.lineno} {w.message}" for w in caught
+                  if issubclass(w.category, DeprecationWarning) and w.filename.startswith(str(ROOT))
+                  and "will be removed in a future version" in str(w.message)}
+    assert not found, "\n".join(sorted(found))
+    assert checked >= 100, f"only {checked} examples were run"
+
+
+def test_messages_of_the_deprecated_attributes():
+    from PAMI._parameterNames import deprecatedAttributes
+
+    @deprecatedAttributes(runtime="_runtime", minsup="_minSup", tree="_tree")
+    class Miner:
+        def __init__(self, minSup):
+            self._runtime, self._minSup, self._tree = 1.0, minSup, None
+
+        def getRuntime(self):
+            return self._runtime
+
+    for name, advice in (("runtime", "use getRuntime() instead"), ("minsup", "use getParameters()['minSup'] instead"),
+                         ("tree", "no public replacement")):
+        with pytest.warns(DeprecationWarning) as caught:
+            getattr(Miner(3), name)
+        assert len(caught) == 1 and advice in str(caught[0].message)
+    assert Miner._deprecatedAttributes == (("runtime", "_runtime"), ("minsup", "_minSup"), ("tree", "_tree"))
+
+
+def test_the_limits_are_checked_on_assignment():
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    miner = FPGrowth("db.txt", 2)
+    miner.timeout, miner.memoryLimitMB = 60, None
+    assert miner.timeout == 60 and miner.memoryLimitMB is None
+    with pytest.raises(ValueError):
+        miner.timeout = -1
+    with pytest.raises(TypeError):
+        miner.memoryLimitMB = "10"
+    assert miner.timeout == 60
+
+
+# --------------------------------------------------------------------------------------------- getParameters()
+
+def test_every_algorithm_returns_its_parameters(tmp_path, monkeypatch):
+    checked, problems = 0, []
+    monkeypatch.chdir(tmp_path)
+    for algorithmId, entry in _entries():
+        if not entry["available"]:
+            continue
+        cls = _load(algorithmId)
+        miner = _instance(cls, entry, tmp_path)
+        parameters = miner.getParameters()
+        signature = inspect.signature(cls).parameters
+        expected = [p.name for p in signature.values() if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+        if list(parameters)[:len(expected)] != expected or parameters is miner.getParameters():
+            problems.append(f"{algorithmId}: {list(parameters)} instead of {expected}")
+        # a second object constructed with the parameters of the first one has the same parameters
+        if all(not isinstance(v, str) or not name.endswith("File") or os.path.exists(v)
+               for name, v in parameters.items()):
+            with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()):
+                warnings.simplefilter("error", DeprecationWarning)
+                again = cls(**parameters).getParameters()
+            if any(again[name] is not value and again[name] != value for name, value in parameters.items()):
+                problems.append(f"{algorithmId}: {again} instead of {parameters}")
+            checked += 1
+    assert not problems, "\n".join(problems)
+    assert checked >= 100, f"only {checked} algorithms were constructed again"
+
+
+def test_getParameters_returns_the_values_of_the_user(monkeypatch):
+    import copy
+    import pickle
+    import pandas as pd
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    from PAMI.partialPeriodicPattern.basic.PPPGrowth import PPPGrowth
+    with pytest.warns(DeprecationWarning):
+        miner = PPPGrowth("db.txt", 0.5, period="3", timeout=60)
+    expected = {"iFile": "db.txt", "minPS": 0.5, "maxPer": "3", "sep": "\t", "timeout": 60, "memoryLimitMB": None,
+                "keepCandidates": None}
+    assert miner.getParameters() == expected
+    miner.getParameters()["minPS"] = 1
+    assert miner.getParameters() == copy.copy(miner).getParameters() == expected
+    assert pickle.loads(pickle.dumps(miner)).getParameters() == expected
+    frame = pd.DataFrame({"Transactions": [["a", "b"], ["a"]]})
+    monkeypatch.setenv("PAMI_MINING_TIMEOUT", "7")
+    miner = FPGrowth(frame, 1, verbose=False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        miner.mine()
+    parameters = miner.getParameters()
+    assert parameters["iFile"] is frame and parameters["minSup"] == 1 and parameters["timeout"] == 7

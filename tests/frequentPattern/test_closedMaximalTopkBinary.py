@@ -30,7 +30,7 @@ REPRESENTATIONS = {'sets': 0, 'automatic': _tidsets._bitsetRatio, 'bitsets': 10 
 def _keepCandidates(monkeypatch):
     """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
     from PAMI._candidatePatterns import CandidatePatternsMixin
-    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+    monkeypatch.setattr(CandidatePatternsMixin, '_keepCandidates', True)
 
 def database(seed, density):
     rng = random.Random(seed)

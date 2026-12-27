@@ -18,7 +18,7 @@ from PAMI.subgraphMining.basic.extendedEdge import ExtendedEdge as _ExtendedEdge
 from PAMI.subgraphMining.basic.graph import Graph as _Graph
 from PAMI.subgraphMining.basic.vertex import Vertex as _Vertex
 from PAMI.subgraphMining.basic.edge import Edge as _Edge
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 # gSpan's minimum-DFS-code test (isCanonical) depends only on its argument, so one instance without mining state
 # serves every Muse object
@@ -177,6 +177,9 @@ def karpLubyEstimate(clauses, probabilities, samples, rng):
     return z * successes / samples
 
 
+@_deprecatedAttributes(F='_f', approximateComputations='_approximateComputations', delta='_delta',
+                       epsilon='_epsilon', exactComputations='_exactComputations', graphCount='_graphCount',
+                       graphDatabase='_graphDatabase', minsup='_minSup', mode='_mode', seed='_seed')
 class Muse(CandidatePatternsMixin, _ab._MUSE):
     r"""Frequent subgraph mining in uncertain graph databases with the MUSE algorithm.
 
@@ -204,7 +207,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -213,20 +216,6 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    graphDatabase : list of UncertainGraph
-        The uncertain graphs read by the constructor.
-    graphCount : int
-        Number of uncertain graphs read by the constructor, :math:`|D|`.
-    F : set of tuple
-        The patterns found by the last call of :meth:`mine` (see Notes for the format).
-    minSup, epsilon, delta, mode, seed
-        The arguments of the last call of :meth:`mine`.
-    exactComputations, approximateComputations : int
-        Number of occurrence probabilities :math:`P(S \sqsubseteq G)` computed exactly and by the Monte-Carlo
-        estimator in the last call of :meth:`mine` (one per pattern and graph that contains an embedding).
 
     Validity constraints
     --------------------
@@ -361,7 +350,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     2, all edge labels 0). Graph 0 has the vertices 1, 2, 2, 1 and the edges 0-1 (0.5), 1-2 (0.5) and 0-3 (1.0);
     graph 1 has the vertices 1, 2, 2 and the edges 0-1 (0.8) and 0-2 (0.6). Every graph has at most two embeddings,
     and :math:`2^{2 - 5} / 2 = 0.0625` is far below :math:`\ln 20 / 0.025^2 \approx 4793`, so that all probabilities
-    are computed exactly (``exactComputations`` is 8). The one-edge patterns are 1-1, 1-2 and 2-2. The pattern 1-2
+    are computed exactly (``_exactComputations`` is 8). The one-edge patterns are 1-1, 1-2 and 2-2. The pattern 1-2
     has one embedding in graph 0 (0.5) and two in graph 1, :math:`F = x_{01} \lor x_{02}` with
     :math:`Pr(F) = 1 - 0.2 \cdot 0.4 = 0.92`, so that :math:`esup = (0.5 + 0.92) / 2 = 0.71`; 1-1 has
     :math:`esup = (1.0 + 0) / 2 = 0.5` and 2-2 has :math:`0.5 / 2 = 0.25`, and all three are reported. The canonical
@@ -418,18 +407,18 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
 
     @_renamedParameters('file_path')
     def __init__(self, iFile):
-        self.graphCount = 0
-        self.graphDatabase = self.readGraph(iFile)
-        self.F = set()
+        self._graphCount = 0
+        self._graphDatabase = self.readGraph(iFile)
+        self._f = set()
         self._patterns = {}
         self._runtime = 0.0
         self._memoryUSS = 0.0
         self._memoryRSS = 0.0
-        self.minsup = self.epsilon = self.delta = None
-        self.mode = 'auto'
-        self.seed = None
-        self.exactComputations = 0
-        self.approximateComputations = 0
+        self._minSup = self._epsilon = self._delta = None
+        self._mode = 'auto'
+        self._seed = None
+        self._exactComputations = 0
+        self._approximateComputations = 0
 
     def readGraph(self, path):
         """Read an uncertain graph database from a file and return its list of uncertain graphs.
@@ -483,13 +472,13 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
                     vMap[v2].addEdge(e)
         if vMap is not None:
             graphDatabase.append(_ab.UncertainGraph(gId, vMap))
-        self.graphCount = len(graphDatabase)
+        self._graphCount = len(graphDatabase)
         return graphDatabase
 
     def _skeletons(self):
         """Return, for every uncertain graph, its exact graph (gSpan's Graph), edge indices and probabilities."""
         result = []
-        for gid, uncertain in enumerate(self.graphDatabase):
+        for gid, uncertain in enumerate(self._graphDatabase):
             vMap = {vId: _Vertex(vId, vertex.getLabel()) for vId, vertex in uncertain.getVertexMap().items()}
             index, probabilities = {}, []
             for vertex in uncertain.getVertexMap().values():
@@ -562,22 +551,22 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         n = len(clauses)
         if n == 0:
             return 0.0, 0.0, 0.0
-        width = self.epsilon * self.minsup
+        width = self._epsilon * self._minSup
         approximate = False
-        if self.mode != 'exact' and width > 0 and self.delta > 0:
-            if self.mode == 'approximate':
+        if self._mode != 'exact' and width > 0 and self._delta > 0:
+            if self._mode == 'approximate':
                 approximate = True
             else:
                 # 2^(n - 5) / n >= ln(2 / delta) / (epsilon minsup)^2, compared in logarithms to avoid overflow
-                bound = _math.log(_math.log(2.0 / self.delta) / width ** 2)
+                bound = _math.log(_math.log(2.0 / self._delta) / width ** 2)
                 approximate = (n - 5) * _math.log(2.0) - _math.log(n) >= bound
         if approximate:
-            self.approximateComputations += 1
+            self._approximateComputations += 1
             half = width / 2.0
-            samples = _math.ceil(4.0 * n * _math.log(2.0 / self.delta) / half ** 2)
+            samples = _math.ceil(4.0 * n * _math.log(2.0 / self._delta) / half ** 2)
             estimate = karpLubyEstimate(clauses, probabilities, samples, rng)
             return max(0.0, estimate - half), min(1.0, estimate + half), estimate
-        self.exactComputations += 1
+        self._exactComputations += 1
         value = dnfProbability(clauses, probabilities)
         return value, value, value
 
@@ -595,7 +584,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
             lower += alpha
             upper += beta
             estimate += gamma
-        n = self.graphCount
+        n = self._graphCount
         return lower / n, upper / n, estimate / n
 
     @_renamedParameters('minsup')
@@ -637,15 +626,15 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
             raise ValueError(f"mode must be one of {_MODES}, got {mode!r}")
         start = _time.time()
         self._resetCandidatePatterns()
-        self.minsup, self.epsilon, self.delta = float(minSup), float(epsilon), float(delta)
-        self.mode, self.seed = mode, seed
-        self.exactComputations = self.approximateComputations = 0
-        self.F = set()
+        self._minSup, self._epsilon, self._delta = float(minSup), float(epsilon), float(delta)
+        self._mode, self._seed = mode, seed
+        self._exactComputations = self._approximateComputations = 0
+        self._f = set()
         self._patterns = {}
-        if self.graphCount == 0:
+        if self._graphCount == 0:
             self._runtime = _time.time() - start
             self._recordMemory()
-            return self.F
+            return self._f
         rng = _np.random.default_rng(seed)
         graphs = self._skeletons()
 
@@ -663,8 +652,8 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
             seeds = {gid: [{0: v} for v in graphs[gid][0].findAllWithLabel(ee.vLabel1)] for gid in sorted(initial[ee])}
             stack.append((c, ee, seeds))
 
-        minimum = (1.0 - self.epsilon) * self.minsup - _TOLERANCE
-        threshold = self.minsup - _TOLERANCE
+        minimum = (1.0 - self._epsilon) * self._minSup - _TOLERANCE
+        threshold = self._minSup - _TOLERANCE
         while stack:
             # Step 2: pop a pattern, find its embeddings and approximate its expected support
             c, ee, parentIsoms = stack.pop()
@@ -679,7 +668,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
             # Step 3: condition 1 of the paper; otherwise the subtree of c is pruned
             if not (upper >= threshold and lower >= minimum):
                 continue
-            self.F.add(key)
+            self._f.add(key)
             self._patterns[key] = (estimate, lower, upper)
             children = []
             for child in self._rightMostExtensions(c, isoms, graphs):
@@ -695,7 +684,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
                 stack.append((newC, child, isoms))
         self._runtime = _time.time() - start
         self._recordMemory()
-        return self.F
+        return self._f
 
     def getPatterns(self):
         """Return the patterns of the last call of :meth:`mine` with their estimated expected supports.

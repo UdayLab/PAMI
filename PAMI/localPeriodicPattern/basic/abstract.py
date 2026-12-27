@@ -110,17 +110,17 @@ class _localPeriodicPatterns(_ABC):
         :type sep: str
         """
 
-        self._localPeriodicPatterns__iFile = iFile
-        self._localPeriodicPatterns__maxPer = maxPer
-        self._localPeriodicPatterns__maxSoPer = maxSoPer
-        self._localPeriodicPatterns__minDur = minDur
-        self._localPeriodicPatterns__sep = sep
-        self._localPeriodicPatterns__startTime = float()
-        self._localPeriodicPatterns__endTime = float()
-        self._localPeriodicPatterns__memoryUSS = float()
-        self._localPeriodicPatterns__memoryRSS = float()
-        self._localPeriodicPatterns__finalPatterns = {}
-        self._localPeriodicPatterns__oFile = ' '
+        self._iFile = iFile
+        self._maxPer = maxPer
+        self._maxSoPer = maxSoPer
+        self._minDur = minDur
+        self._sep = sep
+        self._startTime = float()
+        self._endTime = float()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._finalPatterns = {}
+        self._oFile = ' '
 
     @_abstractmethod
     def startMine(self):

@@ -296,8 +296,10 @@ class _Tree(object):
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
+@_deprecatedAttributes(Database1='_database1', memoryRSS='_memoryRSS', oFile='_oFile', rank='_itemRank')
 class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     r"""Geo-referenced frequent pattern mining in uncertain transactional databases with the GFP-growth algorithm.
 
@@ -334,7 +336,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -343,15 +345,6 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    rank : dict of str to int
-        Rank of every item whose expected support reaches minSup, in descending order of expected support; set by
-        :meth:`mine`.
-    Database1 : list of list
-        The transactions with at least two such items, sorted by rank, from which the tree was built; set by
-        :meth:`mine`.
 
     Validity constraints
     --------------------
@@ -497,7 +490,6 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     def __init__(self, iFile, nFile, minSup, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
-        self._rank = {}
         super().__init__(iFile, nFile, minSup, sep)
 
     def _creatingItemSets(self):
@@ -554,7 +546,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     mapSupport[j.item] += j.probability
         mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
+        self._itemRank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
     def _buildTree(self, data, info):
@@ -589,7 +581,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     list2.append(tr[i])
             if len(list2) >= 2:
                 basket = list2
-                basket.sort(key=lambda val: self.rank[val.item])
+                basket.sort(key=lambda val: self._itemRank[val.item])
                 list2 = basket
                 list1.append(list2)
         return list1
@@ -684,18 +676,18 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         mapSupport, plist = self._frequentOneItem()
         # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them
         self._candidates = {(item,): support for item, support in mapSupport.items()}
-        self.Database1 = self._updateTransactions(mapSupport)
+        self._database1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
-        Tree1 = self._buildTree(self.Database1, info)
+        Tree1 = self._buildTree(self._database1, info)
         Tree1.generatePatterns([])
         self._removeFalsePositives()
         print("Geo-Referenced Frequent patterns were generated from uncertain databases successfully using GFP algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
-        self.memoryRSS = float()
+        self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
-        self.memoryRSS = process.memory_info().rss
+        self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -717,7 +709,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             Resident memory in bytes, including shared libraries.
         """
 
-        return self.memoryRSS
+        return self._memoryRSS
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -761,8 +753,8 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             s1 = x + ":" + str(y)
             writer.write("%s \n" % s1)

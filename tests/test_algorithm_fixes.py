@@ -1549,7 +1549,7 @@ def test_fix_GTCP_zeroMinGTC(tmp_path):
     for maxOR in (0.5, 1.0):                    # with maxOR = 1 as well, the graph 4 ends no pattern
         miner = _mineQuietlyForGroup5(GTCP(str(path), 0.4, 0.1, 1.0, maxOR))
         covered = {tuple(pattern): coverage for pattern, coverage in miner.getPatterns()}
-        assert len(miner.Sf) == 2 and miner.Coverage(4) == 0.0
+        assert len(miner._sf) == 2 and miner.Coverage(4) == 0.0
         assert covered == {(0, 2): 1.0, (0, 3): 1.0, (1, 2): 1.0, (1, 3): 1.0}
 
 
@@ -1707,7 +1707,7 @@ def test_fix_Muse_labelledPatterns(tmp_path):
                 ((0, 1, 1, 1, 0), (1, 2, 1, 2, 0)): 0.5}
     for mode in ('exact', 'auto'):
         miner = _museMine(tmp_path, text, 0.5, mode=mode)
-        assert miner.getPatterns() == expected and miner.F == set(expected), mode
+        assert miner.getPatterns() == expected and miner._f == set(expected), mode
 
 
 def test_fix_Muse_expectedSupport(tmp_path):
@@ -1759,7 +1759,7 @@ def test_fix_Muse_approximateGuarantee(tmp_path):
     esup, canon = _museBruteForce(text)
     first = _museMine(tmp_path, text, 0.25, epsilon=0.2, delta=0.1, mode='approximate', seed=3)
     second = _museMine(tmp_path, text, 0.25, epsilon=0.2, delta=0.1, mode='approximate', seed=3)
-    assert first.getPatterns() == second.getPatterns() and first.approximateComputations > 0
+    assert first.getPatterns() == second.getPatterns() and first._approximateComputations > 0
     got = {_museCanonical(canon, k) for k in first.getPatterns()}
     assert {f for f, p in esup.items() if p >= 0.25} <= got
     assert all(esup[f] >= 0.8 * 0.25 for f in got)
@@ -1774,7 +1774,7 @@ def test_fix_Muse_candidates(tmp_path):
             "t # 1\nv 0 1\nv 1 2\nv 2 2\ne 0 1 0 0.8\ne 0 2 0 0.6\n")
     miner = _museMine(tmp_path, text, 0.25, epsilon=0.1, delta=0.1)
     assert miner.getNumberOfCandidates() == 7 == len(miner.getCandidatePatterns())
-    assert len(miner.F) == 4 and miner.exactComputations == 8
+    assert len(miner._f) == 4 and miner._exactComputations == 8
 
 
 # ---------------------------------------------------------------------------------------------------------------

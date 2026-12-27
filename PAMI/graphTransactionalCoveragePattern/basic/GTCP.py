@@ -9,10 +9,13 @@ from PAMI.graphTransactionalCoveragePattern.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
+@_deprecatedAttributes(Df='_df', L='_l', Nol='_nol', Nol_1='_nol1', Nol_1_temp='_nol1Temp', Sf='_sf', iFile='_iFile',
+                       maxOR='_maxOR', minGTC='_minGTC', minGTPC='_minGTPC', minsup='_minSup',
+                       numGraphs='_numGraphs')
 class GTCP(CandidatePatternsMixin):
     r"""Coverage pattern mining in graph transactional databases with the GTCP algorithm.
 
@@ -46,33 +49,15 @@ class GTCP(CandidatePatternsMixin):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    iFile : str or os.PathLike
-        Input graph database.
-    minSup : int, float or str
-        Minimum support of the frequent subgraphs, as given.
-    minGTC, minGTPC, maxOR : float
-        Thresholds of the coverage patterns, as given.
-    numGraphs : int
-        Number of graphs of the database, set by :meth:`mine`.
-    Sf : list of dict
-        The frequent subgraphs found by gSpan, each with its identifier ``FID`` and the ids ``GIDs`` of the graphs
-        that contain it.
-    Df : dict of int to bitarray
-        For every graph id, the bit set of the frequent subgraphs that the graph contains.
-    L : list of tuple
-        The coverage patterns found by the last call of :meth:`mine`, as returned by :meth:`getPatterns`.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -207,22 +192,22 @@ class GTCP(CandidatePatternsMixin):
             Df: Flat transactional Dataset
         """
 
-        self.Nol = None
-        self.Nol_1 = None
+        self._nol = None
+        self._nol1 = None
         self._endTime = None
         self._memoryUSS = None
         self._memoryRSS = None
         self._startTime = None
-        self.Df=None
-        self.Nol_1_temp = []
-        self.Sf=[]
-        self.L={}
-        self.iFile=iFile
-        self.maxOR=maxOR
-        self.minGTC=minGTC 
-        self.minGTPC=minGTPC
-        self.minsup=minSup
-        self.numGraphs=0
+        self._df=None
+        self._nol1Temp = []
+        self._sf=[]
+        self._l={}
+        self._iFile=iFile
+        self._maxOR=maxOR
+        self._minGTC=minGTC 
+        self._minGTPC=minGTPC
+        self._minSup=minSup
+        self._numGraphs=0
 
     def mine(self):
         """Mine the complete set of graph transactional coverage patterns from the input database.
@@ -241,11 +226,11 @@ class GTCP(CandidatePatternsMixin):
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         # the frequent subgraphs are mined first; the graph ids of GSpan are the positions of the graphs in the file
-        gsp_obj = gsp.GSpan(self.iFile, self.minsup, outputSingleVertices=False, maxNumberOfEdges=float('inf'),
+        gsp_obj = gsp.GSpan(self._iFile, self._minSup, outputSingleVertices=False, maxNumberOfEdges=float('inf'),
                             outputGraphIds=True)
         gsp_obj.mine()
-        self.numGraphs = gsp_obj.graphCount
-        self.Sf = gsp_obj.getSubgraphGraphMapping()
+        self._numGraphs = gsp_obj._graphCount
+        self._sf = gsp_obj.getSubgraphGraphMapping()
         self.getFIDBasedFlatTransactions()
         self.cMine()
     
@@ -259,7 +244,7 @@ class GTCP(CandidatePatternsMixin):
             One ``(pattern, coverage)`` pair per pattern: the list of graph ids (int) of the pattern and its coverage
             (float).
         """
-        return self.L
+        return self._l
 
     def coverage(self,g):
         """Get coverage of a graph.
@@ -269,7 +254,7 @@ class GTCP(CandidatePatternsMixin):
         g
             Graph id.
         """
-        return self.Df[g].count()/len(self.Sf) if self.Sf else 0.0
+        return self._df[g].count()/len(self._sf) if self._sf else 0.0
 
     Coverage = _deprecatedMethod('coverage', 'Coverage')
 
@@ -282,8 +267,8 @@ class GTCP(CandidatePatternsMixin):
         pattern
             Pattern for which pattern coverage needs to be computed.
         """
-        Csets=list(map(lambda x:self.Df[x] ,pattern))
-        newset=bitarray(len(self.Sf))
+        Csets=list(map(lambda x:self._df[x] ,pattern))
+        newset=bitarray(len(self._sf))
         # bitarray(n) leaves the bits uninitialised in the versions before 3.0
         newset.setall(0)
         for coverage in Csets:
@@ -302,10 +287,10 @@ class GTCP(CandidatePatternsMixin):
         lastitem=pattern[-1]
         lastbut=pattern[:-1]
         lastbutcoverage=self.patternCoverage(lastbut)
-        lastcoverage=self.Df[lastitem]
+        lastcoverage=self._df[lastitem]
         
         intersection=lastcoverage & lastbutcoverage
-        cs= (lastcoverage | lastbutcoverage).count()/len(self.Sf) if self.Sf else 0.0
+        cs= (lastcoverage | lastbutcoverage).count()/len(self._sf) if self._sf else 0.0
         if lastcoverage.count() == 0:
             # the last graph contains no frequent subgraph (possible only when minGTC is 0): it adds nothing to the
             # coverage, so that it counts as wholly overlapping, like a graph whose subgraphs are all covered
@@ -319,15 +304,15 @@ class GTCP(CandidatePatternsMixin):
         """
             Convert into FID based transactions
         """
-        self.Df={}
-        for i in range(self.numGraphs):
-            bitset = bitarray(len(self.Sf))
+        self._df={}
+        for i in range(self._numGraphs):
+            bitset = bitarray(len(self._sf))
             bitset.setall(0)
-            self.Df.update({i:bitset})
+            self._df.update({i:bitset})
 
-        for fragment in self.Sf:
+        for fragment in self._sf:
             for GID in fragment["GIDs"]:
-                self.Df[GID][fragment["FID"]]=1
+                self._df[GID][fragment["FID"]]=1
 
     GetFIDBasedFlatTransactions = _deprecatedMethod('getFIDBasedFlatTransactions', 'GetFIDBasedFlatTransactions')
 
@@ -336,7 +321,7 @@ class GTCP(CandidatePatternsMixin):
             Get all the Patterns of size 1
 
         """
-        freq=[(graph,self.coverage(graph)) for graph in self.Df if self.coverage(graph)>=self.minGTC]
+        freq=[(graph,self.coverage(graph)) for graph in self._df if self.coverage(graph)>=self._minGTC]
 
         sorted_list = sorted(freq, key=lambda x: x[1], reverse=True)
         final_list=list(map(lambda x: [x[0]],sorted_list))
@@ -367,11 +352,11 @@ class GTCP(CandidatePatternsMixin):
                     self._recordCandidate(newpattern)
                     ov,cs=self.overlapRatio(newpattern)
                     
-                    if ov<=self.maxOR:
-                        if cs>=self.minGTPC:
-                            self.L.append((newpattern,cs))
+                    if ov<=self._maxOR:
+                        if cs>=self._minGTPC:
+                            self._l.append((newpattern,cs))
                         else:
-                            self.Nol.append(newpattern)
+                            self._nol.append(newpattern)
                 else:
                     break
         # return (Nol,temp_l)    
@@ -387,7 +372,7 @@ class GTCP(CandidatePatternsMixin):
 
             * ``Coverage`` (float) -- coverage (GTPC) of the pattern
         """
-        data = [[" ".join(str(graph) for graph in pattern), coverage] for pattern, coverage in self.L]
+        data = [[" ".join(str(graph) for graph in pattern), coverage] for pattern, coverage in self._l]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Coverage'])
 
     def save(self, outFile, fileFormat="csv"):
@@ -404,7 +389,7 @@ class GTCP(CandidatePatternsMixin):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         with open(outFile, 'w') as writer:
-            for pattern, coverage in self.L:
+            for pattern, coverage in self._l:
                 writer.write("%s:%s\n" % ("\t".join(str(graph) for graph in pattern), coverage))
 
     def writePatterns(self):
@@ -413,9 +398,9 @@ class GTCP(CandidatePatternsMixin):
         The file is written next to the input file, whose name is used without its extension. :meth:`mine` never calls
         this method; :meth:`save` writes to a file of any name.
         """
-        outf=_ab._ospath.splitext(_ab._os.fspath(self.iFile))[0]+"_results.txt"
+        outf=_ab._ospath.splitext(_ab._os.fspath(self._iFile))[0]+"_results.txt"
         f=open(outf,"w+")
-        for i in self.L:
+        for i in self._l:
             f.write(str(i[0])+", Coverage : "+str(i[1]))
             f.write("\n")
         
@@ -426,27 +411,27 @@ class GTCP(CandidatePatternsMixin):
         Cmine Algorithm for mining coverage patterns
         """
 
-        self._recordCandidates((graph,) for graph in self.Df)
-        self.Nol_1=self.getallFreq1()
+        self._recordCandidates((graph,) for graph in self._df)
+        self._nol1=self.getallFreq1()
         l=1
-        self.L=[]
-        self.Nol_1_temp=[]
+        self._l=[]
+        self._nol1Temp=[]
 
-        for g in self.Nol_1:
-            if self.coverage(g[0])>=self.minGTPC:
-                self.L.append((g,self.coverage(g[0])))
+        for g in self._nol1:
+            if self.coverage(g[0])>=self._minGTPC:
+                self._l.append((g,self.coverage(g[0])))
             else:
-                self.Nol_1_temp.append(g)
+                self._nol1Temp.append(g)
         l+=1
-        self.Nol_1=self.Nol_1_temp
-        self.Nol=[]
+        self._nol1=self._nol1Temp
+        self._nol=[]
 
 
-        while len(self.Nol_1)>0:
-            self.Nol=[]
-            # print(len(self.Nol_1))
-            self.join(self.Nol_1,self.Nol_1)
-            self.Nol_1=self.Nol
+        while len(self._nol1)>0:
+            self._nol=[]
+            # print(len(self._nol1))
+            self.join(self._nol1,self._nol1)
+            self._nol1=self._nol
             l+=1
 
         process = _ab._psutil.Process(_ab._os.getpid())

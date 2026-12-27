@@ -309,7 +309,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -318,9 +318,6 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -556,7 +553,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # every item of the database is a candidate: its support and periodicity are computed and compared with the
         # thresholds; the number of items is obtained in the same job as the periodic-frequent items
         minSup = self._minSup
-        if self.keepCandidates:
+        if self._keepCandidates:
             allItems = freqItems.collect()
             self._recordCandidates((str(item),) for item, _ in allItems)
             kept = [c for c in allItems if c[1] >= minSup]
@@ -594,7 +591,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         forest = workByPartition.aggregateByKey(emptyTree,
                                                 lambda tree, transaction: tree.add(transaction[0], [transaction[1]], 1),
                                                 lambda tree1, tree2: tree1.merge(tree2))
-        minSup, maxPer, maxTS, keep = self._minSup, self._maxPer, self._maxTS.value, self.keepCandidates
+        minSup, maxPer, maxTS, keep = self._minSup, self._maxPer, self._maxTS.value, self._keepCandidates
         mined = forest.flatMap(lambda partId_bonsai: _minePartition(partId_bonsai, minSup, maxPer, maxTS,
                                                                     numPartitions, keep))
         names = self._perFreqItems

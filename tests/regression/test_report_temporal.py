@@ -117,3 +117,17 @@ def test_spark_repeated_item_counts_once(realPyspark, tmp_path, monkeypatch, pat
     expected = _periodicFrequent(3, 5) if periodic else _partialPeriodic(2, 3)
     support = {p: v[0] if isinstance(v, (list, tuple)) else v for p, v in got.items()}
     assert support == {frozenset(number[i] for i in p): v[0] if periodic else v for p, v in expected.items()}
+
+
+def test_GPPF_DFS_order_of_the_patterns_does_not_depend_on_the_hash_seed(tmp_path):
+    """The items of a transaction were read from a set, whose order changes from one process to the next."""
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "db.txt").write_text("1\tmilk\tbread\tjam\n2\tbread\tmilk\tjam\tegg\n3\tegg\tjam\tmilk\tbread\n")
+    code = ("from PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS import GPPF_DFS\n"
+            f"m = GPPF_DFS({str(tmp_path / 'db.txt')!r}, 2, 2, 0.1); m.mine(); print('@', list(m.getPatterns()))")
+    runs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env=dict(os.environ, PYTHONHASHSEED=str(seed))).stdout.split("@")[1] for seed in range(5)}
+    assert len(runs) == 1, runs

@@ -25,8 +25,8 @@ class TestGSpan(unittest.TestCase):
     def test_initialization(self):
         self.generate_graph_data()
         gspan = GSpan(iFile=self.input_file, minSup=0.5)
-        self.assertEqual(gspan.inPath, self.input_file)
-        self.assertEqual(gspan.minSup, 0.5)
+        self.assertEqual(gspan._inPath, self.input_file)
+        self.assertEqual(gspan._minSup, 0.5)
 
     def test_mine(self):
         self.generate_graph_data()

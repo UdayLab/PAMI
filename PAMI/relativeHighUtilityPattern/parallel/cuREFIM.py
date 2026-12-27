@@ -103,10 +103,15 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
+@_deprecatedAttributes(Patterns='_patterns', indexesEnd='_indexesEnd', indexesStart='_indexesStart',
+                       inputFile='_inputFile', items='_items', memoryRSS='_memoryRSS', memoryUSS='_memoryUSS',
+                       minUtil='_minUtil', numTransactions='_numTransactions', ratio='_ratio', rename='_rename',
+                       runtime='_runtime', secondaryLen='_secondaryLen', sep='_sep', start='_start',
+                       storeAll='_storeAll', utils='_utils')
 class GPUEFIM(CandidatePatternsMixin):
 
     r"""Relative high utility pattern mining with EFIM on a CUDA GPU.
@@ -140,46 +145,15 @@ class GPUEFIM(CandidatePatternsMixin):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    iFile : str or os.PathLike
-        The input database, as given.
-    minUtil : int or float
-        The minimum utility, as given.
-    ratio : float
-        The minimum utility ratio, converted with ``float`` by :meth:`mine`.
-    sep : str
-        The separator of the input file.
-    Patterns : dict
-        The patterns of the last call of :meth:`mine`, keyed by tuples of items; each value holds the utility and the
-        utility ratio. Read it with :meth:`getPatterns`.
-    rename : dict of int to str
-        The item of every integer code used by the search.
-    storeAll : dict of int to int
-        The utility :math:`u(\{i\})` of every item that survives the TWU pruning, keyed by its code.
-    items, utils, indexesStart, indexesEnd : cupy.ndarray or None
-        The merged database on the GPU: the items and utilities of all transactions, and the start and end offsets of
-        every transaction.
-    numTransactions : int or None
-        Number of merged transactions, which is the number of GPU threads of a launch.
-    secondaryLen : int or None
-        Length of the vector of secondary-item flags of a candidate (the number of items plus one).
-    runtime : float or None
-        Wall-clock time of the last call of :meth:`mine`, in seconds; read it with :meth:`getRuntime`.
-    memoryUSS, memoryRSS : int or None
-        Unique and resident memory of the process after the last call of :meth:`mine`, in bytes.
-    start : float or None
-        Start time of the last call of :meth:`mine`, in seconds since the epoch.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -260,7 +234,7 @@ class GPUEFIM(CandidatePatternsMixin):
     1. *First scan.* One scan of the file computes the TWU of every item. The items whose TWU is below minUtil are
        removed, since no superset of them is a HUI, and the others are renamed by the integers :math:`1, \ldots, n`,
        the item of largest TWU receiving :math:`n`, so that a transaction sorted by code lists its items in ascending
-       order of TWU. The utility :math:`u(\{i\})` of every remaining item is summed (``storeAll``).
+       order of TWU. The utility :math:`u(\{i\})` of every remaining item is summed (``_storeAll``).
     2. *Initial database.* Every transaction is reduced to the remaining items and sorted by code, and
        transactions with the same items are merged by adding their utilities. The merged transactions are copied to
        the GPU as flat arrays of items and utilities with the start and end offset of every transaction. The subtree
@@ -338,23 +312,23 @@ class GPUEFIM(CandidatePatternsMixin):
 
     @_renamedParameters('inputFile')
     def __init__(self, iFile, minUtil, ratio, sep = '\t'):
-        self.runtime = None
-        self.start = None
-        self.memoryUSS = None
-        self.memoryRSS = None
-        self.numTransactions = None
-        self.secondaryLen = None
-        self.indexesEnd = None
-        self.indexesStart = None
-        self.utils = None
-        self.items = None
-        self.inputFile = iFile
-        self.minUtil = minUtil
-        self.sep = sep
-        self.Patterns = {}
-        self.rename = {}
-        self.ratio = ratio
-        self.storeAll = {}
+        self._runtime = None
+        self._start = None
+        self._memoryUSS = None
+        self._memoryRSS = None
+        self._numTransactions = None
+        self._secondaryLen = None
+        self._indexesEnd = None
+        self._indexesStart = None
+        self._utils = None
+        self._items = None
+        self._inputFile = iFile
+        self._minUtil = minUtil
+        self._sep = sep
+        self._patterns = {}
+        self._rename = {}
+        self._ratio = ratio
+        self._storeAll = {}
 
 
     # Read input file
@@ -372,15 +346,15 @@ class GPUEFIM(CandidatePatternsMixin):
         twu = {}
 
         # the columns of a DataFrame are looked up by name, as EFIM looks them up
-        with _dbIO.openDatabase(_dbIO.sectionColumns(self.inputFile, 'cuREFIM', 'utility', _dbIO.UTILITY),
-                                self.sep) as f_:
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'cuREFIM', 'utility', _dbIO.UTILITY),
+                                self._sep) as f_:
             for line in f_:
                 if not line.strip():
                     continue
                 line = line.strip().split(":")
                 
                 # Parse and process the line
-                line = [x.split(self.sep) for x in line]
+                line = [x.split(self._sep) for x in line]
                 weight = int(line[1][0])
 
                 # Update file data with the parsed items
@@ -393,7 +367,7 @@ class GPUEFIM(CandidatePatternsMixin):
                         twu[k] += weight
 
         # Filter TWU dictionary based on minUtil (minimum utility threshold)
-        twu = {k: v for k, v in twu.items() if v >= self.minUtil}
+        twu = {k: v for k, v in twu.items() if v >= self._minUtil}
 
         # Sort TWU items by utility
         twu = {k: v for k, v in sorted(twu.items(), key=lambda item_: item_[1], reverse=True)}
@@ -402,16 +376,16 @@ class GPUEFIM(CandidatePatternsMixin):
         t = len(twu)
         for k in twu.keys():
             strToInt[k] = t
-            self.rename[t] = k
+            self._rename[t] = k
             t -= 1
 
-        secondary = set(self.rename.keys())
+        secondary = set(self._rename.keys())
 
         # utility of every single item, needed for the utility ratio of the itemsets that contain it
         for col in file_data:
             for x, y in zip(col[0], col[1]):
                 if x in strToInt:
-                    self.storeAll[strToInt[x]] = self.storeAll.get(strToInt[x], 0) + y
+                    self._storeAll[strToInt[x]] = self._storeAll.get(strToInt[x], 0) + y
 
         # Filter and sort transactions
         subtree = {}
@@ -460,18 +434,18 @@ class GPUEFIM(CandidatePatternsMixin):
 
         indexesStart.pop()
 
-        self.items = cp.array(items, dtype=np.uint32)
-        self.utils = cp.array(utils, dtype=np.uint32)
-        self.indexesStart = cp.array(indexesStart, dtype=np.uint32)
-        self.indexesEnd = cp.array(indexesEnd, dtype=np.uint32)
+        self._items = cp.array(items, dtype=np.uint32)
+        self._utils = cp.array(utils, dtype=np.uint32)
+        self._indexesStart = cp.array(indexesStart, dtype=np.uint32)
+        self._indexesEnd = cp.array(indexesEnd, dtype=np.uint32)
 
-        primary = [key for key in subtree.keys() if subtree[key] >= self.minUtil]
+        primary = [key for key in subtree.keys() if subtree[key] >= self._minUtil]
 
         # secondary is from 0 to len(secondary) - 1
         secondary = [i for i in range(len(secondary) + 1)]
 
-        self.secondaryLen = len(secondary)
-        self.numTransactions = len(filtered_transactions)
+        self._secondaryLen = len(secondary)
+        self._numTransactions = len(filtered_transactions)
         
         return primary, secondary
 
@@ -502,7 +476,7 @@ class GPUEFIM(CandidatePatternsMixin):
                 secondaries.extend(item[2])
 
             candidateSize = len(collection[0][0]) + 1
-            self._recordCandidates(tuple(self.rename[x] for x in candidate) for candidate in candidates)
+            self._recordCandidates(tuple(self._rename[x] for x in candidate) for candidate in candidates)
             numCandidates = len(candidates)
             # print("Candidates: ", numCandidates)
 
@@ -515,8 +489,8 @@ class GPUEFIM(CandidatePatternsMixin):
             secondaryReference = cp.array(secondaryReference, dtype=np.uint32)
 
             costs = cp.zeros(numCandidates, dtype=np.uint32)
-            localUtil = cp.zeros(numCandidates * self.secondaryLen, dtype=np.uint32)
-            subtreeUtil = cp.zeros(numCandidates * self.secondaryLen, dtype=np.uint32)
+            localUtil = cp.zeros(numCandidates * self._secondaryLen, dtype=np.uint32)
+            subtreeUtil = cp.zeros(numCandidates * self._secondaryLen, dtype=np.uint32)
 
             # items, utils, indexesStart, indexesEnd, numTransactions
             # candidates, candidateSize, numCandidates,
@@ -524,13 +498,13 @@ class GPUEFIM(CandidatePatternsMixin):
             # secondaryReference, secondaries, numSecondaries
 
             numOfThreads = 32
-            numOfBlocks = self.numTransactions // numOfThreads + 1
+            numOfBlocks = self._numTransactions // numOfThreads + 1
 
             searchGPU((numOfBlocks,), (numOfThreads,), 
-                    (self.items, self.utils, self.indexesStart, self.indexesEnd, self.numTransactions,
+                    (self._items, self._utils, self._indexesStart, self._indexesEnd, self._numTransactions,
                         candidates, candidateSize, numCandidates,  
                         costs, localUtil, subtreeUtil,
-                        secondaryReference, secondaries, self.secondaryLen))
+                        secondaryReference, secondaries, self._secondaryLen))
             cp.cuda.runtime.deviceSynchronize()
 
             # get results from GPU
@@ -541,24 +515,24 @@ class GPUEFIM(CandidatePatternsMixin):
 
             # resize candidates
             candidates = np.resize(candidates, (numCandidates, candidateSize))
-            localUtil = np.resize(localUtil, (numCandidates, self.secondaryLen))
-            subtreeUtil = np.resize(subtreeUtil, (numCandidates, self.secondaryLen))
+            localUtil = np.resize(localUtil, (numCandidates, self._secondaryLen))
+            subtreeUtil = np.resize(subtreeUtil, (numCandidates, self._secondaryLen))
 
             newCollections = []
             #  collection = [[[], primary, secondary]]  
 
             for i in range(numCandidates):
                 # print(candidates[i], costs[i], subtreeUtil[i], localUtil[i])
-                if costs[i] >= self.minUtil:
+                if costs[i] >= self._minUtil:
                     if len(candidates[i]) == 1:
-                      self.Patterns[tuple(candidates[i])] = [costs[i],1]
+                      self._patterns[tuple(candidates[i])] = [costs[i],1]
                     else:
                       tcos = 0
                       for x in candidates[i]:
-                        tcos += self.storeAll[x]
+                        tcos += self._storeAll[x]
                       ratio = costs[i] / tcos
-                      if ratio >= self.ratio:
-                        self.Patterns[tuple(candidates[i])] = [costs[i],ratio]
+                      if ratio >= self._ratio:
+                        self._patterns[tuple(candidates[i])] = [costs[i],ratio]
                         
                 
                 newSubtreeUtil = []
@@ -570,15 +544,15 @@ class GPUEFIM(CandidatePatternsMixin):
                 # which have two or more items, since X is not empty): the ratio prunes as well as minUtil.
                 prefixUtil = 0
                 for x in candidates[i]:
-                    prefixUtil += self.storeAll[x]
+                    prefixUtil += self._storeAll[x]
                 for j in range(len(subtreeUtil[i])):
-                    if subtreeUtil[i][j] >= self.minUtil and \
-                            subtreeUtil[i][j] / (prefixUtil + self.storeAll.get(j, 0)) >= self.ratio:
+                    if subtreeUtil[i][j] >= self._minUtil and \
+                            subtreeUtil[i][j] / (prefixUtil + self._storeAll.get(j, 0)) >= self._ratio:
                         newSubtreeUtil.append(j)
                 if len(newSubtreeUtil) > 0:
                     for j in range(len(localUtil[i])):
-                        if localUtil[i][j] >= self.minUtil and \
-                                localUtil[i][j] / (prefixUtil + self.storeAll.get(j, 0)) >= self.ratio:
+                        if localUtil[i][j] >= self._minUtil and \
+                                localUtil[i][j] / (prefixUtil + self._storeAll.get(j, 0)) >= self._ratio:
                             newLocalUtil.append(1)
                         else:
                             newLocalUtil.append(0)
@@ -599,7 +573,7 @@ class GPUEFIM(CandidatePatternsMixin):
             Name of the output file. Each line holds the items joined by a space, followed by ``#UTIL:`` and the value of the pattern.
         """
         with open(outputFile, 'w') as file:
-            for key, value in self.Patterns.items():
+            for key, value in self._patterns.items():
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 file.write(joined)
 
@@ -624,11 +598,11 @@ class GPUEFIM(CandidatePatternsMixin):
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
-        self.start = time.time()
-        self.Patterns = {}
-        self.rename = {}
-        self.storeAll = {}
-        self.ratio = float(self.ratio)
+        self._start = time.time()
+        self._patterns = {}
+        self._rename = {}
+        self._storeAll = {}
+        self._ratio = float(self._ratio)
 
         primary, secondary = self._readFile()
 
@@ -636,18 +610,18 @@ class GPUEFIM(CandidatePatternsMixin):
 
         self.search(collection)
 
-        self.memoryRSS = ps.memory_info().rss
-        self.memoryUSS = ps.memory_full_info().uss
+        self._memoryRSS = ps.memory_info().rss
+        self._memoryUSS = ps.memory_full_info().uss
 
         end = time.time()
-        self.runtime = end - self.start
+        self._runtime = end - self._start
 
         newPatterns = {}
-        for key, value in self.Patterns.items():
-            newKey = tuple([self.rename[x] for x in key])
+        for key, value in self._patterns.items():
+            newKey = tuple([self._rename[x] for x in key])
             newPatterns[newKey] = value
 
-        self.Patterns = newPatterns
+        self._patterns = newPatterns
         print("Relative High Utility patterns were generated successfully using cuREFIM algorithm")
 
     def getPatternsAsDataFrame(self):
@@ -661,7 +635,7 @@ class GPUEFIM(CandidatePatternsMixin):
             * ``Utility`` (numpy.uint32) -- utility of the pattern
             * ``UtilityRatio`` (float) -- utility ratio of the pattern
         """
-        data = [[" ".join(key), value[0], value[1]] for key, value in self.Patterns.items()]
+        data = [[" ".join(key), value[0], value[1]] for key, value in self._patterns.items()]
         return pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
 
     def save(self, outFile, fileFormat="csv"):
@@ -687,7 +661,7 @@ class GPUEFIM(CandidatePatternsMixin):
         dict
             Maps each pattern (tuple of str, the items of the pattern) to the utility and the utility ratio of the pattern (list of a numpy.uint32 and a float).
         """
-        return self.Patterns
+        return self._patterns
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -697,7 +671,7 @@ class GPUEFIM(CandidatePatternsMixin):
         float
             Runtime in seconds.
         """
-        return self.runtime
+        return self._runtime
 
     def getMemoryRSS(self):
         """Return the resident set size (RSS) memory of the process after the last mining run.
@@ -707,7 +681,7 @@ class GPUEFIM(CandidatePatternsMixin):
         float
             Resident memory in bytes, including shared libraries.
         """
-        return self.memoryRSS
+        return self._memoryRSS
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -717,7 +691,7 @@ class GPUEFIM(CandidatePatternsMixin):
         float
             Memory in bytes that is private to the process.
         """
-        return self.memoryUSS
+        return self._memoryUSS
 
     
     def printResults(self):

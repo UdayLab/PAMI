@@ -77,7 +77,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -86,9 +86,6 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -237,6 +234,8 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         if legacy:
             if len(legacy) == 2:
                 sep = legacy[1]
+                args, kwargs = self._constructorArguments
+                self._constructorArguments = (args[:2], {**kwargs, 'sep': sep})      # for getParameters()
             _warnDeprecated("cudaAprioriGCT: the third positional argument is not used and will be removed in a "
                             "future version; give the separator by keyword, as sep=...")
         self._finalPatterns = {}

@@ -68,7 +68,7 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -77,12 +77,6 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    representativeTerms : dict of str to str
-        The representative term of every item of the database, selected by the last call of :meth:`mine`; empty
-        before the first call.
 
     Validity constraints
     --------------------
@@ -151,7 +145,7 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
        Every fuzzy term is a candidate.
     2. *Representative terms.* For every item, the term with the largest fuzzy support is selected, ties being
        broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); the selection
-       is stored in :attr:`representativeTerms`.
+       is stored in the private attribute ``_representativeTerms``.
     3. *Retained terms.* The representative terms with :math:`sup \geq minSup` are retained, whatever their
        periodic-support.
     4. *Fuzzy lists.* The retained terms are sorted in the processing order, every transaction is restricted to
@@ -209,7 +203,7 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
     ['b.M'] 2.2 2
     ['b.M', 'c.L'] 2.0 2
     ['c.L'] 3.8 3
-    >>> miner.representativeTerms
+    >>> miner._representativeTerms
     {'a': 'a.L', 'b': 'b.M', 'c': 'c.L'}
     >>> miner.getNumberOfFuzzyFrequentPatterns()
     7

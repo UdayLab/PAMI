@@ -8,10 +8,22 @@ from PAMI.subgraphMining.basic import abstract as _basic
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
+@_deprecatedAttributes(candidates='_candidates', current_label='_currentLabel',
+                       edgeRemovedByLabel='_edgeRemovedByLabel', edge_label_mapping='_edgeLabelMapping',
+                       eliminatedWithMaxSize='_eliminatedWithMaxSize', emptyGraphsRemoved='_emptyGraphsRemoved',
+                       frequentVertexLabels='_frequentVertexLabels', graphCount='_graphCount', iFile='_iFile',
+                       infrequentVertexPairsRemovedCount='_infrequentVertexPairsRemovedCount',
+                       infrequentVerticesRemovedCount='_infrequentVerticesRemovedCount', k='_k',
+                       kSubgraphs='_kSubgraphs', label_mapping='_labelMapping', maxNumberOfEdges='_maxNumberOfEdges',
+                       minSup='_minSup', outputGraphIds='_outputGraphIds',
+                       outputSingleVertices='_outputSingleVertices', patternCount='_patternCount',
+                       pruneByEdgeCount='_pruneByEdgeCount', reverse_edge_label_mapping='_reverseEdgeLabelMapping',
+                       reverse_label_mapping='_reverseLabelMapping', runtime='_runtime',
+                       skipStrategyCount='_skipStrategyCount', threadCount='_threadCount')
 class TKG(CandidatePatternsMixin, _ab._TKG):
     r"""Top-k frequent subgraph mining in graph databases with the TKG algorithm.
 
@@ -45,7 +57,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -54,31 +66,6 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    k, maxNumberOfEdges, outputSingleVertices, outputGraphIds
-        The constructor arguments of the same names.
-    iFile : str or os.PathLike
-        The input file given to the constructor.
-    minSup : int or None
-        The internal minimum support; after :meth:`mine` it is the value that :meth:`getMinSupport` returns.
-    kSubgraphs : queue.PriorityQueue or None
-        Priority queue of the at most k best subgraphs, ordered by increasing support.
-    candidates : queue.PriorityQueue or None
-        Priority queue of the subgraphs that remain to be extended by the dynamic search, by decreasing support.
-    patternCount : int
-        Number of subgraphs in ``kSubgraphs`` after the last call of :meth:`mine`.
-    graphCount : int
-        Number of graphs read from the input file.
-    threadCount : int
-        Number of threads of the dynamic search (1 by default).
-    frequentVertexLabels : list of int
-        Codes of the vertex labels whose support reached the internal minimum support.
-    label_mapping, reverse_label_mapping, edge_label_mapping, reverse_edge_label_mapping : dict
-        Maps between the labels of the input file and their integer codes.
-    infrequentVerticesRemovedCount, infrequentVertexPairsRemovedCount, edgeRemovedByLabel, emptyGraphsRemoved, pruneByEdgeCount : int
-        Statistics of the pruning techniques.
     ELIMINATE_INFREQUENT_VERTICES, ELIMINATE_INFREQUENT_VERTEX_PAIRS, ELIMINATE_INFREQUENT_EDGE_LABELS, EDGE_COUNT_PRUNING, DYNAMIC_SEARCH, THREADED_DYNAMIC_SEARCH : bool
         Class attributes that switch the pruning techniques, the dynamic search and its threads on (the default) or
         off.
@@ -130,24 +117,24 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     the following steps.
 
     1. *Reading the graphs.* The graphs are read into adjacency lists, the labels are encoded as integers, and minSup is
-       set to 1; the queues ``kSubgraphs`` (the k best subgraphs, smallest support first) and ``candidates`` (the
+       set to 1; the queues ``_kSubgraphs`` (the k best subgraphs, smallest support first) and ``_candidates`` (the
        subgraphs to extend, largest support first) are emptied.
     2. *Single vertices.* The support of every vertex label is the number of graphs that contain it with an edge. A
-       label whose support reaches minSup is inserted into ``kSubgraphs``; whenever ``kSubgraphs`` holds more than k
+       label whose support reaches minSup is inserted into ``_kSubgraphs``; whenever ``_kSubgraphs`` holds more than k
        subgraphs, the one with the lowest support is removed and minSup is raised to its support. The vertices of the
        labels below minSup are removed from the graphs.
     3. *Label pruning.* As in gSpan, the edges whose pair of vertex labels or edge label is contained in fewer than
        minSup graphs are removed; since minSup is still small at this point, this step removes little.
     4. *Dynamic search.* The rightmost path extensions of the empty code are computed with their graph ids. Every
        extension is a candidate; one whose support reaches the current minSup and whose code is canonical is
-       inserted into ``kSubgraphs`` (which may raise minSup) and into ``candidates``, instead of being extended at
+       inserted into ``_kSubgraphs`` (which may raise minSup) and into ``_candidates``, instead of being extended at
        once. A thread (:class:`~PAMI.subgraphMining.topK.DFSThread.DfsThread`) then removes the subgraph with the
-       highest support from ``candidates`` and computes its extensions in the same way, so that the subgraphs most
+       highest support from ``_candidates`` and computes its extensions in the same way, so that the subgraphs most
        likely to belong to the top k are extended first and minSup rises early. Graphs with no more edges than a code
        are skipped, and a code with maxNumberOfEdges edges is not extended, so that no reported subgraph has more
        than maxNumberOfEdges edges.
-    5. *Termination.* The thread stops when ``candidates`` is empty or when its next subgraph has a support below the
-       threshold it received when it was started. :meth:`getSubgraphsList` returns the content of ``kSubgraphs``
+    5. *Termination.* The thread stops when ``_candidates`` is empty or when its next subgraph has a support below the
+       threshold it received when it was started. :meth:`getSubgraphsList` returns the content of ``_kSubgraphs``
        sorted by decreasing support, and :meth:`getMinSupport` returns the final minSup.
 
     *Pruning.* An extension whose support is below the current minSup is discarded, since the support of a code is
@@ -155,14 +142,14 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     exceeds the support of the k-th best subgraph found so far: a subgraph with a lower support cannot be among the
     top k. A non-canonical code is discarded, because its subgraph is reached from its minimum DFS code.
 
-    *Invariant.* ``kSubgraphs`` holds at most k frequent canonical subgraphs, and every subgraph removed from it, or
+    *Invariant.* ``_kSubgraphs`` holds at most k frequent canonical subgraphs, and every subgraph removed from it, or
     pruned, has a support not above minSup and at most the support of every subgraph that remains in it; ties at the
     k-th support are broken by the order of discovery.
 
     *Running example* (the database of the Examples, k = 3). The vertex labels 1, 2 and 3 are inserted with the
     supports 3, 3 and 2, so that minSup stays 1 and no edge is removed. The extensions of the empty code are
     1 -(1)- 2 (graphs {0, 1, 2}), 2 -(2)- 3 (graph 0) and 1 -(2)- 3 (graph 2). The insertion of 1 -(1)- 2 makes
-    ``kSubgraphs`` hold four subgraphs, so the vertex 3 is removed and minSup rises to 2, whereupon the two edges with
+    ``_kSubgraphs`` hold four subgraphs, so the vertex 3 is removed and minSup rises to 2, whereupon the two edges with
     label 2 fail. The extension of 1 -(1)- 2, in graphs 0 and 2 only, yields two two-edge codes with support 1, which
     fail as well. Hence :meth:`getNumberOfCandidates` returns 8, the result is the vertices 1 and 2 and the edge
     1 -(1)- 2, each with support 3, and :meth:`getMinSupport` returns 2.
@@ -213,31 +200,31 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     def __init__(self, iFile, k, maxNumberOfEdges=float('inf'), outputSingleVertices=True, outputGraphIds=False):
         self._memoryRSS = None
         self._memoryUSS = None
-        self.runtime = None
-        self.minSup = None
-        self.candidates = None
-        self.kSubgraphs = None
-        self.iFile = iFile
-        self.k = k
-        self.outputGraphIds = outputGraphIds
-        self.outputSingleVertices = outputSingleVertices
-        self.maxNumberOfEdges = maxNumberOfEdges
-        self.graphCount = 0
-        self.patternCount = 0
-        self.frequentVertexLabels = []
-        self.infrequentVerticesRemovedCount = 0
-        self.infrequentVertexPairsRemovedCount = 0
-        self.skipStrategyCount = 0
-        self.threadCount = 1
-        self.edgeRemovedByLabel = 0
-        self.eliminatedWithMaxSize = 0
-        self.emptyGraphsRemoved = 0
-        self.pruneByEdgeCount = 0
-        self.label_mapping = {}
-        self.reverse_label_mapping = {}
-        self.edge_label_mapping = {}
-        self.reverse_edge_label_mapping = {}
-        self.current_label = 0
+        self._runtime = None
+        self._minSup = None
+        self._candidates = None
+        self._kSubgraphs = None
+        self._iFile = iFile
+        self._k = k
+        self._outputGraphIds = outputGraphIds
+        self._outputSingleVertices = outputSingleVertices
+        self._maxNumberOfEdges = maxNumberOfEdges
+        self._graphCount = 0
+        self._patternCount = 0
+        self._frequentVertexLabels = []
+        self._infrequentVerticesRemovedCount = 0
+        self._infrequentVertexPairsRemovedCount = 0
+        self._skipStrategyCount = 0
+        self._threadCount = 1
+        self._edgeRemovedByLabel = 0
+        self._eliminatedWithMaxSize = 0
+        self._emptyGraphsRemoved = 0
+        self._pruneByEdgeCount = 0
+        self._labelMapping = {}
+        self._reverseLabelMapping = {}
+        self._edgeLabelMapping = {}
+        self._reverseEdgeLabelMapping = {}
+        self._currentLabel = 0
 
     def mine(self):
         """Mine the complete set of top-k frequent subgraphs from the input database.
@@ -254,23 +241,23 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        if self.maxNumberOfEdges < 0:
+        if self._maxNumberOfEdges < 0:
             return
 
-        self.kSubgraphs = _ab.PriorityQueue()
-        self.candidates = _ab.PriorityQueue()
+        self._kSubgraphs = _ab.PriorityQueue()
+        self._candidates = _ab.PriorityQueue()
         
-        self.runtime = 0
+        self._runtime = 0
 
         t1 = _ab.time.time()
-        graphDb = self.readGraphs(self.iFile)
-        self.minSup = 1
+        graphDb = self.readGraphs(self._iFile)
+        self._minSup = 1
 
-        self.gSpan(graphDb, self.outputSingleVertices)
+        self.gSpan(graphDb, self._outputSingleVertices)
 
         t2 = _ab.time.time()
-        self.runtime = t2 - t1
-        self.patternCount = self.getQueueSize(self.kSubgraphs)
+        self._runtime = t2 - t1
+        self._patternCount = self.getQueueSize(self._kSubgraphs)
 
         process = _ab._psutil.Process(_ab._os.getpid())
 
@@ -289,9 +276,9 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         Reads graph data from a file and constructs a list of graphs with vertices and edges.
         Vertex and edge labels that are not digits are mapped to integers that no other label uses.
         """
-        graphs, self.label_mapping, self.edge_label_mapping = _basic._readGraphLines(path)
-        self.reverse_label_mapping = {v: k for k, v in self.label_mapping.items()}
-        self.reverse_edge_label_mapping = {v: k for k, v in self.edge_label_mapping.items()}
+        graphs, self._labelMapping, self._edgeLabelMapping = _basic._readGraphLines(path)
+        self._reverseLabelMapping = {v: k for k, v in self._labelMapping.items()}
+        self._reverseEdgeLabelMapping = {v: k for k, v in self._edgeLabelMapping.items()}
         graphDatabase = []
         for gId, vertices, edges in graphs:
             vMap = {vId: _ab.Vertex(vId, vLabel) for vId, vLabel in vertices}
@@ -302,7 +289,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             if vMap:
                 graphDatabase.append(_ab.Graph(gId, vMap))
 
-        self.graphCount = len(graphDatabase)
+        self._graphCount = len(graphDatabase)
         return graphDatabase
 
 
@@ -312,11 +299,11 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         If the label is already mapped, returns the existing integer.
         Otherwise, assigns a new integer to the label.
         """
-        if label_char not in self.label_mapping:
-            self.label_mapping[label_char] = self.current_label
-            self.reverse_label_mapping[self.current_label] = label_char
-            self.current_label += 1
-        return self.label_mapping[label_char]
+        if label_char not in self._labelMapping:
+            self._labelMapping[label_char] = self._currentLabel
+            self._reverseLabelMapping[self._currentLabel] = label_char
+            self._currentLabel += 1
+        return self._labelMapping[label_char]
 
     get_label = _deprecatedMethod('_getLabel', 'get_label')
 
@@ -338,8 +325,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         graphs that contain it if ``outputGraphIds`` is set."""
         lines = []
         dfsCode = subgraph.dfsCode
-        vertexLabel = self.reverse_label_mapping
-        edgeLabel = self.reverse_edge_label_mapping
+        vertexLabel = self._reverseLabelMapping
+        edgeLabel = self._reverseEdgeLabelMapping
         if len(dfsCode.eeList) == 1:
             ee = dfsCode.eeList[0]
             lines.append(f"v 0 {vertexLabel.get(ee.vLabel1, ee.vLabel1)}")
@@ -351,7 +338,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                 lines.append(f"v {j} {vertexLabel.get(vLabel, vLabel)}")
             for ee in dfsCode.eeList:
                 lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
-        if self.outputGraphIds and subgraph.setOfGraphsIds:
+        if self._outputGraphIds and subgraph.setOfGraphsIds:
             lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
         return lines
 
@@ -361,16 +348,16 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                 for i, subgraph in enumerate(self.getSubgraphsList())]
 
     def savePattern(self, subgraph):
-        # previousMinSup = self.minSup
+        # previousMinSup = self._minSup
 
         """Insert a subgraph into the top-k queue and raise the internal minimum support if the queue holds more than k subgraphs."""
-        self.kSubgraphs.put(subgraph)
-        if self.kSubgraphs.qsize() > self.k:
-            while self.kSubgraphs.qsize() > self.k:
-                lower = self.kSubgraphs.get()
+        self._kSubgraphs.put(subgraph)
+        if self._kSubgraphs.qsize() > self._k:
+            while self._kSubgraphs.qsize() > self._k:
+                lower = self._kSubgraphs.get()
 
-                if lower.support > self.minSup:
-                    self.minSup = lower.support
+                if lower.support > self._minSup:
+                    self._minSup = lower.support
 
 
     def getQueueSize(self, queue):
@@ -461,7 +448,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             for graphId in graphIds:
                 g = graphDB[graphId]
                 if self.EDGE_COUNT_PRUNING and c.size >= g.getEdgeCount():
-                    self.pruneByEdgeCount += 1
+                    self._pruneByEdgeCount += 1
                     continue
                 for vertex in g.vertices:
                     for e in vertex.getEdgeList():
@@ -477,7 +464,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             for graphId in graphIds:
                 g = graphDB[graphId]
                 if self.EDGE_COUNT_PRUNING and c.size >= g.getEdgeCount():
-                    self.pruneByEdgeCount += 1
+                    self._pruneByEdgeCount += 1
                     continue
                 isoms = self.subgraphIsomorphisms(c, g)
                 for isom in isoms:
@@ -515,26 +502,26 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         graphIds = set()
         for i, g in enumerate(graphDB):
             if g.vertices and len(g.vertices) != 0:
-                if self.infrequentVerticesRemovedCount > 0:
+                if self._infrequentVerticesRemovedCount > 0:
                     g.precalculateVertexList()
     
                 graphIds.add(i)
                 g.precalculateVertexNeighbors()
                 g.precalculateLabelsToVertices()
             else:
-                self.emptyGraphsRemoved += 1
+                self._emptyGraphsRemoved += 1
     
-        if not outputFrequentVertices or self.frequentVertexLabels:
+        if not outputFrequentVertices or self._frequentVertexLabels:
             if self.DYNAMIC_SEARCH:
                 self.gspanDynamicDFS(_ab.DfsCode(), graphDB, graphIds)
                 
                 if self.THREADED_DYNAMIC_SEARCH:
-                    self.startThreads(graphDB, self.candidates, self.minSup)
+                    self.startThreads(graphDB, self._candidates, self._minSup)
 
                 else:
-                    while not self.candidates.empty():
-                        _, candidate = self.candidates.get()
-                        if len(candidate.setOfGraphsIds) < self.minSup:
+                    while not self._candidates.empty():
+                        _, candidate = self._candidates.get()
+                        if len(candidate.setOfGraphsIds) < self._minSup:
                             continue
                         self.gspanDynamicDFS(candidate.dfsCode, graphDB, candidate.setOfGraphsIds)
             else:
@@ -543,7 +530,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     def startThreads(self, graphDB, candidates, minSup):
         """Start the threads that explore the candidate queue and wait for them."""
         threads = []
-        for _ in range(self.threadCount):
+        for _ in range(self._threadCount):
             thread = _ab.DfsThread(graphDB, candidates, minSup, self)
             thread.start()
             threads.append(thread)
@@ -553,14 +540,14 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
     def gspanDfs(self, c: _ab.DfsCode, graphDB, subgraphId):
         """Grow a DFS code depth-first by its frequent rightmost path extensions."""
-        if c.size >= self.maxNumberOfEdges:
+        if c.size >= self._maxNumberOfEdges:
             return
         extensions = self.rightMostPathExtensions(c, graphDB, subgraphId)
         for extension, newGraphIds in extensions.items():
             self._recordCandidate(tuple((edge.v1, edge.v2, edge.vLabel1, edge.vLabel2, edge.edgeLabel)
                                     for edge in c.getEeList() + [extension]))
             sup = len(newGraphIds)
-            if sup >= self.minSup:
+            if sup >= self._minSup:
                 newC = c.copy()
                 newC.add(extension)
     
@@ -571,7 +558,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     
     def gspanDynamicDFS(self, c, graphDB, graphIds):
         """Grow a DFS code by its extensions, registering them as candidates for the dynamic search."""
-        if c.size >= self.maxNumberOfEdges:
+        if c.size >= self._maxNumberOfEdges:
             return
 
         extensions = self.rightMostPathExtensions(c, graphDB, graphIds)
@@ -580,7 +567,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                                     for edge in c.getEeList() + [extension]))
             support = len(newGraphIds)
 
-            if support >= self.minSup:
+            if support >= self._minSup:
                 newC = c.copy()
                 newC.add(extension)
                 if self.isCanonical(newC):
@@ -590,7 +577,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     
     def registerAsCandidate(self, subgraph):
         """Put a subgraph into the queue of candidates of the dynamic search."""
-        self.candidates.put((-subgraph.support, subgraph))
+        self._candidates.put((-subgraph.support, subgraph))
 
     
     def isCanonical(self, c: _ab.DfsCode):
@@ -631,7 +618,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
     def findAllOnlyOneVertex(self, graphDB, outputFrequentVertices):
         """Find the frequent single vertices and save them as subgraphs if requested."""
-        self.frequentVertexLabels = []
+        self._frequentVertexLabels = []
         labelM = {} 
         for g in graphDB:
             for v in g.getNonPrecalculatedAllVertices():
@@ -641,8 +628,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         for label, tempSupG in labelM.items():                
             self._recordCandidate(((0, 0, label, label, -1),))
             sup = len(tempSupG)
-            if sup >= self.minSup:
-                self.frequentVertexLabels.append(label)
+            if sup >= self._minSup:
+                self._frequentVertexLabels.append(label)
                 if outputFrequentVertices:
                     tempD = _ab.DfsCode()
                     tempD.add(_ab.ExtendedEdge(0, 0, label, label, -1))
@@ -651,7 +638,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                 for graphId in tempSupG:
                     g = graphDB[graphId]
                     g.removeInfrequentLabel(label)
-                    self.infrequentVerticesRemovedCount += 1
+                    self._infrequentVerticesRemovedCount += 1
 
     def removeInfrequentVertexPairs(self, graphDB):
 
@@ -698,7 +685,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                 alreadySeenEdgeLabel.clear()
 
         if TKG.ELIMINATE_INFREQUENT_VERTEX_PAIRS:
-            matrix.removeInfrequentEntriesFromMatrix(self.minSup)
+            matrix.removeInfrequentEntriesFromMatrix(self._minSup)
 
         if TKG.ELIMINATE_INFREQUENT_VERTEX_PAIRS or TKG.ELIMINATE_INFREQUENT_EDGE_LABELS:
             for g in graphDB:
@@ -711,14 +698,14 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                         labelV2 = g.getVLabel(v2)
                         count = matrix.getSupportForItems(v1.getLabel(), labelV2)
 
-                        if TKG.ELIMINATE_INFREQUENT_VERTEX_PAIRS and count < self.minSup:
+                        if TKG.ELIMINATE_INFREQUENT_VERTEX_PAIRS and count < self._minSup:
                             v1.removeEdge(edge)
-                            self.infrequentVertexPairsRemovedCount += 1
+                            self._infrequentVertexPairsRemovedCount += 1
 
                         elif TKG.ELIMINATE_INFREQUENT_EDGE_LABELS and \
-                                mapEdgeLabelToSupport.get(edge.getEdgeLabel(), 0) < self.minSup:
+                                mapEdgeLabelToSupport.get(edge.getEdgeLabel(), 0) < self._minSup:
                             v1.removeEdge(edge)
-                            self.edgeRemovedByLabel += 1
+                            self._edgeRemovedByLabel += 1
 
     def getMemoryRSS(self):
         """Return the resident set size (RSS) memory of the process after the last mining run.
@@ -748,7 +735,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         float
             Runtime in seconds.
         """
-        return self.runtime
+        return self._runtime
     
     def getMinSupport(self):
         """Return the internal minimum support reached by the last call of :meth:`mine`.
@@ -758,7 +745,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         int
             The support at which the search stopped; it is at most the support of the k-th subgraph.
         """
-        return self.minSup
+        return self._minSup
     
     def getKSubgraphs(self):
         """ Return the formatted subgraphs as a single string with correct formatting and newlines. """
@@ -774,13 +761,13 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             ``v <vertex> <label>`` and ``e <vertex> <vertex> <label>`` lines of :meth:`getKSubgraphs`, and the
             ``x`` line of graph ids if ``outputGraphIds`` is set) and the value its support (int).
         """
-        if self.kSubgraphs is None:      # before mine()
+        if self._kSubgraphs is None:      # before mine()
             return {}
         return {tuple(self._subgraphLines(subgraph)): subgraph.support for subgraph in self.getSubgraphsList()}
 
     def getSubgraphsList(self):
         """Creates a copy of the queue's contents without emptying the original queue."""
-        subgraphsList = list(self.kSubgraphs.queue)
+        subgraphsList = list(self._kSubgraphs.queue)
         subgraphsList.sort(key=lambda sg: sg.support, reverse=True)
         return subgraphsList
 

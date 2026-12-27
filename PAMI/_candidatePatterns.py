@@ -6,6 +6,7 @@ import warnings as _warnings
 from functools import wraps as _wraps
 
 from PAMI._miningTimeout import MiningTimeoutMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
 _atoms = frozenset((str, int, float, bool, bytes, type(None)))
@@ -53,6 +54,7 @@ class _CandidateStore:
 KEEP_CANDIDATES_DEFAULT = False
 
 
+@_deprecatedAttributes(keepCandidates='_keepCandidates')
 class CandidatePatternsMixin(MiningTimeoutMixin):
     """Count the candidates tested in the most recent mining run, and keep them on request.
 
@@ -62,7 +64,7 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
     memory, and are then returned by :meth:`getCandidatePatterns`.
     """
 
-    keepCandidates = KEEP_CANDIDATES_DEFAULT
+    _keepCandidates = KEEP_CANDIDATES_DEFAULT
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -83,7 +85,7 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
         def init(self, *args, keepCandidates=None, **kwargs):
             original(self, *args, **kwargs)
             if keepCandidates is not None:
-                self.keepCandidates = bool(keepCandidates)
+                self._keepCandidates = bool(keepCandidates)
 
         parameters = list(signature.parameters.values())
         position = next((i for i, p in enumerate(parameters) if p.kind == p.VAR_KEYWORD), len(parameters))
@@ -94,7 +96,7 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
         cls.__init__ = init
 
     def _resetCandidatePatterns(self):
-        self._candidatePatterns = _CandidateStore(self.keepCandidates)
+        self._candidatePatterns = _CandidateStore(self._keepCandidates)
 
     def _candidateStore(self):
         store = self.__dict__.get('_candidatePatterns')

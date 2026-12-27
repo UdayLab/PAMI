@@ -44,7 +44,7 @@ import threading as _threading
 from bisect import bisect_left as _bisect_left
 from pyspark import SparkContext, SparkConf, StorageLevel as _StorageLevel
 from pyspark.accumulators import AccumulatorParam as _AccumulatorParam
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
 _DEFAULT_TIMEOUT = 45 * 60.0                             # seconds
@@ -2592,6 +2592,7 @@ def _shipPackageModule(sc, moduleName, path):
         z.write(path, '/'.join(parts) + '.py')
     sc.addPyFile(archive)
 
+@_deprecatedAttributes(keepCandidates='_keepCandidates')
 class ADFPGrowth(_frequentPatterns):
     r"""Frequent pattern mining with adaptive distributed FP-growth on Apache Spark (ADFPGrowth).
 
@@ -2753,16 +2754,6 @@ class ADFPGrowth(_frequentPatterns):
         Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
         number, :meth:`getNumberOfCandidates`, is counted in either case. The candidates travel from the executors
         to the driver, so keeping them costs memory and network traffic in large runs.
-
-    Attributes
-    ----------
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`). ADFPGrowth does not inherit the shared mixins of PAMI, since the module is
-        self-contained so that it can be shipped to the executors without PAMI; its other settings are private, the
-        limits of a run can be passed to :meth:`mine`, and the results are read with methods (:meth:`getPatterns`,
-        :meth:`getLoadStatistics`, :meth:`getMemoryStatistics`, :meth:`getNetworkStatistics`,
-        :meth:`getEnergyConsumed`, ...).
 
     Validity constraints
     --------------------
@@ -2967,8 +2958,10 @@ class ADFPGrowth(_frequentPatterns):
                  arrowBatchSize=None, arrowBatchCells=1 << 20, dynamicAllocation=False, retryResources=None,
                  escalation='stuck', recordPath='auto', bytesPerItem=190.0, arrowVolumeFactor=2.0, splitIdle=None,
                  splitPatience=0.25, splitMinSeconds=1.5, splitInterval=0.2, memoryLimitMB=None, keepCandidates=False):
+        # the arguments as the user gave them, before they are converted (see getParameters)
+        self._parameters = {name: value for name, value in locals().items() if name not in ('self', '__class__')}
         super().__init__(iFile, minSup, numWorkers, sep)
-        self.keepCandidates = bool(keepCandidates)
+        self._keepCandidates = bool(keepCandidates)
         self._numCandidates = 0
         self._candidates = None
         self._splitIdle = None if splitIdle is None else float(splitIdle)   # share of finished partitions; None: off
@@ -3394,7 +3387,7 @@ class ADFPGrowth(_frequentPatterns):
         self._startTime = _time.time()
         self._finalPatterns = {}
         self._numCandidates = 0
-        self._candidates = {} if self.keepCandidates else None
+        self._candidates = {} if self._keepCandidates else None
         self._stageTimes = {}
         sc = self._getSparkContext()
         self._featureInfo = self._featureState(sc)
@@ -3758,7 +3751,7 @@ class ADFPGrowth(_frequentPatterns):
         unitPartition = plan['unitPartition']
         nodeLimit = self._maxUnitNodes
         nbrB, arr, pairsB, genNbrB = self._nbrB, self._arr, self._pairsB, self._genNbrB
-        keep, pairsTested = self.keepCandidates, bool(self._pairStats.get('exact'))
+        keep, pairsTested = self._keepCandidates, bool(self._pairStats.get('exact'))
         if self._aggregatePrefixes:
             records = transactions.mapPartitions(lambda it: _aggregatedWorkUnitRecords(it, rankB, planB, nbrB=genNbrB))
         else:
@@ -3841,7 +3834,7 @@ class ADFPGrowth(_frequentPatterns):
         decomposed into those of their one-item extensions before they are mined.
         """
         P, arr, nodeLimit, kills, rnd = self._numPartitions, self._arr, self._maxUnitNodes, 0, 0
-        keep, pairsTested = self.keepCandidates, bool(self._pairStats.get('exact'))
+        keep, pairsTested = self._keepCandidates, bool(self._pairStats.get('exact'))
         tasks = [(w, blob, False) for _, w, blob in tasks]         # True: decompose the base before it is mined
         while tasks:
             t = _time.time()
@@ -3945,7 +3938,7 @@ class ADFPGrowth(_frequentPatterns):
         import pickle as _pickle
         P, tokens, aggregate = self._numPartitions, self._tokens, self._aggregatePrefixes
         nodeLimit, nbrB, arr, pairsB, genNbrB = self._maxUnitNodes, self._nbrB, self._arr, self._pairsB, self._genNbrB
-        keep, pairsTested = self.keepCandidates, bool(self._pairStats.get('exact'))
+        keep, pairsTested = self._keepCandidates, bool(self._pairStats.get('exact'))
         cellsCap = self._arrowBatchCells
         records = self._rankedFrame.mapInArrow(lambda it: _arrowRecords(it, planB, genNbrB, tokens, aggregate,
                                                                         maxCells=cellsCap), _RECORD_SCHEMA)
@@ -4266,6 +4259,23 @@ class ADFPGrowth(_frequentPatterns):
         str or None
         """
         return self._energyMethod
+
+    def getParameters(self):
+        """Return the parameters of the constructor and their values.
+
+        The values are those given by the user, before the algorithm converts them, and the default value for a
+        parameter that was not given; the default of ``timeout`` is the time limit in effect, which the environment
+        variable ``PAMI_MINING_TIMEOUT`` can set. The dict is new in every call, whereas the values are not copied.
+
+        Returns
+        -------
+        dict
+            {canonical parameter name: value}, in the order of the signature.
+        """
+        parameters = dict(self._parameters)
+        if parameters['timeout'] is _UNSET:
+            parameters['timeout'] = self._timeout
+        return parameters
 
     def getNumberOfCandidates(self):
         """Return the number of candidates tested in the latest run.

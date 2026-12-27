@@ -39,9 +39,10 @@ import validators as _validators
 import sys as _sys
 from urllib.request import urlopen as _urlopen
 import functools as _functools
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
+@_deprecatedAttributes(memoryUSS='_memoryUSS', oFile='_oFile')
 class _utilityPatterns(_ABC):
     """
     This abstract base class defines the variables and methods that every relative high utility pattern mining algorithm must
@@ -110,8 +111,8 @@ class _utilityPatterns(_ABC):
         self._endTime = float()
         self._finalPatterns = {}
         self._memoryRSS = float()
-        self.memoryUSS = float()
-        self.oFile = str()
+        self._memoryUSS = float()
+        self._oFile = str()
 
     @_abstractmethod
     def startMine(self):

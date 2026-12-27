@@ -285,8 +285,10 @@ class _Tree(object):
             self.removeNode(i)
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
+@_deprecatedAttributes(Database1='_database1', memoryRSS='_memoryRSS', oFile='_oFile', rank='_itemRank')
 class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
     r"""Weighted frequent pattern mining in uncertain transactional databases with the WUFIM algorithm.
 
@@ -321,28 +323,15 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    rank : dict of str to int
-        Rank of every item that passes the first scan, in descending order of expected support (0 is the
-        largest), set by :meth:`mine`.
-    Database1 : list of list
-        The transactions reduced to the ranked items and sorted by rank, from which the tree is built, set by
-        :meth:`mine`.
-    memoryRSS : float
-        Resident set size of the process after the last call of :meth:`mine`, in bytes (see :meth:`getMemoryRSS`).
-    oFile : str or os.PathLike
-        Name of the file written by the last call of :meth:`save` in a text format.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -489,7 +478,6 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
     def __init__(self, iFile, wFile, expSup, expWSup, sep='\t') -> None:
         self._finalPatterns = {}
         self._Database = []
-        self._rank = {}
         super().__init__(iFile, wFile, expSup, expWSup, sep)
 
     def _creatingItemSets(self) -> None:
@@ -564,7 +552,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         self._maxWeight = max((self._weights[k] for k in mapSupport), default=0)
         mapSupport = {k: v for k, v in mapSupport.items() if v * self._maxWeight >= self._weightedThreshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
+        self._itemRank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
     def _buildTree(self, data, info) -> _Tree:
@@ -600,7 +588,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                     list2.append(tr[i])
             if len(list2) >= 2:
                 basket = list2
-                basket.sort(key=lambda val: self.rank[val.item])
+                basket.sort(key=lambda val: self._itemRank[val.item])
                 list2 = basket
                 list1.append(list2)
         return list1
@@ -707,18 +695,18 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         mapSupport, plist = self._frequentOneItem()
         # the frequent items are candidates even if no transaction holds two of them, so that the tree omits them
         self._candidates = {(item,): support for item, support in mapSupport.items()}
-        self.Database1 = self._updateTransactions(mapSupport)
+        self._database1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
-        Tree1 = self._buildTree(self.Database1, info)
+        Tree1 = self._buildTree(self._database1, info)
         Tree1.generatePatterns([])
         self._removeFalsePositives()
         print("Weighted Frequent patterns were generated  successfully using WUFIM algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
-        self.memoryRSS = float()
+        self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
-        self.memoryRSS = process.memory_info().rss
+        self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -739,7 +727,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         float
             Resident memory in bytes, including shared libraries.
         """
-        return self.memoryRSS
+        return self._memoryRSS
 
     def getRuntime(self) -> float:
         """Return the wall-clock time of the last mining run.
@@ -782,8 +770,8 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)

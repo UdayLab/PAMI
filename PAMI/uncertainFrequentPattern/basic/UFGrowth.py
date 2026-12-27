@@ -166,8 +166,10 @@ class _Tree(object):
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
+@_deprecatedAttributes(memoryRSS='_memoryRSS', oFile='_oFile', rank='_itemRank')
 class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     r"""Frequent pattern mining in uncertain transactional databases with the UF-growth algorithm.
 
@@ -198,7 +200,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -207,9 +209,6 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -361,7 +360,6 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     def __init__(self, iFile, minSup, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
-        self._rank = {}
         self._mapSupport = {}
         super().__init__(iFile, minSup, sep)
 
@@ -391,7 +389,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._recordCandidates((item,) for item in mapSupport)
         mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
+        self._itemRank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
     def _ufgrowth(self, tree, prefix, mapSupport):
@@ -509,9 +507,9 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
-        self.memoryRSS = float()
+        self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
-        self.memoryRSS = process.memory_info().rss
+        self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -533,7 +531,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             Resident memory in bytes, including shared libraries.
         """
 
-        return self.memoryRSS
+        return self._memoryRSS
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -577,8 +575,8 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        writer = open(self.oFile, 'w+')
+        self._oFile = outFile
+        writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)

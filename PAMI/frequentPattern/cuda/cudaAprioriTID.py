@@ -62,6 +62,7 @@ deviceIntersection = SourceModule("""
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -75,6 +76,7 @@ def _itemOrder(item):
         return (1, 0, str(item))
 
 
+@_deprecatedAttributes(Patterns='_patterns')
 class cudaAprioriTID(CandidatePatternsMixin):
     r"""Frequent pattern mining with Apriori over tid-lists on a CUDA GPU (cudaAprioriTID).
 
@@ -102,20 +104,15 @@ class cudaAprioriTID(CandidatePatternsMixin):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    Patterns : dict
-        The frequent patterns of the last call of :meth:`mine`, as returned by :meth:`getPatterns`.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -256,7 +253,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
     _minSup = 0
 
     def __init__(self, iFile, minSup, sep='\t'):
-        self.Patterns = {}
+        self._patterns = {}
         self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
@@ -401,11 +398,11 @@ class cudaAprioriTID(CandidatePatternsMixin):
         dict
             Maps each pattern (str, the items separated by a space, integer items first in ascending numeric order) to the support of the pattern (int).
         """
-        return self.Patterns
+        return self._patterns
 
     def getNumberOfPatterns(self):
         """Return the number of frequent patterns found by the last call of :meth:`mine`."""
-        return len(self.Patterns)
+        return len(self._patterns)
 
     get_numberOfPatterns = _deprecatedMethod('getNumberOfPatterns', 'get_numberOfPatterns')
 
@@ -419,7 +416,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
-        data = [[pattern, int(support)] for pattern, support in self.Patterns.items()]
+        data = [[pattern, int(support)] for pattern, support in self._patterns.items()]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
@@ -436,7 +433,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         with open(outFile, 'w') as writer:
-            for pattern, support in self.Patterns.items():
+            for pattern, support in self._patterns.items():
                 writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
 
     @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
@@ -569,7 +566,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
         self.__time = time.time() - startTime
         self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
         self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
-        self.Patterns = final
+        self._patterns = final
         print("Frequent patterns were generated successfully using cudaAprioriTID algorithm ")
 
 

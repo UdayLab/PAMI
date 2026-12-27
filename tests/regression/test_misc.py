@@ -28,7 +28,7 @@ import pytest
 def _keepCandidates(monkeypatch):
     """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
     from PAMI._candidatePatterns import CandidatePatternsMixin
-    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+    monkeypatch.setattr(CandidatePatternsMixin, '_keepCandidates', True)
 
 def quiet(function, *args, **kwargs):
     """Call a function without its console output."""
@@ -854,9 +854,9 @@ def test_bug38_gspan_int_minsup_and_second_run(tmp_path):
     (tmp_path / "g.txt").write_text(GRAPHS)
     for minSup in (2, 0.6, "2", "0.6"):
         obj = mine(gspan(tmp_path / "g.txt", minSup))
-        assert len(obj.frequentSubgraphs) == 4, minSup
-        assert len(mine(obj).frequentSubgraphs) == 4, minSup
-    assert len(mine(gspan(tmp_path / "g.txt", 3)).frequentSubgraphs) == 3
+        assert len(obj._frequentSubgraphs) == 4, minSup
+        assert len(mine(obj)._frequentSubgraphs) == 4, minSup
+    assert len(mine(gspan(tmp_path / "g.txt", 3))._frequentSubgraphs) == 3
 
 
 def test_bug39_gspan_labels_in_text_output(tmp_path):
@@ -920,7 +920,7 @@ def test_bug45_gtcp_constructor_does_not_mine(tmp_path):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         obj = gtcp(tmp_path / "g.txt", minSup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5)
-    assert out.getvalue() == "" and obj.Sf == []
+    assert out.getvalue() == "" and obj._sf == []
     assert mine(obj).getPatterns() == [([0, 2], 1.0)]
 
 

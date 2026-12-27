@@ -70,9 +70,15 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
+@_deprecatedAttributes(Patterns='_patterns', bitsToGen='_bitsToGen', bvnb='_bvnb', filePath='_filePath',
+                       gpuTimeStamps='_gpuTimeStamps', lengthOfArray='_lengthOfArray', maxTimeStamp='_maxTimeStamp',
+                       numberOfBits='_numberOfBits', numberOfTransactions='_numberOfTransactions', period='_period',
+                       periodInput='_periodInput', periodicSupport='_periodicSupport',
+                       periodicSupportInput='_periodicSupportInput', sep='_sep',
+                       supportAndPeriod='_supportAndPeriod', timeStamps='_timeStamps')
 class gPPMiner(CandidatePatternsMixin):
 
     r"""Partial periodic pattern mining on a GPU with gPPMiner (PyCUDA).
@@ -105,30 +111,15 @@ class gPPMiner(CandidatePatternsMixin):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    iFile : str, os.PathLike or pandas.DataFrame
-        The input database.
-    sep : str
-        Separator of the timestamp and the items in a line of a text file.
-    minPS : int or float
-        The minimum periodic support; after :meth:`mine`, the value converted to a count.
-    period : int or float
-        The maximum inter-arrival time; after :meth:`mine`, the value converted to the unit of the timestamps.
-    Patterns : dict
-        The partial periodic patterns found by the last call of :meth:`mine` (see :meth:`getPatterns`).
-    maxTimeStamp : int
-        The largest timestamp of the database, set by :meth:`mine`.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -256,17 +247,17 @@ class gPPMiner(CandidatePatternsMixin):
 
        $ python -m PAMI.partialPeriodicPattern.cuda.gPPMiner inputFile periodicSupport maxPer [sep]
     """
-    supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
+    _supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
     @_renamedParameters('filePath', 'periodicSupport', 'maxPeriod')
     def __init__(self, iFile, minPS, maxPer, sep="\t"):
-        self.filePath = iFile
-        self.sep = sep
-        self.periodicSupportInput = minPS
-        self.periodicSupport = minPS
-        self.Patterns = {}
-        self.periodInput = maxPer
-        self.period = maxPer
+        self._filePath = iFile
+        self._sep = sep
+        self._periodicSupportInput = minPS
+        self._periodicSupport = minPS
+        self._patterns = {}
+        self._periodInput = maxPer
+        self._period = maxPer
         self.__time = 0
         self.__memRSS = 0
         self.__memUSS = 0
@@ -280,9 +271,9 @@ class gPPMiner(CandidatePatternsMixin):
         :return: dict: dictionary of the data
         """
         database = []
-        _dbIO.checkColumns(self.filePath, 'gPPMiner', 'temporal', cells=True)
-        with _dbIO.openDatabase(self.filePath, self.sep) as f:
-            reader = csv.reader(f, delimiter=self.sep)
+        _dbIO.checkColumns(self._filePath, 'gPPMiner', 'temporal', cells=True)
+        with _dbIO.openDatabase(self._filePath, self._sep) as f:
+            reader = csv.reader(f, delimiter=self._sep)
             for row in reader:
                 # a white-space line or token is no item
                 line = [str(item).strip() for item in row if str(item).strip()]
@@ -291,13 +282,13 @@ class gPPMiner(CandidatePatternsMixin):
         numberOfTransactions = len(database)
         # one bit per transaction, in the order of timestamps, so that transactions with one timestamp stay
         # distinct; the largest timestamp is taken over all lines, since the input need not be sorted
-        self.timeStamps, basePattern, self.maxTimeStamp = _tb.orderTransactions(database)
-        self.numberOfTransactions = numberOfTransactions
+        self._timeStamps, basePattern, self._maxTimeStamp = _tb.orderTransactions(database)
+        self._numberOfTransactions = numberOfTransactions
 
         # minPS is a count or a proportion of the number of transactions; period is in timestamp units, so that
         # a proportion is one of the largest timestamp
-        self.periodicSupport = self._convert(self.periodicSupportInput, numberOfTransactions)
-        self.period = self._convert(self.periodInput, self.maxTimeStamp)
+        self._periodicSupport = self._convert(self._periodicSupportInput, numberOfTransactions)
+        self._period = self._convert(self._periodInput, self._maxTimeStamp)
 
         basePattern = dict(
             sorted(basePattern.items(), key=lambda x: len(x[1])))
@@ -334,7 +325,7 @@ class gPPMiner(CandidatePatternsMixin):
         periodicSupport = 0
 
         for i in range(1,len(array)):
-            if array[i] - array[i-1] <= self.period:
+            if array[i] - array[i-1] <= self._period:
                 periodicSupport += 1
 
         return periodicSupport
@@ -349,30 +340,30 @@ class gPPMiner(CandidatePatternsMixin):
         :return: list: index of the bit array
 
         """
-        self.numberOfBits = 64
+        self._numberOfBits = 64
         # one bit per transaction: bit 63 - r % 64 of word r // 64 stands for the r-th transaction in the order of
         # timestamps
-        self.bitsToGen = _tb.numberOfWords(self.numberOfTransactions, self.numberOfBits)
-        self.lengthOfArray = self.bitsToGen
+        self._bitsToGen = _tb.numberOfWords(self._numberOfTransactions, self._numberOfBits)
+        self._lengthOfArray = self._bitsToGen
         index = 0
         index2id = []
         bitValues = []
         for key, rows in fileData.items():
-            periodicSupport = self.__getPeriodicSupport([self.timeStamps[r] for r in rows])
-            if periodicSupport >= self.periodicSupport:
+            periodicSupport = self.__getPeriodicSupport([self._timeStamps[r] for r in rows])
+            if periodicSupport >= self._periodicSupport:
                 index2id.append(key)
-                bitValues.append(_tb.packRows(rows, self.bitsToGen, self.numberOfBits))
+                bitValues.append(_tb.packRows(rows, self._bitsToGen, self._numberOfBits))
                 index += 1
-                self.Patterns[tuple([key])] = periodicSupport
+                self._patterns[tuple([key])] = periodicSupport
         bitValues = np.array(bitValues, dtype=np.uint64)
         gpuBitArray = cuda.mem_alloc(bitValues.nbytes)
-        self.bvnb = bitValues.nbytes
+        self._bvnb = bitValues.nbytes
         cuda.memcpy_htod(gpuBitArray, bitValues)
         # the timestamps of the transactions in bit order, read by the kernel for the inter-arrival times
-        timeStamps = _tb.timestampArray(self.timeStamps, self.numberOfBits)
-        self.gpuTimeStamps = cuda.mem_alloc(timeStamps.nbytes)
-        self.bvnb += timeStamps.nbytes
-        cuda.memcpy_htod(self.gpuTimeStamps, timeStamps)
+        timeStamps = _tb.timestampArray(self._timeStamps, self._numberOfBits)
+        self._gpuTimeStamps = cuda.mem_alloc(timeStamps.nbytes)
+        self._bvnb += timeStamps.nbytes
+        cuda.memcpy_htod(self._gpuTimeStamps, timeStamps)
         return gpuBitArray, index2id
 
     @deprecated("It is recommended to use mine() instead of startMine() for mining process")
@@ -413,7 +404,7 @@ class gPPMiner(CandidatePatternsMixin):
     #         period = np.zeros(len(newKeys), dtype=np.uint64)
     #
     #         totalMemory = period.nbytes + \
-    #             newKeys.nbytes + locations.nbytes + self.bvnb
+    #             newKeys.nbytes + locations.nbytes + self._bvnb
     #         if totalMemory > self.__GPU_MEM:
     #             self.__GPU_MEM = totalMemory - self.__baseGPUMem
     #
@@ -425,13 +416,13 @@ class gPPMiner(CandidatePatternsMixin):
     #         cuda.memcpy_htod(gpuLocations, locations)
     #
     #         # print("GPU Launching")
-    #         self.supportAndPeriod(bitValues, gpuPeriod,
+    #         self._supportAndPeriod(bitValues, gpuPeriod,
     #                               gpuNewKeys, gpuLocations, np.uint64(
     #                                   len(locations)),
-    #                               np.uint64(self.numberOfBits), np.uint64(
-    #                                   self.lengthOfArray),
-    #                               np.uint64(self.period), np.uint64(
-    #                                   self.maxTimeStamp),
+    #                               np.uint64(self._numberOfBits), np.uint64(
+    #                                   self._lengthOfArray),
+    #                               np.uint64(self._period), np.uint64(
+    #                                   self._maxTimeStamp),
     #                               block=(32, 1, 1), grid=(len(locations)//32+1, 1, 1))
     #
     #         cuda.memcpy_dtoh(period, gpuPeriod)
@@ -447,11 +438,11 @@ class gPPMiner(CandidatePatternsMixin):
     #         for i in range(len(locations)-1):
     #             # print(support[i], period[i])
     #             # print("i: " + str(i), end="\r")
-    #             if period[i] > self.periodicSupport:
+    #             if period[i] > self._periodicSupport:
     #                 key = keys[locations[i]:locations[i+1]]
     #                 nkey = sorted([index2id[key[i]] for i in range(len(key))])
-    #                 if tuple(nkey) not in self.Patterns:
-    #                     self.Patterns[tuple(nkey)] = period[i]
+    #                 if tuple(nkey) not in self._patterns:
+    #                     self._patterns[tuple(nkey)] = period[i]
     #                     newKeys.append(list(key))
     #         # print()
     #
@@ -475,7 +466,7 @@ class gPPMiner(CandidatePatternsMixin):
         """
         self._resetCandidatePatterns()
         startTime = time.time()
-        self.Patterns = {}
+        self._patterns = {}
         self.__GPU_MEM = 0
         data = self.__readFile()
         self._recordCandidates((key,) for key in data)
@@ -522,7 +513,7 @@ class gPPMiner(CandidatePatternsMixin):
             period = np.zeros(len(newKeys), dtype=np.uint64)
 
             totalMemory = period.nbytes + \
-                newKeys.nbytes + locations.nbytes + self.bvnb
+                newKeys.nbytes + locations.nbytes + self._bvnb
             if totalMemory > self.__GPU_MEM:
                 self.__GPU_MEM = totalMemory - self.__baseGPUMem
 
@@ -534,13 +525,13 @@ class gPPMiner(CandidatePatternsMixin):
             cuda.memcpy_htod(gpuLocations, locations)
 
             # print("GPU Launching")
-            self.supportAndPeriod(bitValues, gpuPeriod,
+            self._supportAndPeriod(bitValues, gpuPeriod,
                                   gpuNewKeys, gpuLocations, np.uint64(
                                       len(locations)),
-                                  np.uint64(self.numberOfBits), np.uint64(
-                                      self.lengthOfArray),
-                                  np.uint64(self.period), np.uint64(
-                                      self.maxTimeStamp), self.gpuTimeStamps,
+                                  np.uint64(self._numberOfBits), np.uint64(
+                                      self._lengthOfArray),
+                                  np.uint64(self._period), np.uint64(
+                                      self._maxTimeStamp), self._gpuTimeStamps,
                                   block=(32, 1, 1), grid=(len(locations)//32+1, 1, 1))
 
             cuda.memcpy_dtoh(period, gpuPeriod)
@@ -557,11 +548,11 @@ class gPPMiner(CandidatePatternsMixin):
                 # print(support[i], period[i])
                 # print("i: " + str(i), end="\r")
                 # the same threshold as for single items: PS >= minPS
-                if period[i] >= self.periodicSupport:
+                if period[i] >= self._periodicSupport:
                     key = keys[locations[i]:locations[i+1]]
                     nkey = sorted([index2id[key[i]] for i in range(len(key))])
-                    if tuple(nkey) not in self.Patterns:
-                        self.Patterns[tuple(nkey)] = int(period[i])
+                    if tuple(nkey) not in self._patterns:
+                        self._patterns[tuple(nkey)] = int(period[i])
                         newKeys.append(list(key))
             # print()
 
@@ -618,7 +609,7 @@ class gPPMiner(CandidatePatternsMixin):
         dict
             Maps each pattern (tuple of str, the items of the pattern) to the periodic support of the pattern (int or numpy.uint64).
         """
-        return self.Patterns
+        return self._patterns
 
 
 if __name__ == "__main__":

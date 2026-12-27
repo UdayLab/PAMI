@@ -6,10 +6,21 @@ The algorithm is implemented by the class :class:`GSpan`.
 from PAMI.subgraphMining.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
+@_deprecatedAttributes(current_edge_label='_currentEdgeLabel', current_label='_currentLabel',
+                       edgeRemovedByLabel='_edgeRemovedByLabel', edge_label_mapping='_edgeLabelMapping',
+                       eliminatedWithMaxSize='_eliminatedWithMaxSize', emptyGraphsRemoved='_emptyGraphsRemoved',
+                       frequentSubgraphs='_frequentSubgraphs', frequentVertexLabels='_frequentVertexLabels',
+                       graphCount='_graphCount', inPath='_inPath',
+                       infrequentVertexPairsRemoved='_infrequentVertexPairsRemoved',
+                       infrequentVerticesRemovedCount='_infrequentVerticesRemovedCount',
+                       label_mapping='_labelMapping', maxMem='_maxMem', maxNumberOfEdges='_maxNumberOfEdges',
+                       minSup='_minSup', outPath='_outPath', outputGraphIds='_outputGraphIds',
+                       outputSingleVertices='_outputSingleVertices', patternCount='_patternCount',
+                       pruneByEdgeCount='_pruneByEdgeCount')
 class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
     r"""Frequent subgraph mining in graph databases with the gSpan algorithm.
@@ -47,7 +58,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -56,27 +67,6 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    minSup : int
-        Minimum support as a number of graphs; it holds the converted threshold after :meth:`mine`.
-    outputSingleVertices, maxNumberOfEdges, outputGraphIds
-        The constructor arguments of the same names.
-    frequentSubgraphs : list of FrequentSubgraph
-        The frequent subgraphs of the last call of :meth:`mine`, each with its DFS code, support and graph ids.
-    patternCount : int
-        Number of frequent subgraphs found by the last call of :meth:`mine`.
-    graphCount : int
-        Number of graphs read from the input file.
-    frequentVertexLabels : list of int
-        Codes of the frequent vertex labels.
-    label_mapping, edge_label_mapping : dict
-        Maps from the vertex labels and edge labels of the input file to their integer codes.
-    infrequentVerticesRemovedCount, infrequentVertexPairsRemoved, edgeRemovedByLabel, emptyGraphsRemoved, pruneByEdgeCount : int
-        Statistics of the pruning: the removed occurrences of infrequent vertex labels, the edge entries removed
-        because their pair of vertex labels or their edge label is infrequent, the graphs left without vertices, and
-        the graphs skipped during an extension because they have no more edges than the DFS code.
     eliminate_infrequent_vertices, eliminate_infrequent_vertex_pairs, eliminate_infrequent_edge_labels, edge_count_pruning : bool
         Class attributes that switch the four pruning techniques on (the default) or off.
 
@@ -229,33 +219,33 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         Initialize variables
         """
         
-        self.minSup = minSup
+        self._minSup = minSup
         # the threshold as given by the user, so that every call of mine() converts the same value
         self._userMinSup = minSup
-        self.frequentSubgraphs = []
+        self._frequentSubgraphs = []
         self._runtime = 0
-        self.maxMem = 0
-        self.graphCount = 0
-        self.patternCount = 0
-        self.frequentVertexLabels = []
-        self.infrequentVerticesRemovedCount = 0
-        self.infrequentVertexPairsRemoved = 0
-        self.edgeRemovedByLabel = 0
-        self.eliminatedWithMaxSize = 0
-        self.emptyGraphsRemoved = 0
-        self.pruneByEdgeCount = 0
-        self.inPath = iFile
-        self.outPath = None
-        self.outputSingleVertices = outputSingleVertices
-        self.maxNumberOfEdges = maxNumberOfEdges
-        self.outputGraphIds = outputGraphIds
+        self._maxMem = 0
+        self._graphCount = 0
+        self._patternCount = 0
+        self._frequentVertexLabels = []
+        self._infrequentVerticesRemovedCount = 0
+        self._infrequentVertexPairsRemoved = 0
+        self._edgeRemovedByLabel = 0
+        self._eliminatedWithMaxSize = 0
+        self._emptyGraphsRemoved = 0
+        self._pruneByEdgeCount = 0
+        self._inPath = iFile
+        self._outPath = None
+        self._outputSingleVertices = outputSingleVertices
+        self._maxNumberOfEdges = maxNumberOfEdges
+        self._outputGraphIds = outputGraphIds
         self._memoryUSS = float()
         self._memoryRSS = float()
 
-        self.label_mapping = {}
-        self.current_label = 0
-        self.edge_label_mapping = {}
-        self.current_edge_label = 0
+        self._labelMapping = {}
+        self._currentLabel = 0
+        self._edgeLabelMapping = {}
+        self._currentEdgeLabel = 0
 
 
     def mine(self):
@@ -274,27 +264,27 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        if self.maxNumberOfEdges < 0:
+        if self._maxNumberOfEdges < 0:
             return
         
-        self.frequentSubgraphs = []
+        self._frequentSubgraphs = []
 
-        self.patternCount = 0
+        self._patternCount = 0
 
         # Record the start time
         t1 = _ab.time.time()
 
         # Read graphs
-        graphDb = self.readGraphs(self.inPath)
+        graphDb = self.readGraphs(self._inPath)
 
         # an int is a number of graphs, a float a proportion of the graphs (a str is read as one of them)
-        self.minSup = self._convert(self._userMinSup, len(graphDb))
+        self._minSup = self._convert(self._userMinSup, len(graphDb))
 
         # Mining
-        self.gSpan(graphDb, self.outputSingleVertices)
+        self.gSpan(graphDb, self._outputSingleVertices)
 
         # Output
-        # self.writeResultToFile(self.outPath)
+        # self.writeResultToFile(self._outPath)
 
         t2 = _ab.time.time()
 
@@ -311,7 +301,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
         self._memoryRSS = process.memory_info().rss
 
-        self.patternCount = len(self.frequentSubgraphs)
+        self._patternCount = len(self._frequentSubgraphs)
 
 
     @staticmethod
@@ -328,8 +318,8 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
     def _subgraphLines(self, subgraph):
         """Lines of one subgraph: its vertices and edges with the labels of the input file."""
-        vertexLabel = {v: k for k, v in self.label_mapping.items()}
-        edgeLabel = {v: k for k, v in self.edge_label_mapping.items()}
+        vertexLabel = {v: k for k, v in self._labelMapping.items()}
+        edgeLabel = {v: k for k, v in self._edgeLabelMapping.items()}
         lines = []
         dfsCode = subgraph.dfsCode
         if dfsCode.size == 1:
@@ -355,9 +345,9 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             Name of the output file.
         """
         with open(outFile, 'w') as bw:
-            for i, subgraph in enumerate(self.frequentSubgraphs):
+            for i, subgraph in enumerate(self._frequentSubgraphs):
                 lines = [f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)
-                if self.outputGraphIds:
+                if self._outputGraphIds:
                     lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
                 # one blank line after every subgraph
                 bw.write("\n".join(lines) + "\n\n")
@@ -375,7 +365,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         object
             The ``readGraphs`` method reads graph data from a file specified by the ``path`` parameter. It parses the data to create a list of graph objects and returns this list. Each graph object contains information about vertices and edges within the graph.
         """
-        graphs, self.label_mapping, self.edge_label_mapping = _ab._readGraphLines(path)
+        graphs, self._labelMapping, self._edgeLabelMapping = _ab._readGraphLines(path)
         graphDatabase = []
         for gId, vertices, edges in graphs:
             vMap = {vId: _ab.Vertex(vId, vLabel) for vId, vLabel in vertices}
@@ -386,24 +376,24 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             if vMap:
                 graphDatabase.append(_ab.Graph(gId, vMap))
 
-        self.graphCount = len(graphDatabase)
+        self._graphCount = len(graphDatabase)
         return graphDatabase
 
     def _getLabel(self, label_char):
         """Return the integer code of a vertex label, assigning the next free code to a new label."""
-        if label_char not in self.label_mapping:
-            self.label_mapping[label_char] = self.current_label
-            self.current_label += 1
-        return self.label_mapping[label_char]
+        if label_char not in self._labelMapping:
+            self._labelMapping[label_char] = self._currentLabel
+            self._currentLabel += 1
+        return self._labelMapping[label_char]
 
     get_label = _deprecatedMethod('_getLabel', 'get_label')
 
     def _getEdgeLabel(self, label_char):
         """Return the integer code of an edge label, assigning the next free code to a new label."""
-        if label_char not in self.edge_label_mapping:
-            self.edge_label_mapping[label_char] = self.current_edge_label
-            self.current_edge_label += 1
-        return self.edge_label_mapping[label_char]
+        if label_char not in self._edgeLabelMapping:
+            self._edgeLabelMapping[label_char] = self._currentEdgeLabel
+            self._currentEdgeLabel += 1
+        return self._edgeLabelMapping[label_char]
 
     get_edge_label = _deprecatedMethod('_getEdgeLabel', 'get_edge_label')
 
@@ -548,7 +538,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
                 g = graphDb[iD]
                 # Skip graphs if pruning based on edge count is enabled and applicable
                 if GSpan.edge_count_pruning and c.size >= g.getEdgeCount():
-                    self.pruneByEdgeCount += 1
+                    self._pruneByEdgeCount += 1
                     continue
                 for v in g.vertices:
                     for e in v.getEdgeList():
@@ -570,7 +560,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             for iD in graphIds:
                 g = graphDb[iD]
                 if GSpan.edge_count_pruning and c.size >= g.getEdgeCount():
-                    self.pruneByEdgeCount += 1
+                    self._pruneByEdgeCount += 1
                     continue
                 isoms = self.subgraphIsomorphisms(c, g)
                 for isom in isoms:
@@ -625,7 +615,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             The ``gspanDFS`` method is a recursive function that is called within itself to explore the graph structure and find frequent subgraphs. The function does not have a return value, but it modifies the ``self.frequentSubgraphs`` list by appending new frequent subgraphs found during the DFS traversal.
         """
 
-        if c.size >= self.maxNumberOfEdges:
+        if c.size >= self._maxNumberOfEdges:
             return
         extensions = self.rightMostPathExtensions(c, graphDb, subgraphId)
 
@@ -634,13 +624,13 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
                                     for edge in c.getEeList() + [extension]))
             sup = len(newGraphIds)
             
-            if sup >= self.minSup:
+            if sup >= self._minSup:
                 newC = c.copy()
                 newC.add(extension)
                 
                 if self.isCanonical(newC):
                     subgraph = _ab.FrequentSubgraph(newC, newGraphIds, sup)
-                    self.frequentSubgraphs.append(subgraph)
+                    self._frequentSubgraphs.append(subgraph)
 
                     self.gspanDFS(newC, graphDb, newGraphIds)
 
@@ -696,16 +686,16 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         graphIds = set()
         for i, g in enumerate(graphDb):
             if g.vertices is not None and len(g.vertices) != 0:
-                if self.infrequentVerticesRemovedCount > 0:
+                if self._infrequentVerticesRemovedCount > 0:
                     g.precalculateVertexList()
 
                 graphIds.add(i)
                 g.precalculateVertexNeighbors()
                 g.precalculateLabelsToVertices()
             else:
-                self.emptyGraphsRemoved += 1
+                self._emptyGraphsRemoved += 1
 
-        if len(self.frequentVertexLabels) != 0:
+        if len(self._frequentVertexLabels) != 0:
             self.gspanDFS(_ab.DFSCode(), graphDb, graphIds)
 
 
@@ -737,7 +727,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         outputFrequentVertices
             The ``outputFrequentVertices`` parameter is a boolean flag that determines whether single vertices should be included in the output or not.
         """
-        self.frequentVertexLabels = []
+        self._frequentVertexLabels = []
         labelM = {} 
         for g in graphDb:
             for v in g.getNonPrecalculatedAllVertices():
@@ -748,17 +738,17 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         for label, tempSupG in labelM.items():                
             self._recordCandidate(((0, 0, label, label, -1),))
             sup = len(tempSupG)
-            if sup >= self.minSup:
-                self.frequentVertexLabels.append(label)
+            if sup >= self._minSup:
+                self._frequentVertexLabels.append(label)
                 if outputFrequentVertices:
                     tempD = _ab.DFSCode()
                     tempD.add(_ab.ExtendedEdge(0, 0, label, label, -1))
-                    self.frequentSubgraphs.append(_ab.FrequentSubgraph(tempD, tempSupG, sup))
+                    self._frequentSubgraphs.append(_ab.FrequentSubgraph(tempD, tempSupG, sup))
             elif GSpan.eliminate_infrequent_vertices:
                 for graphId in tempSupG:
                     g = graphDb[graphId]
                     g.removeInfrequentLabel(label)
-                    self.infrequentVerticesRemovedCount += 1
+                    self._infrequentVerticesRemovedCount += 1
 
 
     def removeInfrequentVertexPairs(self, graphDb):
@@ -815,7 +805,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
                 alreadySeenEdgeLabel.clear()
 
         if GSpan.eliminate_infrequent_vertex_pairs:
-            matrix.removeInfrequentEntriesFromMatrix(self.minSup)
+            matrix.removeInfrequentEntriesFromMatrix(self._minSup)
 
         if GSpan.eliminate_infrequent_vertex_pairs or GSpan.eliminate_infrequent_edge_labels:
             for g in graphDb:
@@ -829,14 +819,14 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
                         count = matrix.getSupportForItems(v1.getLabel(), labelV2)
 
                         # Remove edges based on infrequency criteria
-                        if GSpan.eliminate_infrequent_vertex_pairs and count < self.minSup:
+                        if GSpan.eliminate_infrequent_vertex_pairs and count < self._minSup:
                             v1.removeEdge(edge)
-                            self.infrequentVertexPairsRemoved += 1
+                            self._infrequentVertexPairsRemoved += 1
 
                         elif GSpan.eliminate_infrequent_edge_labels and \
-                                mapEdgeLabelToSupport.get(edge.getEdgeLabel(), 0) < self.minSup:
+                                mapEdgeLabelToSupport.get(edge.getEdgeLabel(), 0) < self._minSup:
                             v1.removeEdge(edge)
-                            self.edgeRemovedByLabel += 1
+                            self._edgeRemovedByLabel += 1
     
 
     def getMemoryRSS(self):
@@ -879,7 +869,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             ``e <vertex> <vertex> <label>`` lines, with the labels of the input file.
         """
         blocks = []
-        for i, subgraph in enumerate(self.frequentSubgraphs):
+        for i, subgraph in enumerate(self._frequentSubgraphs):
             blocks.append('\n'.join([f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)))
         return '\n'.join(blocks)
 
@@ -893,14 +883,14 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             ``v <vertex> <label>`` and ``e <vertex> <vertex> <label>`` lines, with the labels of the input file, and
             the value its support (int).
         """
-        return {tuple(self._subgraphLines(subgraph)): subgraph.support for subgraph in self.frequentSubgraphs}
+        return {tuple(self._subgraphLines(subgraph)): subgraph.support for subgraph in self._frequentSubgraphs}
 
     def getSubgraphGraphMapping(self):
         """
         Return a list of mappings from subgraphs to the graph IDs they belong to in the format <FID, Clabel, GIDs[]>.
         """
         mappings = []
-        for i, subgraph in enumerate(self.frequentSubgraphs):
+        for i, subgraph in enumerate(self._frequentSubgraphs):
             mapping = {
                 "FID": i,
                 "Clabel": str(subgraph.dfsCode),
@@ -915,7 +905,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         """
         graphToSubgraphs = {}
         
-        for i, subgraph in enumerate(self.frequentSubgraphs):
+        for i, subgraph in enumerate(self._frequentSubgraphs):
             for graphId in subgraph.setOfGraphsIds:
                 if graphId not in graphToSubgraphs:
                     graphToSubgraphs[graphId] = []
@@ -933,7 +923,7 @@ if __name__ == "__main__":
     if len(_sys.argv) == 4:
         _ap = GSpan(_sys.argv[1], _sys.argv[3])
         _ap.mine()
-        print("Total number of Frequent Subgraphs:", len(_ap.frequentSubgraphs))
+        print("Total number of Frequent Subgraphs:", len(_ap._frequentSubgraphs))
         _ap.save(_sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())

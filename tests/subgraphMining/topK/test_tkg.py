@@ -80,8 +80,8 @@ class TestTKG(unittest.TestCase):
     @patch("builtins.open", new_callable=mock_open, read_data="t # 0\nv 0 1\nv 1 2\ne 0 1 0\n")
     def test_initialization(self, mock_file):
         tkg = TKG(iFile=self.input_file, k=4)
-        self.assertEqual(tkg.iFile, self.input_file)
-        self.assertEqual(tkg.k, 4)
+        self.assertEqual(tkg._iFile, self.input_file)
+        self.assertEqual(tkg._k, 4)
 
     def test_save(self):
         # mine before open() is replaced, since psutil reads /proc with open() while mining

@@ -86,8 +86,10 @@ class _Node(object):
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
+@_deprecatedAttributes(oFile='_oFile', runTime='_runTime')
 class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     r"""Partial periodic-frequent pattern mining with the GPF-growth algorithm.
 
@@ -124,7 +126,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -133,11 +135,6 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    oFile : str or None
-        Name of the file written by the last call of :meth:`save` in a text format; None before.
 
     Validity constraints
     --------------------
@@ -277,10 +274,10 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
        $ python -m PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth inputFile outputFile minSup maxPer minPR [sep]
     """
-    runTime = 0
+    _runTime = 0
     _maxTS = None
     __runTime = None
-    oFile = None
+    _oFile = None
 
 
     def __init__(self, iFile, minSup, maxPer, minPR, sep='\t'):
@@ -312,25 +309,25 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._partialPeriodicPatterns__iFile, (str, pd.DataFrame)):
-            if isinstance(self._partialPeriodicPatterns__iFile, str) and validators.url(self._partialPeriodicPatterns__iFile):
-                data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
+        if isinstance(self._iFile, (str, pd.DataFrame)):
+            if isinstance(self._iFile, str) and validators.url(self._iFile):
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
+                    temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
                     self.__Database.append(temp)
             else:
                 try:
-                    _dbIO.checkColumns(self._partialPeriodicPatterns__iFile, type(self).__name__, 'temporal',
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal',
                                        cells=True)
-                    with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             if not line.strip():
                                 continue
-                            temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
+                            temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self.__Database.append(temp)
                 except FileNotFoundError as error:
@@ -373,7 +370,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         sorted_arr = sorted(arr)
         count = 0
         for i in range(1, len(sorted_arr)):
-            if sorted_arr[i] - sorted_arr[i-1] <= self._partialPeriodicPatterns__maxPer:
+            if sorted_arr[i] - sorted_arr[i-1] <= self._maxPer:
                 count += 1
         return count
     
@@ -405,12 +402,12 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         # the first scan computes the support of every item of the database: each is a candidate
         self._recordCandidates((item,) for item in items)
-        items = {k: v for k, v in items.items() if len(v) >= self._partialPeriodicPatterns__minSup}
+        items = {k: v for k, v in items.items() if len(v) >= self._minSup}
 
         for item, ts in items.items():
             ratio = self._ratioCalc(ts)
-            if ratio >= self._partialPeriodicPatterns__minPR:
-                self._partialPeriodicPatterns__finalPatterns[tuple([item])] = [len(ts), ratio]
+            if ratio >= self._minPR:
+                self._finalPatterns[tuple([item])] = [len(ts), ratio]
 
         root = _Node([], None, None)
         itemNodes = {}
@@ -479,14 +476,15 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             if store.patterns is not None:
                 for y in itemLocs:
                     store.patterns.setdefault(tuple(newRoot.item + [y]), None)
-            maxPerResults = {item: self._ratioCalc(itemLocs[item]) for item in itemLocs if len(itemLocs[item]) >= self._partialPeriodicPatterns__minSup}
+            maxPerResults = {item: self._ratioCalc(itemLocs[item]) for item in itemLocs
+                             if len(itemLocs[item]) >= self._minSup}
 
             for item in maxPerResults:
-                if maxPerResults[item] >= self._partialPeriodicPatterns__minPR:
-                    self._partialPeriodicPatterns__finalPatterns[tuple(newRoot.item + [item])] = [len(itemLocs[item]), maxPerResults[item]]
+                if maxPerResults[item] >= self._minPR:
+                    self._finalPatterns[tuple(newRoot.item + [item])] = [len(itemLocs[item]), maxPerResults[item]]
 
             # Filter itemLocs based on minSup and maxPer
-            itemLocs = {k: len(v) for k, v in itemLocs.items() if len(v) >= self._partialPeriodicPatterns__minSup}
+            itemLocs = {k: len(v) for k, v in itemLocs.items() if len(v) >= self._minSup}
 
             if not itemLocs:
                 continue
@@ -522,16 +520,16 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self._partialPeriodicPatterns__startTime = time.time()
-        self._partialPeriodicPatterns__finalPatterns = {}
+        self._startTime = time.time()
+        self._finalPatterns = {}
         self.__creatingItemSets()
         
         # convert from the user's inputs, so that a second mine() gives the same result
         if not hasattr(self, '_minSupInput'):
-            self._minSupInput = self._partialPeriodicPatterns__minSup
-            self._maxPerInput = self._partialPeriodicPatterns__maxPer
-            self._minPRInput = self._partialPeriodicPatterns__minPR
-        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
+            self._minSupInput = self._minSup
+            self._maxPerInput = self._maxPer
+            self._minPRInput = self._minPR
+        self._minPR = float(self._minPRInput)
         
         self._maxTS = 0
         items = {}
@@ -543,28 +541,28 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     items[item] = []
                 items[item].append(index)
 
-        self._partialPeriodicPatterns__minSup = self.__convert(self._minSupInput)
-        self._partialPeriodicPatterns__maxPer = self.__convert(self._maxPerInput)
+        self._minSup = self.__convert(self._minSupInput)
+        self._maxPer = self.__convert(self._maxPerInput)
 
         # def _construct(self, items, data, patterns):
         root, itemNodes = self._construct(items, self.__Database)
         self._recursive(root, itemNodes)
         
         temp = {}
-        for k,v in self._partialPeriodicPatterns__finalPatterns.items():
+        for k,v in self._finalPatterns.items():
             k = list(k)
             k = "\t".join(k)
             temp[k] = v
-        self._partialPeriodicPatterns__finalPatterns = temp
+        self._finalPatterns = temp
 
 
-        self._partialPeriodicPatterns__endTime = time.time()
-        self.__runTime = self._partialPeriodicPatterns__endTime - self._partialPeriodicPatterns__startTime
+        self._endTime = time.time()
+        self.__runTime = self._endTime - self._startTime
         process = psutil.Process(os.getpid())
-        self._partialPeriodicPatterns__memoryUSS = float()
-        self._partialPeriodicPatterns__memoryRSS = float()
-        self._partialPeriodicPatterns__memoryUSS = process.memory_full_info().uss
-        self._partialPeriodicPatterns__memoryRSS = process.memory_info().rss
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
 
     def getMemoryUSS(self):
@@ -576,7 +574,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             Memory in bytes that is private to the process.
         """
 
-        return self._partialPeriodicPatterns__memoryUSS
+        return self._memoryUSS
 
     def getMemoryRSS(self):
         """Return the resident set size (RSS) memory of the process after the last mining run.
@@ -587,7 +585,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             Resident memory in bytes, including shared libraries.
         """
 
-        return self._partialPeriodicPatterns__memoryRSS
+        return self._memoryRSS
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -613,9 +611,9 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
-        # writer = open(self.oFile, 'w+')
-        # for x, y in self._partialPeriodicPatterns__finalPatterns.items():
+        self._oFile = outFile
+        # writer = open(self._oFile, 'w+')
+        # for x, y in self._finalPatterns.items():
         #     if len(x) == 1:
         #         writer.write(f'{x[0][0]}:{y[0]}:{y[1]}\n')
         #     else:
@@ -624,8 +622,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         #             writer.write(f'\t{item[0]}')
         #         writer.write(f':{y[0]}:{y[1]}\n')\
 
-        with open(self.oFile, 'w') as f:
-            for x, y in self._partialPeriodicPatterns__finalPatterns.items():
+        with open(self._oFile, 'w') as f:
+            for x, y in self._finalPatterns.items():
                 # print(list(x), y)
                 f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
 
@@ -643,7 +641,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         dataFrame = {}
         data = []
-        for a, b in self._partialPeriodicPatterns__finalPatterns.items():
+        for a, b in self._finalPatterns.items():
             data.append([a, b[0], b[1]])
         dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
         return dataFrame
@@ -656,7 +654,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         dict
             Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
         """
-        return self._partialPeriodicPatterns__finalPatterns
+        return self._finalPatterns
 
 
     def printResults(self):

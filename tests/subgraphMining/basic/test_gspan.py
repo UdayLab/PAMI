@@ -49,8 +49,8 @@ class TestGSpan(unittest.TestCase):
     @patch("builtins.open", new_callable=mock_open, read_data="t # 0\nv 0 1\nv 1 2\ne 0 1 0\n")
     def test_initialization(self, mock_file):
         gspan = GSpan(iFile=self.input_file, minSup=0.3)
-        self.assertEqual(gspan.inPath, self.input_file)
-        self.assertEqual(gspan.minSup, 0.3)
+        self.assertEqual(gspan._inPath, self.input_file)
+        self.assertEqual(gspan._minSup, 0.3)
 
     def test_mine(self):
         gspan = GSpan(iFile=self.input_file, minSup=0.3)

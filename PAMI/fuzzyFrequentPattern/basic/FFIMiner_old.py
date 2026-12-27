@@ -174,8 +174,10 @@ class _Pair:
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
+@_deprecatedAttributes(list='_list')
 class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     """
     :Description:   Fuzzy Frequent  Pattern-Miner is desired to find all  frequent fuzzy patterns which is on-trivial and challenging problem
@@ -468,12 +470,12 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         :type quantity: float
         :return: None
         """
-        self.list = [0] * len(self._LabelKey)
+        self._list = [0] * len(self._LabelKey)
         if self._RegionsCal[0][0] < quantity <= self._RegionsCal[0][1]:
-            self.list[0] = 1
+            self._list[0] = 1
             return
         elif quantity >= self._RegionsCal[-1][0]:
-            self.list[-1] = 1
+            self._list[-1] = 1
             return
         else:
             for i in range(1, len(self._RegionsCal) - 1):
@@ -481,10 +483,10 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                     base = self._RegionsCal[i][1] - self._RegionsCal[i][0]
                     for pos in range(0, 2):
                         if self._RegionsLabel[i][pos].islower():
-                            self.list[self._LabelKey[self._RegionsLabel[i][pos].capitalize()]] = float(
+                            self._list[self._LabelKey[self._RegionsLabel[i][pos].capitalize()]] = float(
                                 (self._RegionsCal[i][1] - quantity) / base)
                         else:
-                            self.list[self._LabelKey[self._RegionsLabel[i][pos].capitalize()]] = float(
+                            self._list[self._LabelKey[self._RegionsLabel[i][pos].capitalize()]] = float(
                                 (quantity - self._RegionsCal[i][0]) / base)
             return
 

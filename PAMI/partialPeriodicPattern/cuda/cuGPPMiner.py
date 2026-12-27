@@ -29,9 +29,10 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
+@_deprecatedAttributes(arraySize='_arraySize', supportAndPeriod='_supportAndPeriod')
 class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     r"""Partial periodic pattern mining on a GPU with cuGPPMiner (CuPy).
 
@@ -66,22 +67,15 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
-    arraySize : int
-        Number of 32-bit words of the bit vector of an item, set by :meth:`mine`.
-    supportAndPeriod : cupy.RawKernel
-        The CUDA kernel that computes the periodic supports of the candidates of a level.
     timeout : float or None
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -221,7 +215,7 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _period = str()
 
 
-    supportAndPeriod = _ab._cp.RawKernel('''
+    _supportAndPeriod = _ab._cp.RawKernel('''
     #define uint32_t unsigned int
 
     extern "C" __global__
@@ -344,7 +338,7 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._period = self._convert(self._periodInput, maxTID)
         newArraysAndItems = {}
         arraySize = _tb.numberOfWords(len(Database), 32)
-        self.arraySize = arraySize
+        self._arraySize = arraySize
         self._timeStamps = _ab._cp.array(_tb.timestampArray(timeStamps, 32), dtype=_ab._np.uint32)
         self._rename = {}
         number = 0
@@ -425,9 +419,9 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
             period = _ab._cp.zeros(numberOfKeys, dtype=_ab._cp.uint32)
 
-            self.supportAndPeriod((numberOfKeys//32 + 1,), (32,),
+            self._supportAndPeriod((numberOfKeys//32 + 1,), (32,),
                                     (
-                                        values, self.arraySize,
+                                        values, self._arraySize,
                                         newKeys, numberOfKeys, keySize,
                                         period,
                                         _ab._np.uint32(int(self._period)), _ab._np.uint32(self._maxTS),

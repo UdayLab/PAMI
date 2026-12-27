@@ -397,7 +397,7 @@ def test_parallel3PGrowth_thresholds_and_partitions(spark, tmp_path):
     name = _writeSpark(tmp_path / 'db.txt')
     for minPS, period in ((0.5, 0.15), ('0.5', '0.15'), (3, 3), ('3', '3')):
         obj = parallel3PGrowth(name, minPS, period, 3)
-        assert obj.numPartitions == 3
+        assert obj._numPartitions == 3
         _quiet(obj)
         if isinstance(minPS, str):
             minPS, period = (float(minPS), float(period)) if '.' in minPS else (int(minPS), int(period))
@@ -693,7 +693,7 @@ def test_gPPMiner_proportional_thresholds(gpu, tmp_path):
     mod = gpu("PAMI.partialPeriodicPattern.cuda.gPPMiner")
     miner = mod.gPPMiner(_write(tmp_path), 0.6, "2")      # 0.6 of 5 transactions = 3
     miner.mine()
-    assert miner.periodicSupport == pytest.approx(3.0)
+    assert miner._periodicSupport == pytest.approx(3.0)
     assert {k: int(v) for k, v in _gpuKeys(miner.getPatterns()).items()} == _bruteForcePP(DB, 3, 2)
     miner = mod.gPPMiner(_write(tmp_path), "3", 0.34)      # period 0.34 of the largest timestamp 6 = 2.04
     miner.mine()
@@ -706,7 +706,7 @@ def test_gPPMiner_largest_timestamp_of_unsorted_input(gpu, tmp_path):
     lines = LINES[::-1]
     miner = mod.gPPMiner(_write(tmp_path, lines), 2, 2)
     miner.mine()
-    assert miner.maxTimeStamp == 6
+    assert miner._maxTimeStamp == 6
     assert {k: int(v) for k, v in _gpuKeys(miner.getPatterns()).items()} == _bruteForcePP(DB, 2, 2)
     first = dict(miner.getPatterns())
     miner.mine()
@@ -839,4 +839,4 @@ def test_gPFMinerBit_thresholds_and_unsorted_input(gpu, tmp_path):
         expected = _bruteForcePF(DB, 3, 2) if minSup != 1 else _bruteForcePF(DB, 1, 3)
         got = {frozenset(k): (int(v[0]), int(v[1])) for k, v in miner.getPatterns().items()}
         assert got == expected
-        assert miner.maxTimeStamp == 6
+        assert miner._maxTimeStamp == 6

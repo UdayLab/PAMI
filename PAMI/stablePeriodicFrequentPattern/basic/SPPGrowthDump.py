@@ -35,7 +35,7 @@ import time
 import sys
 import os
 import psutil
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
 def _countCandidates(tree, pattern, items):
@@ -265,6 +265,7 @@ class _Tree:
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
+@_deprecatedAttributes(SPPList='_sppList')
 class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     r"""Stable periodic-frequent pattern mining with an earlier version of the SPP-growth algorithm.
 
@@ -301,7 +302,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -310,12 +311,6 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
-    SPPList : dict of str to list of int
-        The stable periodic-frequent items found by the first scan of the last call of :meth:`mine`: every item is
-        mapped to its support and its largest lability, in decreasing order of support.
 
     Validity constraints
     --------------------
@@ -391,7 +386,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
        timestamp. The items whose support is below minSup or whose largest lability exceeds maxLa are removed,
        since every superset :math:`Y` of a pattern :math:`X` satisfies :math:`sup(Y) \leq sup(X)` and
        :math:`maxla(Y) \geq maxla(X)` (merging two consecutive periods never decreases the lability). The kept
-       items, stored in :attr:`SPPList`, are ranked by decreasing support, ties in reverse order of name.
+       items, stored in ``_sppList``, are ranked by decreasing support, ties in reverse order of name.
     3. *Construction of the SPP-tree.* Every transaction, reduced to the kept items and sorted by rank, is
        inserted as a path from the root, and its timestamp is appended to the tail node. A header table lists the
        nodes of every item.
@@ -476,7 +471,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._Database = []
         self._rank = {}
         self._rankedUp = {}
-        self.SPPList = {}
+        self._sppList = {}
         super().__init__(iFile, minSup, maxPer, maxLa, sep)
         self._iFile = iFile
         self._minSup = minSup
@@ -522,27 +517,27 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         """
         tidLast = {}
         la = {}
-        self.SPPList = {}
+        self._sppList = {}
         self._last = 0
         for transaction in self._Database:
             ts = int(transaction[0])
             for item in transaction[1:]:
-                if item not in self.SPPList:
+                if item not in self._sppList:
                     la[item] = max(0, ts - self._maxPer)
-                    self.SPPList[item] = [1, la[item]]
+                    self._sppList[item] = [1, la[item]]
                 else:
-                    s = self.SPPList[item][0] + 1
+                    s = self._sppList[item][0] + 1
                     la[item] = max(0, la[item] + ts - tidLast.get(item) - self._maxPer)
-                    self.SPPList[item] = [s, max(la[item], self.SPPList[item][1])]
+                    self._sppList[item] = [s, max(la[item], self._sppList[item][1])]
                 tidLast[item] = ts
             self._last = ts
-        for item in self.SPPList:
+        for item in self._sppList:
             la[item] = max(0, la[item] + self._last - tidLast[item] - self._maxPer)
-            self.SPPList[item][1] = max(la[item], self.SPPList[item][1])
-        self._recordCandidates((item,) for item in self.SPPList)
-        self.SPPList = {k: v for k, v in self.SPPList.items() if v[0] >= self._minSup and v[1] <= self._maxLa}
-        self.SPPList = {k: v for k, v in sorted(self.SPPList.items(), key=lambda x: x[1][0], reverse=True)}
-        data = self.SPPList
+            self._sppList[item][1] = max(la[item], self._sppList[item][1])
+        self._recordCandidates((item,) for item in self._sppList)
+        self._sppList = {k: v for k, v in self._sppList.items() if v[0] >= self._minSup and v[1] <= self._maxLa}
+        self._sppList = {k: v for k, v in sorted(self._sppList.items(), key=lambda x: x[1][0], reverse=True)}
+        data = self._sppList
         pfList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         #print(len(pfList))

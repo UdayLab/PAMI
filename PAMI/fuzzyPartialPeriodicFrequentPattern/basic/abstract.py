@@ -65,7 +65,7 @@ import validators
 
 from PAMI import _databaseIO as _dbIO
 from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
@@ -134,6 +134,7 @@ class _FuzzyList:
         return _FuzzyList(a[ia], np.minimum(self.ifv[ia], other.ifv[ib]), other.rfv[ib])
 
 
+@_deprecatedAttributes(representativeTerms='_representativeTerms')
 class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
     """
     :Description:  Base class of the miners of fuzzy partial periodic-frequent patterns. It reads a fuzzy temporal
@@ -180,7 +181,7 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         self._sep = sep
         self._termOrder = list(termOrder) if termOrder is not None else None
         self._finalPatterns = {}
-        self.representativeTerms = {}
+        self._representativeTerms = {}
         self._startTime = 0.0
         self._endTime = 0.0
         self._memoryUSS = 0.0
@@ -307,12 +308,12 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         best = _fuzzy._rankedRegions({term: sup[term] for term in order}, 1, n, exactSums,
                                      lambda term: self._split(term)[0])
         items = dict.fromkeys(self._split(term)[0] for term in sup)
-        self.representativeTerms = {item: best[item][0] for item in items}
+        self._representativeTerms = {item: best[item][0] for item in items}
 
         # step 4: retained terms
         minPS = self._minPS
         self._threshold = _fuzzy._ExactMinSup(self._minSupInput, self._minSup, n)
-        frequent = self._threshold.frequentLabels({term: sup[term] for term in self.representativeTerms.values()},
+        frequent = self._threshold.frequentLabels({term: sup[term] for term in self._representativeTerms.values()},
                                                   exactSums)
         retained = [term for term in frequent if not retainPS or ps[term] >= minPS]
         self._recordCandidates([(term,) for term in sup])

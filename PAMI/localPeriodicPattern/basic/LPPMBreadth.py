@@ -145,7 +145,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -154,9 +154,6 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -306,21 +303,21 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._localPeriodicPatterns__iFile, str) and _ab._validators.url(self._localPeriodicPatterns__iFile):
-            data = _dbIO.openUrl(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep)
+        if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
+            data = _dbIO.openUrl(self._iFile, self._sep)
             for line in data:
                 line.strip()
                 line = line.decode("utf-8")
-                temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                temp = [i.rstrip() for i in line.split(self._sep)]
                 temp = [x for x in temp if x]
                 self.__Database.append(temp)
         else:
             try:
-                _dbIO.checkColumns(self._localPeriodicPatterns__iFile, type(self).__name__, 'temporal', cells=True)
-                with _dbIO.openDatabase(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep) as f:
+                _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     for line in f:
                         line.strip()
-                        temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                        temp = [i.rstrip() for i in line.split(self._sep)]
                         temp = [x for x in temp if x]
                         self.__Database.append(temp)
             except FileNotFoundError as error:
@@ -367,9 +364,9 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         rows.sort(key=lambda row: row[0])
         self.__times = [ts for ts, _ in rows]
         self.__tsMax = self.__times[-1] if self.__times else 0
-        self._localPeriodicPatterns__maxPer = self.__convert(getattr(self, '_maxPerInput', self._localPeriodicPatterns__maxPer))
-        self._localPeriodicPatterns__maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._localPeriodicPatterns__maxSoPer))
-        self._localPeriodicPatterns__minDur = self.__convert(getattr(self, '_minDurInput', self._localPeriodicPatterns__minDur))
+        self._maxPer = self.__convert(getattr(self, '_maxPerInput', self._maxPer))
+        self._maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._maxSoPer))
+        self._minDur = self.__convert(getattr(self, '_minDurInput', self._minDur))
         itemRows = {}
         for r, (_, items) in enumerate(rows):
             for item in items:
@@ -388,8 +385,8 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         :rtype: set
         """
         times = self.__times
-        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._localPeriodicPatterns__maxPer,
-                                      self._localPeriodicPatterns__maxSoPer, self._localPeriodicPatterns__minDur)
+        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._maxPer,
+                                      self._maxSoPer, self._minDur)
 
     def __search(self, itemRows: Dict[str, List[int]]) -> None:
         """
@@ -405,7 +402,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         for item in sorted(itemRows):
             PTL = self.__calculatePTL(itemRows[item])
             if PTL:
-                self._localPeriodicPatterns__finalPatterns[item] = PTL
+                self._finalPatterns[item] = PTL
                 members.append((item, _bitsOfRows(itemRows[item], size)))
         if len(members) > 1:
             self.__LPPMBreadthSearch((), members)
@@ -428,7 +425,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
                 continue
             PTL = self.__calculatePTL(_rowsOfBits(both))
             if PTL:
-                self._localPeriodicPatterns__finalPatterns[candidate] = PTL
+                self._finalPatterns[candidate] = PTL
                 extensions.append((item, both))
         return extensions
 
@@ -477,15 +474,15 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self._localPeriodicPatterns__startTime = _ab._time.time()
-        self._localPeriodicPatterns__finalPatterns = {}
+        self._startTime = _ab._time.time()
+        self._finalPatterns = {}
         self.__creatingItemSets()
         itemRows = self.__createTimeline()
         self.__search(itemRows)
-        self._localPeriodicPatterns__endTime = _ab._time.time()
+        self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
-        self._localPeriodicPatterns__memoryUSS = process.memory_full_info().uss
-        self._localPeriodicPatterns__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -496,7 +493,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             Memory in bytes that is private to the process.
         """
 
-        return self._localPeriodicPatterns__memoryUSS
+        return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
         """Return the resident set size (RSS) memory of the process after the last mining run.
@@ -507,7 +504,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             Resident memory in bytes, including shared libraries.
         """
 
-        return self._localPeriodicPatterns__memoryRSS
+        return self._memoryRSS
 
     def getRuntime(self) -> float:
         """Return the wall-clock time of the last mining run.
@@ -518,7 +515,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             Runtime in seconds.
         """
 
-        return self._localPeriodicPatterns__endTime - self._localPeriodicPatterns__startTime
+        return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
         """Return the local periodic patterns as a data frame, one row per pattern.
@@ -533,7 +530,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
 
         dataFrame = {}
         data = []
-        for a, b in self._localPeriodicPatterns__finalPatterns.items():
+        for a, b in self._finalPatterns.items():
             data.append([' '.join(_patternItems(a)), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'PTL'])
         return dataFrame
@@ -551,9 +548,9 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self._localPeriodicPatterns__oFile = outFile
-        with open(self._localPeriodicPatterns__oFile, 'w+') as writer:
-            for x, y in self._localPeriodicPatterns__finalPatterns.items():
+        self._oFile = outFile
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
                 pat = '\t'.join(_patternItems(x)) + '\t:'
                 for i in sorted(y):
                     pat = pat + str(i) + '\t'
@@ -568,7 +565,7 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         dict
             Maps each pattern (str or tuple of str, a single item is a str and a longer pattern a tuple of its items) to the set of the periodic time-intervals ``(start, end)`` of the pattern (set of tuple of int).
         """
-        return self._localPeriodicPatterns__finalPatterns
+        return self._finalPatterns
 
     def printResults(self) -> None:
         """Print the number of local periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""

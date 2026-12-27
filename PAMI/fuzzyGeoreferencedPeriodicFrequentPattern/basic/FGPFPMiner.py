@@ -26,7 +26,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
@@ -121,6 +121,7 @@ class _Pair:
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
+@_deprecatedAttributes(oFile='_oFile')
 class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     r"""Fuzzy geo-referenced periodic-frequent pattern mining with the FGPFP-Miner algorithm.
 
@@ -166,7 +167,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool or None, default=None
         True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
-        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        and False does not keep them; None, the default, takes the default of the class, which is
         False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
@@ -175,9 +176,6 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         Time limit of one call of :meth:`mine`, in seconds; None means no limit.
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
-    keepCandidates : bool
-        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
-        :meth:`getNumberOfCandidates`).
 
     Validity constraints
     --------------------
@@ -352,7 +350,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     @_renamedParameters(k='numRegions')
     def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", numRegions=1):
         super().__init__(iFile, nFile, minSup, maxPer, sep)
-        self.oFile = None
+        self._oFile = None
         self._mapItemNeighbours = {}
         self._startTime = 0
         self._endTime = 0
@@ -852,9 +850,9 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self.oFile = outFile
+        self._oFile = outFile
         keylist = (self._finalPatterns.keys())
-        writer = open(self.oFile, 'w+')
+        writer = open(self._oFile, 'w+')
         for x in keylist:
             patternsAndSupport = x.strip() + ":" + str(self._finalPatterns[x])
             writer.write("%s \n" % patternsAndSupport)
