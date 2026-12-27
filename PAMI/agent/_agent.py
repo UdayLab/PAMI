@@ -13,7 +13,8 @@ An experiment moves through the states of :mod:`PAMI.agent._state`:
    algorithm runs, in every mode, only after the user has approved it;
 5. EXECUTING, EVALUATING and VALIDATING: the chosen algorithm runs on the whole database, with a goal
    (:mod:`PAMI.agent._goal`) repeatedly and within the approved budget until a run meets it; the result is summarised
-   and checked by the Validation agent, independently of the algorithm and of the language model;
+   and checked by the Validation agent, independently of the algorithm and of the language model. If the
+   certificate (:mod:`PAMI.agent._certify`) refutes it, the next algorithm of the ranking runs and is checked as well;
 6. COMPLETED, or VALIDATION_FAILED, FAILED or CANCELLED with the reason. A completed experiment states its validation
    status: validated, partial (only partly validated, with the reason) or, when the policy disables the Validation
    agent (``Policy(validate=False)``), not validated; any unexpected error moves the experiment to FAILED.
@@ -33,7 +34,7 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select, _significance,
+from PAMI.agent import (_certify, _definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select, _significance,
                         _terms, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
@@ -49,6 +50,7 @@ _READABLE = {
 
 
 AUTONOMY = ("semi", "full", "manual")
+MAX_REPAIRS = 2                                    # other algorithms that are tried after a refuted result
 BACKENDS = ("cpu", "cuda", "spark")
 
 
@@ -86,6 +88,10 @@ class Policy:
     budgetSeconds : float or None
         With a goal, the time limit of all these runs together, 1200 s by default; each run is also subject to
         ``maxSeconds``. The user approves the goal and this budget once, and not every run.
+    certifySeconds : float or None
+        Time limit, 60 s by default, of the checker that proves a result sound and complete on the full database. A
+        refuted result is replaced by that of the next algorithm of the ranking that is certified. 0 or None makes no
+        certificate, and only the other checks of the Validation agent remain.
 
     Raises
     ------
@@ -105,10 +111,12 @@ class Policy:
     trialSeconds: float = 60
     maxRounds: int = 12
     budgetSeconds: float = 1200
+    certifySeconds: float = 60
 
     def __post_init__(self):
         # a NumPy number (numpy.int64(300), numpy.float64(60.0)) stands for the Python int or float
-        for name in ("maxSeconds", "maxMemoryMB", "trialSeconds", "maxRounds", "budgetSeconds"):
+        for name in ("maxSeconds", "maxMemoryMB", "trialSeconds", "maxRounds", "budgetSeconds",
+                     "certifySeconds"):
             setattr(self, name, _plain(getattr(self, name)))
         if isinstance(self.targetPatterns, (tuple, list)):
             self.targetPatterns = type(self.targetPatterns)(_plain(v) for v in self.targetPatterns)
@@ -122,6 +130,10 @@ class Policy:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
                 raise ValueError(f"{name}={value!r} is invalid: it must be a number greater than 0"
                                  + (" (or None for no limit)" if optional else ""))
+        value = self.certifySeconds = self.certifySeconds or 0
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value >= 0:
+            raise ValueError(f"certifySeconds={value!r} is invalid: it must be a number of at least 0 (0 for no "
+                             "certificate)")
         if isinstance(self.maxRounds, bool) or not isinstance(self.maxRounds, int) or self.maxRounds < 1:
             raise ValueError(f"maxRounds={self.maxRounds!r} is invalid: it must be an int of at least 1")
         backends = (self.backends,) if isinstance(self.backends, str) else tuple(self.backends)
@@ -230,7 +242,8 @@ class Result:
             lines.append(f"Goal: {_goal.describe(goal['goal'])}: {'met' if goal['met'] else 'NOT met'} after "
                          f"{len(goal['rounds'])} rounds ({goal['why']})")
         if self.validation:
-            lines.append(f"Validation: {self.validation['status']}"
+            lines.append(f"Validation: {self.validation['status']}, certificate: "
+                         f"{self.validation.get('certificate', 'none')}"
                          + (f" ({self.validation['note']})" if self.validation.get("note") else ""))
         elif self.run and self.run.get("status") == "ok":
             lines.append("Validation: not validated (disabled by the policy)")
@@ -414,6 +427,9 @@ class PAMIAgent:
             runs.append(f"a second implementation ({others[0].rsplit('.', 1)[-1]}) on the full database")
         if entry["family"] != "AssociationRules":                         # rules are checked without another run
             runs.append(f"{entry['name']} on sub-databases, compared with plain enumeration")
+        if others and _certify.covers(entry):
+            runs.append(f"if the exact check refutes the result, up to {min(len(others), MAX_REPAIRS)} other algorithms on "
+                        "the full database")
         return ", and ".join(runs) or None
 
     def _gate(self, experiment, summary, details):
@@ -996,7 +1012,7 @@ class PAMIAgent:
         evaluation = _report.evaluate(output_)
         evaluationEntry = experiment.ledger.record("evaluator", "evaluate", {"patterns": str(output_)}, evaluation)
         experiment.move("VALIDATING")
-        validation = None
+        validation, refuted = None, []
         if self.policy.validate:
             runsApproved = True
             if self.policy.autonomy == "manual" and validationRuns:
@@ -1016,9 +1032,39 @@ class PAMIAgent:
                     other, otherName = _execute.readPatterns(second["output"]), others[0]
             execute = lambda a, d, p, o: _execute.run(a, d, p, o, separator, self.policy.trialSeconds,
                                                       self.policy.maxMemoryMB)
+            seconds = self.policy.certifySeconds
             validation = _validate.validate(entry, result, database, parameters, workDir, execute, other, otherName,
-                                            sep=separator, runsApproved=runsApproved)
+                                            sep=separator, runsApproved=runsApproved, certifySeconds=seconds)
             validationEntry = experiment.ledger.record("validator", "validate", {"algorithm": chosen}, validation)
+            # repair: a refuted algorithm is replaced by the next one that is defined to return the same patterns
+            for number, name in enumerate(others[:MAX_REPAIRS] if runsApproved else (), 1):
+                if validation["certificate"] != "refuted":
+                    break
+                target = workDir / f"patterns-repair-{number}.jsonl"
+                experiment.move("EXECUTING", f"the result of {chosen} was refuted")
+                again = _execute.run(name, database, parameters, target, separator, self.policy.maxSeconds,
+                                     self.policy.maxMemoryMB)
+                entry_ = experiment.ledger.record("executor", "repair", {"algorithm": name, "parameters": parameters,
+                                                                         "refuted": chosen}, again)
+                experiment.move("EVALUATING")
+                if again["status"] != "ok":
+                    experiment.move("VALIDATING")
+                    continue
+                checked = _validate.validate(registry()[name], again, database, parameters, workDir, execute,
+                                             sep=separator, runsApproved=runsApproved, certifySeconds=seconds)
+                checkEntry = experiment.ledger.record("validator", "validate", {"algorithm": name}, checked)
+                if checked["certificate"] == "certified":
+                    refuted.append(chosen)
+                    chosen, entry, result, runEntry, output_ = name, registry()[name], again, entry_, target
+                    validation, validationEntry = checked, checkEntry
+                    evaluation = _report.evaluate(output_)
+                    evaluationEntry = experiment.ledger.record("evaluator", "evaluate", {"patterns": str(output_)},
+                                                               evaluation)
+                    if outcome:                               # the number of patterns may have changed with the repair
+                        count = self._counted(output_, goal, tester, alpha)
+                        outcome = dict(outcome, met=_goal.judge(goal, count) == "met", repaired=count)
+                        goalEntry = experiment.ledger.record("evaluator", "goal", {"goal": goal}, outcome)
+                experiment.move("VALIDATING")
         else:
             validationEntry = experiment.ledger.record("validator", "skipped", {}, {"status": "not validated"})
         significance = significanceEntry = None
@@ -1031,6 +1077,9 @@ class PAMIAgent:
             reason = "a validation check failed"
         elif validation is None:
             reason = "not validated: the Validation agent is disabled by the policy"
+        elif refuted:
+            reason = (f"repaired: the certificate refuted the result of {', '.join(refuted)}, and the certified result of "
+                      f"{chosen} replaced it")
         else:
             reason = ""
         values = dict(spec=spec, selection=selection, algorithm=chosen, run=result, validation=validation,

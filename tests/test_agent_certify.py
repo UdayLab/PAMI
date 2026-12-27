@@ -1,0 +1,193 @@
+"""The certificates of PAMI.agent: the checker must agree with plain enumeration, accept the result of every algorithm that
+it covers, and name exactly the patterns that are wrong or missing."""
+
+import random
+
+import pytest
+
+from PAMI.agent import _certify, _definitions, _execute, registry
+from tests.test_agent_definitions import AVAILABLE, _example, _run, folder  # noqa: F401  (a fixture)
+
+ITEMSETS = [i for i in AVAILABLE if _example(registry()[i]) and registry()[i]["family"] not in _definitions._OTHERS
+            and "union" not in _definitions.ITEMSETS[_definitions._key(registry()[i])][2]]
+
+
+def _load(entry, result, database, parameters, sep):
+    patterns = _execute.readPatterns(result["output"])
+    header, records = _definitions.read(entry, database, sep)
+    return patterns, _definitions.model(entry, header, records, parameters, sep, patterns)
+
+
+@pytest.mark.parametrize("algorithm", ITEMSETS)
+def test_certificate_of_every_algorithm(folder, tmp_path, algorithm):  # noqa: F811
+    entry = registry()[algorithm]
+    result, database, parameters, sep = _run(folder, tmp_path, entry)
+    patterns, model = _load(entry, result, database, parameters, sep)
+    right = _certify.certify(patterns, model)
+    assert right["status"] == "certified", {k: right[k] for k in ("missing", "extra", "different")}
+    expected, border = model.enumerate(10 ** 7, float("inf"))
+    assert set(right["answer"]) - border == set(expected) - border
+    # the last of the k patterns may be tied with others
+    best = (min if entry["name"] == "kPFPMiner" else max)(patterns, key=lambda items: patterns[items][0])
+    less = {items: values for items, values in patterns.items() if items != best}
+    lost = _certify.certify(less, model)
+    assert lost["status"] == "refuted" and lost["missing"] == [tuple(sorted(best))] and not lost["extra"]
+    other = dict(patterns)
+    other[best] = [patterns[best][0] + 1, *patterns[best][1:]]
+    assert _certify.certify(other, model)["different"] == [tuple(sorted(best))]
+    more = dict(patterns)
+    more[("no such item",)] = [1]
+    assert _certify.certify(more, model)["extra"] == [("no such item",)]
+
+
+CONDITIONS = {
+    "frequentPattern.basic.FPGrowth.FPGrowth": ("crisp", {"minSup": (1, 6)}),
+    "frequentPattern.closed.CHARM.CHARM": ("crisp", {"minSup": (1, 6)}),
+    "frequentPattern.maximal.MaxFPGrowth.MaxFPGrowth": ("crisp", {"minSup": (1, 6)}),
+    "correlatedPattern.basic.CoMine.CoMine": ("crisp", {"minSup": (1, 5), "minAllConf": (0.1, 0.9)}),
+    "relativeFrequentPattern.basic.RSFPGrowth.RSFPGrowth": ("crisp", {"minSup": (1, 5), "minRS": (0.1, 0.9)}),
+    "periodicFrequentPattern.basic.PFPGrowth.PFPGrowth": ("temporal", {"minSup": (1, 5), "maxPer": (2, 12)}),
+    "partialPeriodicPattern.basic.PPPGrowth.PPPGrowth": ("temporal", {"minPS": (1, 5), "period": (1, 6)}),
+    "partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth":
+        ("temporal", {"minSup": (1, 5), "maxPer": (2, 6), "minPR": (0.1, 0.9)}),
+    "recurringPattern.basic.RPGrowth.RPGrowth": ("temporal", {"maxPer": (1, 5), "minPS": (1, 3), "minRec": (1, 2)}),
+    "highUtilityPattern.basic.EFIM.EFIM": ("utility", {"minUtil": (5, 90)}),
+    "highUtilityFrequentPattern.basic.HUFIM.HUFIM": ("utility", {"minUtil": (5, 90), "minSup": (1, 5)}),
+    "relativeHighUtilityPattern.basic.RHUIM.RHUIM": ("utility", {"minUtil": (5, 60), "minUR": (0.1, 0.9)}),
+    "uncertainFrequentPattern.basic.PUFGrowth.PUFGrowth": ("fuzzy", {"minSup": (1, 4)}),
+    "fuzzyFrequentPattern.basic.FFIMiner.FFIMiner": ("regions", {"minSup": (1, 4)})}
+
+
+@pytest.mark.parametrize("algorithm", CONDITIONS)
+def test_checker_agrees_with_enumeration(tmp_path, algorithm):
+    entry = registry()["PAMI." + algorithm]
+    form, ranges = CONDITIONS[algorithm]
+    several = 0
+    for seed in range(40):
+        draw, lines, stamp = random.Random(seed), [], 0
+        rate = draw.choice([0.3, 0.5, 0.8])
+        for _ in range(draw.randint(1, 18)):
+            items = [item for item in "abcdefg" if draw.random() < rate] or [draw.choice("abcdefg")]
+            draw.shuffle(items)
+            stamp += draw.randint(1, 3)
+            if form == "regions":
+                items = [f"{item}.{draw.choice(['L', 'H'])}" for item in items]
+            line = "\t".join(items)
+            if form == "temporal":
+                line = f"{stamp}\t{line}"
+            elif form == "utility":
+                values = [draw.randint(0, 9) for _ in items]
+                line += f":{sum(values)}:" + "\t".join(map(str, values))
+            elif form in ("fuzzy", "regions"):
+                line += ":" + "\t".join(str(draw.randint(1, 100) / 100) for _ in items)
+            lines.append(line)
+        path = tmp_path / f"{seed}.txt"
+        path.write_text("\n".join(lines) + "\n")
+        parameters = {name: draw.randint(low, high) if isinstance(low, int) else round(draw.uniform(low, high), 2)
+                      for name, (low, high) in ranges.items()}
+        model = _definitions.model(entry, *_definitions.read(entry, path), parameters)
+        expected, border = model.enumerate(10 ** 7, float("inf"))
+        several += len(expected) > 3
+        result = _certify.certify(expected, model)
+        assert result["status"] == "certified", (seed, parameters, result)
+        assert set(result["answer"]) - border == set(expected) - border
+        sure = [items for items in expected if items not in border]
+        if sure:
+            lost = set(draw.sample(sure, draw.randint(1, len(sure))))
+            found = _certify.certify({k: v for k, v in expected.items() if k not in lost}, model)
+            assert set(found["missing"]) == lost and not found["extra"] and not found["different"]
+    assert several > 8                                                   # the test is not empty
+
+
+def _frequent(tmp_path, minSup=2):
+    path = tmp_path / "d.txt"
+    path.write_text("a\tb\tc\n" * 3 + "a\tb\n" * 2 + "c\td\n")
+    entry = registry()["PAMI.frequentPattern.basic.FPGrowth.FPGrowth"]
+    return _definitions.model(entry, *_definitions.read(entry, path), {"minSup": minSup})
+
+
+def test_patterns_of_the_same_cover_share_a_scan(tmp_path):
+    model = _frequent(tmp_path)
+    result = _certify.certify(model.enumerate(100, float("inf"))[0], model)
+    # a, b, c, ab, ac, bc, abc have the covers {a, b, ab}, {c} and {ac, bc, abc}; the patterns that end with the last item
+    # of the order need no scan
+    assert result["reached"] == 7 and result["scans"] <= 4
+
+
+def test_partial_certificate_is_limited_to_the_finished_items(tmp_path, monkeypatch):
+    model = _frequent(tmp_path)
+    answer = model.enumerate(100, float("inf"))[0]
+    clock = iter(range(10 ** 6))
+    monkeypatch.setattr(_certify.time, "monotonic", lambda: next(clock))
+    result = _certify.certify(answer, model, seconds=3)
+    assert result["status"] == "partial" and result["answer"] is None and result["finished"]
+    first = result["finished"][0]
+    lost = {items: values for items, values in answer.items() if items != (first,)}
+    assert _certify.certify(lost, model, seconds=3)["missing"] == [(first,)]
+
+
+def test_negative_utilities_are_refused(tmp_path):
+    path = tmp_path / "u.txt"
+    path.write_text("a\tb:2:10\t-8\n")
+    entry = registry()["PAMI.highUtilityPattern.basic.EFIM.EFIM"]
+    with pytest.raises(_definitions.Unsupported):
+        _certify.Checker(_definitions.model(entry, *_definitions.read(entry, path), {"minUtil": 5}))
+
+
+def test_probabilities_above_one_are_refused(tmp_path):
+    path = tmp_path / "u.txt"
+    path.write_text("a\tb:0.5\t1.5\n")
+    entry = registry()["PAMI.uncertainFrequentPattern.basic.PUFGrowth.PUFGrowth"]
+    with pytest.raises(_definitions.Unsupported):
+        _certify.Checker(_definitions.model(entry, *_definitions.read(entry, path), {"minSup": 0.1}))
+
+
+def test_any_result_can_be_checked(tmp_path):
+    from PAMI.agent import certifyResult
+
+    path = tmp_path / "d.txt"
+    path.write_text("a\tb\na\tb\na\n")
+    name = "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"
+    assert certifyResult({"a": 3, "b": 2, ("b", "a"): 2}, name, path, {"minSup": 2})["status"] == "certified"
+    assert certifyResult({"a": 3, "b": 1}, name, path, {"minSup": 2})["missing"] == [("a", "b")]
+
+
+def test_fault_tolerant_patterns_are_not_covered(folder, tmp_path):  # noqa: F811
+    entry = registry()["PAMI.coveragePattern.basic.CMine.CMine"]
+    result, database, parameters, sep = _run(folder, tmp_path, entry)
+    with pytest.raises(_definitions.Unsupported):
+        _certify.certify(*_load(entry, result, database, parameters, sep))
+
+
+@pytest.mark.parametrize("wrong", [1, 5])
+def test_refuted_result_is_repaired(tmp_path, monkeypatch, wrong):
+    """The first algorithm loses a pattern: the next one that is certified replaces it; if all do, the experiment fails."""
+    import json
+
+    from PAMI.agent import PAMIAgent, Policy
+
+    database = tmp_path / "database.txt"
+    database.write_text("bread\tmilk\tbutter\n" * 6 + "bread\tmilk\n" * 5 + "milk\tjam\n" * 2)
+    real, broken = _execute.run, []
+
+    def run(name, path, parameters, output, *limits):
+        result = real(name, path, parameters, output, *limits)
+        if str(path) == str(database) and result["status"] == "ok":
+            if name not in broken and len(broken) < wrong:
+                broken.append(name)
+            if name in broken:
+                records = [json.loads(line) for line in open(output)]
+                with open(output, "w") as file:
+                    file.writelines(json.dumps(r) + "\n" for r in records if len(r["items"]) != 3)
+                result = dict(result, patterns=sum(len(r["items"]) != 3 for r in records))
+        return result
+
+    monkeypatch.setattr(_execute, "run", run)
+    agent = PAMIAgent(policy=Policy(autonomy="full"), folder=tmp_path / "experiments")
+    result = agent.run(database=str(database), spec={"family": "frequentPattern", "parameters": {"minSup": 5}})
+    if wrong == 1:
+        assert result.state == "COMPLETED" and result.validation["certificate"] == "certified", result.reason
+        assert "repaired" in result.reason and result.algorithm not in broken
+        assert any(len(items) == 3 for items in result.getPatterns())
+    else:
+        assert result.state == "VALIDATION_FAILED" and result.validation["certificate"] == "refuted"

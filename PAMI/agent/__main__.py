@@ -100,6 +100,8 @@ def main(argv=None):
     parser.add_argument("--alpha", type=float, help="significance level of --significant (default 0.05)")
     parser.add_argument("--max-rounds", type=int, default=12, help="with a goal, at most so many full runs")
     parser.add_argument("--budget-seconds", type=float, default=1200, help="with a goal, the time of all full runs")
+    parser.add_argument("--certify-seconds", type=float, default=60, help="time limit of the exact check of the result; "
+                        "0 leaves it out")
     parser.add_argument("--folder", help="where to store the experiment")
     parser.add_argument("--local", action="store_true", help="use the local open-weight model of PAMI.assistant")
     parser.add_argument("--url", help="an OpenAI-compatible chat server")
@@ -193,10 +195,12 @@ def main(argv=None):
     backends = ("cpu",) + (("cuda",) if args.gpu else ()) + (("spark",) if args.spark else ())
     try:
         policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
-                        backends=backends, maxRounds=args.max_rounds, budgetSeconds=args.budget_seconds)
+                        backends=backends, maxRounds=args.max_rounds, budgetSeconds=args.budget_seconds,
+                        certifySeconds=args.certify_seconds)
     except ValueError as error:
         parser.error(str(error).replace("maxSeconds=", "--max-seconds ").replace("maxMemoryMB=", "--max-memory ")
                      .replace("maxRounds=", "--max-rounds ").replace("budgetSeconds=", "--budget-seconds ")
+                     .replace("certifySeconds=", "--certify-seconds ")
                      .replace(" (or None for no limit)", ""))
     approve = (lambda request: print("\n" + request["summary"] + "\nApproved by --yes.") or True) if args.yes \
         else terminalApproval

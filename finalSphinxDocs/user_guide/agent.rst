@@ -131,6 +131,14 @@ A run consists of the following steps.
    ``failed`` if a check failed, in which case the experiment ends in ``VALIDATION_FAILED``. With
    ``Policy(validate=False)`` the experiment ends ``COMPLETED`` with the reason "not validated", which the summary
    and the report repeat.
+   For 34 of the 47 families, namely those whose patterns are sets of items that hold in a transaction with all their
+   items, an exact check comes first: ``certificate``. A small checker, which shares no code with the mining algorithms,
+   finds the patterns of the definition on the full database by itself, and either proves that the result is sound and
+   complete or names every pattern that is missing, extra or has another value. The checks (ii) to (iv) are then not
+   needed. It stops after ``Policy(certifySeconds=60)`` with a partial certificate, and the other checks follow. If the
+   certificate refutes the result, the agent runs up to two other algorithms of the ranking and takes the first certified
+   result; the reason of the experiment then starts with "repaired". ``PAMI.agent.certifyResult`` applies the same check
+   to a result of any origin, such as the output of another library or of a program that a language model has written.
 #. **Report.** The Reporting agent writes ``report.md``, in which every number cites the ledger entry from which it
    comes (``[L14]``), and ``manifest.json``, which records the versions of PAMI, Python and the main packages, the
    machine, the SHA-256 of the database and the seeds of the samples. The ledger ``ledger.jsonl`` holds one entry per
@@ -355,19 +363,19 @@ and ends with the following lines, in which the experiment folder ``exp/<id>`` l
 
 .. code-block:: text
 
-   Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The validation then runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration.
+   Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The validation then runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration, and if the exact check refutes the result, up to 2 other algorithms on the full database.
    Approved by --yes.
    Experiment 20261227T001724-49176c: COMPLETED
    Algorithm: PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset
    Patterns: 7 in 0.021 s, peak memory 102.5 MB
-   Validation: validated
+   Validation: validated, certificate: certified
    Report: exp/20261227T001724-49176c/report.md
 
 The plan names the algorithm, the parameters and the limits of the full run, and also the validation runs that
 follow it. In this run the trial runtimes of the six candidates lay between 0.0217 s and 0.0237 s and ECLATbitset was
 chosen, whereas in a second run of the same command they lay between 0.0210 s and 0.0241 s and Apriori was chosen;
 since the differences between the candidates are a few milliseconds, another run may choose another algorithm. The
-report records that ECLATbitset tested 13 candidates, that all five validation checks passed, and that ECLAT, the
+report records that ECLATbitset tested 13 candidates, that all validation checks passed, and that ECLAT, the
 best-ranked other candidate, returned the same patterns, whereas in the second run the agreement partner was
 Aprioribitset. With ``--minSup 1.5`` the experiment stops before any run with
 

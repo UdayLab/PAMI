@@ -352,18 +352,26 @@ def _weightedRegular(m, items, rows, v):
 
 def _sum(m, items, rows):
     """The values (utilities or weights) of the items, summed over the transactions that contain all of them."""
+    if getattr(rows, "aggregate", None) is not None:                 # computed by the scan of PAMI.agent._certify
+        return rows.aggregate
     return math.fsum(m.columns[item][row] for item in items for row in rows)
+
+
+def _weightOf(m, rows):
+    """The sum of the totals of the transactions, which no pattern in all of them can exceed."""
+    weight = getattr(rows, "weight", None)
+    return math.fsum(m.totals[row] for row in rows) if weight is None else weight
 
 
 def _weightedSum(m, items, rows, v):
     v.values.append(_sum(m, items, rows))
-    v.atLeast(math.fsum(m.totals[row] for row in rows), m.t["minWS"])
+    v.atLeast(_weightOf(m, rows), m.t["minWS"])
     v.atLeast(v.values[0], m.t["minWS"], prune=False)
 
 
 def _utility(m, items, rows, v):
     v.values.append(_sum(m, items, rows))
-    v.atLeast(math.fsum(m.totals[row] for row in rows), m.t["minUtil"])      # the transaction-weighted utility
+    v.atLeast(_weightOf(m, rows), m.t["minUtil"])                            # the transaction-weighted utility
     v.atLeast(v.values[0], m.t["minUtil"], prune=False, tie=m.top)
 
 
@@ -381,7 +389,9 @@ def _relativeUtility(m, items, rows, v):
 
 
 def _fuzzy(m, items, rows, v):
-    v.values.append(math.fsum(min(m.columns[item][row] for item in items) for row in rows))
+    aggregate = getattr(rows, "aggregate", None)
+    v.values.append(math.fsum(min(m.columns[item][row] for item in items) for row in rows) if aggregate is None
+                    else aggregate)
     v.atLeast(v.values[0], m.t["minSup"])
     if len({base(item) for item in items}) < len(items):
         v.reject()
@@ -407,6 +417,8 @@ def _fuzzyPartial(m, items, rows, v):
 
 
 def _expected(m, items, rows):
+    if getattr(rows, "aggregate", None) is not None:
+        return rows.aggregate
     return math.fsum(math.prod(m.columns[item][row] for item in items) for row in rows)
 
 
