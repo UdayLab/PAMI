@@ -2,8 +2,8 @@
 
 Everything is kept in the folder ``chat`` of the cache folder of PAMI (``~/.cache/pami``, or ``$PAMI_CACHE``), which
 only the user may read. A chat is a folder with ``chat.json``, its datasets and its results; deleting the chat deletes
-the folder. An API key is written to ``secrets.json`` only when the user asks for it, and is otherwise kept in memory
-until the program ends.
+the folder. The notes that the user wants to keep for later chats are in ``notes.json``. An API key is written to
+``secrets.json`` only when the user asks for it, and is otherwise kept in memory until the program ends.
 """
 
 import json
@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from PAMI.assistant._download import cacheFolder
 
 _ID = re.compile(r"[0-9a-f]{12}")
+_notesLock = threading.Lock()
 
 
 def now():
@@ -48,6 +49,43 @@ def readJson(path, default):
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+def notes():
+    """What the user has asked to remember for later chats: a list of ``{'id', 'text', 'added'}``, the oldest first."""
+    return readJson(root() / "notes.json", [])
+
+
+def addNote(text):
+    """Remember a text for later chats; returns the note.
+
+    Raises
+    ------
+    ValueError
+        If the text is empty, or if there are too many notes to give to a model.
+    """
+    text = " ".join(str(text).split())[:500]
+    if not text:
+        raise ValueError("the note is empty")
+    with _notesLock:
+        kept = notes()
+        found = next((note for note in kept if note["text"] == text), None)
+        if found is None:
+            if len(kept) >= 50:
+                raise ValueError("there are 50 notes already; delete some of them first")
+            found = {"id": newId(), "text": text, "added": now()}
+            writeJson(root() / "notes.json", [*kept, found])
+    return found
+
+
+def deleteNote(name):
+    """Delete the note with this id; raises KeyError if there is none."""
+    with _notesLock:
+        kept = notes()
+        left = [note for note in kept if note["id"] != name]
+        if len(left) == len(kept):
+            raise KeyError(name)
+        writeJson(root() / "notes.json", left)
 
 
 def _alive(process):

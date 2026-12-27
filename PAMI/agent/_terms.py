@@ -211,7 +211,8 @@ def mayUse(provider):
     print(f"""
 The language model of {name} is remote. PAMI.agent will send to it your request as you wrote it, the names
 and descriptions of the pattern families, and summary counts of the database (its kind, the numbers of transactions
-and items, the average length and the density), but not its rows. The provider's own terms and privacy policy apply,
+and items, the average length and the density), but not its rows. So that you can refer to your last experiment, its
+pattern family, output and numerical thresholds are sent as well. The provider's own terms and privacy policy apply,
 and the data may leave your country. Do not write personal or confidential information in the request unless you may
 send it to this provider.""")
     if not _yes("Send these data to the provider?"):

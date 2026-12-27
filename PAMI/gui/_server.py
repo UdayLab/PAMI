@@ -22,7 +22,7 @@ from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.chat import _mining, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError, vendors
-from PAMI.chat._store import Store
+from PAMI.chat._store import Store, addNote, deleteNote, notes
 
 _STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
            "/style.css": ("style.css", "text/css; charset=utf-8")}
@@ -154,6 +154,14 @@ class _Handler(BaseHTTPRequestHandler):
             return {}
         if kind == "algorithms" and method == "GET":
             return _mining.algorithms(query.get("database"))
+        if kind == "notes":
+            if not rest and method == "POST":
+                addNote(self._body().get("text") or "")
+            elif len(rest) == 1 and method == "DELETE":
+                deleteNote(rest[0])
+            elif rest or method != "GET":
+                raise KeyError(self.path)
+            return notes()
         if kind == "connections":
             return self._connections(rest, method)
         if kind == "chats":

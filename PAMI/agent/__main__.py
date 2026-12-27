@@ -31,6 +31,37 @@ def _value(text):
     return text
 
 
+def _history(folder, forget, approved):
+    """List the experiments, or delete one or all of them."""
+    from PAMI.agent import Memory
+
+    memory = Memory(folder)
+    entries = memory.entries()
+    if not forget:
+        for entry in entries:
+            print(f"{entry['id']}  {entry['state']}" + (f"  {entry['algorithm'].rsplit('.', 1)[-1]} "
+                  f"{entry['parameters']} on {entry['database']}: {entry['patterns']} patterns"
+                  if entry["repeatable"] else ""))
+            print(f"    {entry['request']}")
+        print(f"{len(entries)} experiments in {memory.folder}")
+        return 0
+    chosen = entries if forget == "all" else [entry for entry in entries if entry["id"] == forget]
+    if not chosen:
+        print(f"there is no experiment {forget!r} in {memory.folder}", file=sys.stderr)
+        return 2
+    if not approved:
+        if not sys.stdin or not sys.stdin.isatty():
+            print("nothing was deleted: confirm with --yes", file=sys.stderr)
+            return 2
+        if input(f"Delete {len(chosen)} experiments with their patterns and reports from {memory.folder}? [y/N] "
+                 ).strip().lower() not in ("y", "yes"):
+            return 1
+    for entry in chosen:
+        memory.delete(entry["id"])
+    print(f"Deleted {len(chosen)} experiments.")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m PAMI.agent", description=__doc__, allow_abbrev=False,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -72,6 +103,11 @@ def main(argv=None):
                              "model choose it); with --anthropic, the Claude model (default: claude-opus-5-6); "
                              "ignored with --local")
     parser.add_argument("--anthropic", action="store_true", help="use Claude through the anthropic package")
+    parser.add_argument("--again", nargs="?", const=True, metavar="ID", help="repeat the last experiment, or the one "
+                        "with this id, with the thresholds that you give; without --database on the same file")
+    parser.add_argument("--history", action="store_true", help="list the experiments that are kept on this computer")
+    parser.add_argument("--forget", metavar="ID", help="delete the experiment with this id and all its files, or all "
+                                                       "experiments (--forget all), after a question")
     parser.add_argument("--constraints", metavar="ALGORITHM", help="print the validity constraints and exit")
     parser.add_argument("--accept-terms", action="store_true",
                         help="accept the terms of use without the question that the agent asks once")
@@ -119,11 +155,15 @@ def main(argv=None):
             print(error, file=sys.stderr)
             return 2
         return 0
-    if not args.database:
+    if args.history or args.forget:
+        return _history(args.folder, args.forget, args.yes)
+    if args.again and (args.family or args.request):
+        parser.error("--again takes the request from the earlier experiment; give only the thresholds that change")
+    if not args.database and not args.again and not args.request:
         parser.error("--database is required")
     if any("=" not in option for option in args.prepare):
         parser.error("--prepare needs NAME=VALUE, such as --prepare item=product")
-    if not args.family and not args.request:
+    if not args.family and not args.request and not args.again:
         parser.error("give a request or --family")
 
     from PAMI.agent import AnthropicProvider, LocalProvider, OpenAICompatibleProvider, PAMIAgent, Policy
@@ -157,12 +197,17 @@ def main(argv=None):
         else terminalApproval
     agent = PAMIAgent(provider, policy, approve, args.folder)
     spec = None
-    if args.family:
+    if args.family or args.again:
         spec = {"family": args.family, "output": args.output, "parameters": parameters,
                 "primary": "memory" if args.memory else "runtime"}
+        if args.again:
+            spec = {"previous": args.again, "parameters": parameters}
         goal = {"minPatterns": args.min_patterns, "maxPatterns": args.max_patterns, "minLength": args.min_length}
         goal = {name: value for name, value in goal.items() if value is not None}
-        spec.update(goal=goal or None, significant=args.significant or args.alpha is not None, alpha=args.alpha)
+        if not args.again or goal:
+            spec["goal"] = goal or None
+        if not args.again or args.significant or args.alpha is not None:
+            spec.update(significant=args.significant or args.alpha is not None, alpha=args.alpha)
     elif args.min_patterns or args.max_patterns or args.min_length:
         parser.error("with a request in natural language, state the number of patterns in the request")
     elif args.significant or args.alpha is not None:

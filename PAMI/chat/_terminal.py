@@ -10,7 +10,7 @@ from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.chat import _mining, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError, vendors
-from PAMI.chat._store import Store
+from PAMI.chat._store import Store, addNote, deleteNote, notes
 
 HELP = """Write what you want to know, or a command:
   /add FILE               add a dataset (txt, csv, tsv, xlsx, parquet, json, ...)
@@ -25,6 +25,7 @@ HELP = """Write what you want to know, or a command:
   /significant R1 [FILE.csv]         show (and save) the patterns that are not due to chance
   /save R1 FILE.csv [WORDS]          save patterns (csv, tsv, xlsx, json)
   /models                 choose or add a language model
+  /memory, /forget N      show or delete the notes that are kept for later chats; /remember TEXT adds one
   /new, /chats, /open N   start, list and open chats
   /delete                 delete this chat with its datasets and results
   /quit                   leave; the chat is kept
@@ -127,10 +128,10 @@ class Terminal:
                 events = answer(self._chat, self._models, text)
                 break
             except PermissionNeeded as needed:
-                self._write(f"\nThis model is not on your computer. Your messages, the names, columns and statistics "
-                            f"of your datasets, and the patterns that the model asks for, with the names of their "
-                            f"items, will be sent to {clean(needed.address)}. The rows of your datasets are not "
-                            f"sent. The terms and the privacy policy of that service apply.")
+                self._write(f"\nThis model is not on your computer. Your messages and saved notes, the names, columns "
+                            f"and statistics of your datasets, and the patterns that the model asks for, with the "
+                            f"names of their items, will be sent to {clean(needed.address)}. The rows of your datasets "
+                            f"are not sent. The terms and the privacy policy of that service apply.")
                 if not self._yes("Send them?"):
                     self._write("Nothing was sent. /models chooses another model.")
                     return
@@ -264,7 +265,10 @@ class Terminal:
                     "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
                     "/patterns": (1, 99, self._patterns), "/save": (2, 99, self._save),
                     "/significant": (1, 2, self._significant),
-                    "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new), "/chats": (0, 0, self._chats),
+                    "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new),
+                    "/memory": (0, 0, self._memory), "/forget": (1, 1, self._forget),
+                    "/remember": (1, 999, self._remember),
+                    "/chats": (0, 0, self._chats),
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
@@ -383,6 +387,21 @@ class Terminal:
             return
         path.write_bytes(data)
         self._write(f"Saved {len(rows)} patterns to {path.resolve()}")
+
+    def _memory(self):
+        for number, note in enumerate(notes(), 1):
+            self._write(f"{number:>3}  {clean(note['text'])}")
+        self._write("These notes are given to the model at the start of a new chat." if notes() else "No notes.")
+
+    def _remember(self, *words):
+        self._write("Kept: " + clean(addNote(" ".join(words))["text"]))
+
+    def _forget(self, number):
+        kept = notes()
+        if not number.isdigit() or not 1 <= int(number) <= len(kept):
+            raise ValueError("/memory lists the numbers of the notes")
+        deleteNote(kept[int(number) - 1]["id"])
+        self._write("Deleted. Chats in which the model has already received the note still contain it.")
 
     def _new(self):
         previous = self._chat.data["model"] if self._chat else next(

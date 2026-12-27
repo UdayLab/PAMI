@@ -36,3 +36,4 @@ the column of the local model counts the other 27 tasks.
 | Significance tests | 33 of 42 (79%) | |
 | Checked explanations | 37 of 42 (88%) | |
 | Preparation of raw tables | 40 of 42 (95%) | |
+| Memory across sessions | 42 of 42 (100%) | |

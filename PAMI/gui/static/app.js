@@ -124,7 +124,7 @@ const TOOLS = {list_algorithms: "Looked at the algorithms", describe_algorithm: 
   search_documentation: "Searched the documentation", get_dataset: "Looked at the statistics of a dataset",
   advise_minimum_support: "Tried values of minSup on a sample", propose_run: "Proposed a run",
   propose_preparation: "Proposed a preparation", test_significance: "Tested the significance of patterns",
-  get_patterns: "Read patterns"};
+  remember: "Kept a note (see Memory)", get_patterns: "Read patterns"};
 const toolLine = (name, error) => el("div", {className: "note",
   textContent: (TOOLS[name] || name) + (error ? " (not successful)" : "")});
 
@@ -248,10 +248,10 @@ async function send(text) {
   if (problem) {
     if (!$("text").value) $("text").value = text;
     if (!problem.permission) throw problem;
-    if (await ask("Send this chat to another computer?", `This model does not run on your computer. Your messages, ` +
-      `the names, columns and statistics of your datasets, and the patterns that the model asks for, with the ` +
-      `names of their items, will be sent to ${problem.permission}. The rows of your datasets are not sent. ` +
-      `The terms and the privacy policy of that service apply.`, "Allow and send")) {
+    if (await ask("Send this chat to another computer?", `This model does not run on your computer. Your messages ` +
+      `and saved notes, the names, columns and statistics of your datasets, and the patterns that the model asks ` +
+      `for, with the names of their items, will be sent to ${problem.permission}. The rows of your datasets are not ` +
+      `sent. The terms and the privacy policy of that service apply.`, "Allow and send")) {
       await api("POST", `connections/${chat.model.connection}/permission`, {allow: true});
       $("text").value = "";
       return send(text);
@@ -537,6 +537,23 @@ async function manageModels() {
     el("button", {textContent: "Close", onclick: close})));
 }
 
+async function showMemory(notes) {
+  notes = Array.isArray(notes) ? notes : await api("GET", "notes");
+  const text = el("input", {maxLength: 500, placeholder: "For example: the items are sensors in Fukushima"});
+  dialog("Memory", el("div", {className: "stack"}, el("p", {className: "note", textContent: "These notes are kept on " +
+    "this computer and given to the language model at the start of a new chat. Chats that have already received a " +
+    "note still contain it."}),
+  ...notes.map(note => el("div", {className: "row"}, el("div", {textContent: note.text}),
+    el("span", {className: "space"}), el("button", {textContent: "Delete", onclick: guard(async () =>
+      showMemory(await api("DELETE", `notes/${note.id}`)))}))),
+  notes.length ? null : el("p", {textContent: "There are no notes."}),
+  el("form", {className: "row", onsubmit: guard(async event => {
+    event.preventDefault();
+    if (text.value.trim()) await showMemory(await api("POST", "notes", {text: text.value}));
+  })}, text, el("button", {textContent: "Add", className: "primary"})),
+  el("button", {textContent: "Close", onclick: close})));
+}
+
 function addModel(vendor) {
   const inputs = {}, problem = el("p", {className: "error"});
   const fields = vendor.settings.map(setting => {
@@ -600,6 +617,7 @@ $("newChat").onclick = guard(newChat);
 $("attach").onclick = () => $("file").click();
 $("file").onchange = async () => { const files = [...$("file").files]; $("file").value = ""; await upload(files); };
 $("manual").onclick = guard(manualRun);
+$("memory").onclick = guard(showMemory);
 $("manageModels").onclick = guard(manageModels);
 $("toggle").onclick = () => $("sidebar").classList.toggle("closed");
 $("model").onchange = guard(async () => {

@@ -36,6 +36,9 @@ A session
    (:ref:`agent-significance`) adds a corrected p-value to every pattern of two or more items and tells associations
    from combinations that are due to chance.
 #. **Save them** as csv, tsv, xlsx or json. The filter of the table applies to the file.
+#. **Keep notes for later chats.** Ask the model to remember something, such as what your items mean, or add a note
+   under *Memory* in the browser or with ``/remember`` in the terminal. The notes are given to the model at the start of
+   every new chat. *Memory*, or ``/memory`` and ``/forget``, shows and deletes them.
 
 An algorithm can also be run without a language model, with *Run an algorithm* in the browser and
 ``/run D1 FPGrowth minSup=0.1`` in the terminal, where ``/help`` lists the commands.
@@ -60,7 +63,7 @@ Plugin                      An installed package that adds a vendor, as describe
 ==========================  =========================================================================================
 
 Before anything is sent to a model on another computer, the user is asked once for each service. What is then sent are
-the messages, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns that the model asks for,
+the messages, the saved notes, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns that the model asks for,
 with the names of their items; the rows of a dataset are not sent. The permission can be withdrawn in the browser under
 *Language models*.
 

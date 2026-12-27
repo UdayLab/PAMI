@@ -5,7 +5,7 @@ import json
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
 from PAMI.chat import _mining, _tools
 from PAMI.chat._providers import ChatError, vendors
-from PAMI.chat._store import newId, now
+from PAMI.chat._store import newId, notes as remembered, now
 
 _ROUNDS = 12
 _TITLE = 48
@@ -136,8 +136,11 @@ def _answer(chat, provider, model, text):
     messages = chat.data["messages"]
     with chat.lock:
         start, notes = len(messages), chat.data["notes"]
+        kept = [] if messages else ["The user asked to remember in earlier chats: " + note["text"]
+                                    for note in remembered()]
         chat.data["notes"] = []
-        content = "".join(f"[PAMI note: {note}]\n" for note in notes) + ("\n" if notes else "") + text
+        content = "".join(f"[PAMI note: {note}]\n" for note in kept + notes) + (
+            "\n" if kept or notes else "") + text
         messages.append({"role": "user", "content": content, "shown": text, "time": now()})
         if chat.data["title"] == "New chat":
             line = " ".join(text.split())

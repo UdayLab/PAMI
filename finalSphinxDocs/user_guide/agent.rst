@@ -283,6 +283,36 @@ The check finds invented and mistyped numbers, but it does not judge the words: 
 interpretation passes, and a right number in an unusual wording may be reported. In :doc:`chat`, every answer about a
 run is checked in this way.
 
+.. _agent-memory:
+
+Earlier experiments
+-------------------
+
+The agent keeps every experiment in a folder of its own on this computer, and a later session can refer to it. In a
+specification, ``previous`` repeats an earlier experiment, and the rest states only what changes. A request in natural
+language can refer to it as well, for example "the same as last time, but with a minimum support of 20".
+
+.. code-block:: python
+
+   from PAMI.agent import Memory, PAMIAgent
+
+   result = PAMIAgent().run(spec={"previous": True, "parameters": {"minSup": 20}})    # the last experiment
+   result = PAMIAgent().run(spec={"previous": "20261227T101500-4f2a9c"})              # the one with this id
+
+   memory = Memory()
+   for entry in memory.entries():                      # the newest first
+       print(entry["id"], entry["request"], entry["parameters"], entry["patterns"])
+   memory.delete("20261227T101500-4f2a9c")             # or memory.clear()
+
+Without ``database``, the same file is mined again, and the plan states whether it has changed since. A threshold that
+the agent had advised is kept. A goal applies again, unless a threshold that it determines is given. Every approval is
+asked for again, including the steps that prepare a raw table.
+
+The memory consists of nothing but these folders, so that ``delete`` removes everything that the agent has kept of an
+experiment: the request, the ledger, the patterns, the report, and the database if the agent has made one. Your own
+files are not touched. On the command line, ``--history`` lists the experiments, ``--again`` repeats the last one with
+the thresholds that you give, and ``--forget ID`` or ``--forget all`` deletes.
+
 .. _agent-example:
 
 A run on the running example

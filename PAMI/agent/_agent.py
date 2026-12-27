@@ -33,11 +33,10 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_definitions, _execute, _goal, _prepare, _profile, _report, _select, _significance, _terms,
-                        _validate)
+from PAMI.agent import (_definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select, _significance,
+                        _terms, _validate)
 from PAMI.agent._registry import compatible, registry
-from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now
-from PAMI.assistant._download import cacheFolder
+from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256
 
 # kind of database of a family -> kinds of the profile it can read
 _READABLE = {
@@ -268,6 +267,11 @@ def thresholdNames(entries=None):
                   - set(NOT_THRESHOLDS) - set(_execute.DATABASE_PARAMETERS) - _NOT_TASK)
 
 
+def _whole(value):
+    """An integer if ``value`` is one, up to the rounding of floating-point numbers."""
+    return round(value) if abs(value - round(value)) < 1e-9 * max(1, abs(value)) else value
+
+
 def specSchema():
     """The JSON Schema of a mining specification, with the families, outputs and threshold names of the registry.
 
@@ -292,6 +296,7 @@ def specSchema():
             "significant": {"type": "boolean"},
             "alpha": {"anyOf": [{"type": "number"}, {"type": "null"}]},
             "missing": {"type": "array", "items": {"type": "string"}},
+            "previous": {"type": "boolean"},
         },
         "required": ["family", "output", "parameters", "primary", "missing"],
         "additionalProperties": False,
@@ -340,7 +345,9 @@ user says how many patterns the result should have, such as "about 20" (minPatte
 threshold and not a goal. "significant" is true if the user asks for statistically significant patterns, or for \
 items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
 otherwise null. "primary" is memory if the \
-user asks to save memory, otherwise runtime."""
+user asks to save memory, otherwise runtime. "lastExperiment" is the last experiment of the user, if there is one. Set \
+"previous" to true only if the request refers to it, such as "the same as last time, but ..."; then repeat its family \
+and output unless the request changes them, and put only the thresholds that change into "parameters"."""
 
 
 class PAMIAgent:
@@ -371,7 +378,7 @@ class PAMIAgent:
         self.provider = provider
         self.policy = policy or Policy()
         self.approve = approve or terminalApproval
-        self.folder = Path(folder) if folder else cacheFolder() / "experiments"
+        self.folder = Path(folder) if folder else _memory.defaultFolder()
 
     # -- helpers ---------------------------------------------------------------------------------------------------
     def _new(self, objective):
@@ -413,9 +420,9 @@ class PAMIAgent:
         experiment.ledger.record("user", "approval", {"request": entry}, {"approved": approved})
         return approved
 
-    def _specification(self, experiment, objective, spec, profileOf, overrides=None):
+    def _specification(self, experiment, objective, spec, profileOf, overrides=None, kept=None):
         """The mining specification: the user's, or one the model derives from the request; the thresholds of
-        ``overrides`` replace those of the model."""
+        ``overrides`` replace those of the model. ``kept`` is the last experiment, to which a request may refer."""
         overrides = plainParameters(overrides) if overrides else overrides
         if spec is not None:
             spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "goal": None, "significant": False,
@@ -440,11 +447,22 @@ class PAMIAgent:
         context = {"families": families,
                    "database": {key: profileOf.get(key) for key in ("kind", "transactions", "items", "averageLength",
                                                                     "density", "temporal")}, "request": objective}
+        if kept:
+            context["lastExperiment"] = dict({name: kept["spec"].get(name) for name in (
+                "family", "output", "goal", "significant")}, parameters={
+                    name: value for name, value in kept["parameters"].items() if not isinstance(value, str)})
         found = self.provider.structured([{"role": "user", "content": json.dumps(context, default=str)}],
                                          specSchema(), system=_SPEC_SYSTEM)
         experiment.ledger.record("planner", "specification", {"request": objective, "provider":
                                  self.provider.metadata()}, found)
         found = dict(found, parameters=plainParameters(specParameters(found["parameters"])))
+        if found.pop("previous", False) and kept:
+            # the model states only what changes: an empty value is no change
+            changes = {name: value for name, value in found.items() if value}
+            found = _memory.merge(kept, changes, _goal.CONTROLS)
+            experiment.ledger.record("orchestrator", "recall", {"experiment": kept["id"], "changes": changes}, found)
+        elif profileOf.get("recalled"):
+            raise ValueError("no database was given, and the request does not refer to the last experiment")
         if overrides:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
@@ -558,7 +576,9 @@ class PAMIAgent:
             (``'all'`` by default), ``parameters`` (thresholds, as a dict; a missing minSup is advised), ``primary``
             (``'runtime'`` or ``'memory'``), and ``goal``, a dict with ``minPatterns``, ``maxPatterns`` or both and
             optionally ``minLength``: the agent then adjusts minSup, minPS or minUtil, whichever is not given, until
-            the number of patterns with at least ``minLength`` items is within the bounds.
+            the number of patterns with at least ``minLength`` items is within the bounds. ``previous`` repeats an
+            earlier experiment, the last one (True) or the one with this id: the rest of ``spec`` then states only
+            what changes, and without ``database`` the same file is mined again.
         sep, kind : str or None
             The separator and the kind of the database, if the profiler should not infer them.
         parameters : dict or None
@@ -630,9 +650,30 @@ class PAMIAgent:
                                  "policy": self.policy.__dict__}, None)
         # the terms of use are asked for once per version, and the answer does not decide whether the agent runs
         experiment.ledger.record("user", "terms", {"version": _terms.TERMS_VERSION}, {"accepted": _terms.askOnce()})
+        # memory
+        kept = recalled = None
+        if spec is None or spec.get("previous"):
+            wanted = (spec or {}).get("previous")
+            kept = _memory.Memory(self.folder).recall(wanted if isinstance(wanted, str) else None)
+            if wanted and kept is None:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", "there is no earlier experiment to repeat" + (
+                    f" with the id {wanted}" if isinstance(wanted, str) else ""))
+            if wanted:
+                changes = dict(spec, parameters=dict(plainParameters(specParameters(spec.get("parameters") or {})),
+                                                     **(plainParameters(overrides) if overrides else {})))
+                spec, overrides = _memory.merge(kept, changes, _goal.CONTROLS), None
+                experiment.ledger.record("orchestrator", "recall", {"experiment": kept["id"], "changes": changes}, spec)
+            if database is None and kept:
+                database, recalled = kept["database"], kept["id"]
+                sep, kind, preparation = sep or kept["sep"], kind or kept["kind"], preparation or kept["preparation"]
+                changed = not Path(database).is_file() or sha256(database) != kept["sha256"]
+                experiment.ledger.record("orchestrator", "recallDatabase", {"experiment": recalled},
+                                         {"database": database, "changed": changed})
+                recalled += ", since which the file has changed" if changed else ""
         # profile
         if database is None:
-            return self._stop(experiment, "FAILED", "no database was given")
+            return self._stop(experiment, "REQUIRES_USER_INPUT" if spec is None else "FAILED", "no database was given")
+        given = dict(database=database, sep=sep, kind=kind, preparation=preparation)
         table = steps = preparationEntry = None
         if kind is None and (spec or {}).get("output") != "binary":    # a binary miner reads a 0/1 table as it is
             try:
@@ -649,7 +690,7 @@ class PAMIAgent:
             # the kind of patterns decides which database is needed, so that the specification comes first
             try:
                 spec = self._specification(experiment, objective, spec, {"kind": "raw table", "transactions":
-                                           len(table.rows)}, overrides)
+                                           len(table.rows), "recalled": recalled}, overrides, kept)
             except Exception as error:              # noqa: BLE001 - every reason is reported
                 return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
             target = FAMILIES[spec["family"]][1]
@@ -659,10 +700,16 @@ class PAMIAgent:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
             except _prepare.Refused as error:
                 return self._stop(experiment, "CANCELLED", str(error), spec=spec)
+            asked = dict(spec, parameters=dict(spec["parameters"]))     # what is remembered: the table is scaled again
+            if isinstance(given["database"], (str, Path)):
+                given["scale"] = scale
             if scale != 1 and "minUtil" in spec["parameters"]:          # stated by the step that the user approved
-                spec["parameters"]["minUtil"] = _plain(spec["parameters"]["minUtil"]) * scale
+                spec["parameters"]["minUtil"] = _whole(_plain(spec["parameters"]["minUtil"]) * scale)
                 experiment.ledger.record("preparer", "minUtil", {"scale": scale}, spec["parameters"])
             frame, sep, kind = False, "\t", None if target == "sequence" else target
+        if not isinstance(given["database"], (str, Path)):              # a DataFrame ends with the program
+            given = dict(database=database if table is not None else experiment.path("database.txt"),
+                         sep=sep or "\t", kind=kind, preparation=None)
         if frame:
             # a DataFrame is written in PAMI's text format, which every miner reads, and that file is profiled
             path = experiment.path("database.txt")
@@ -685,9 +732,12 @@ class PAMIAgent:
         # specification
         try:
             if table is None:
-                spec = self._specification(experiment, objective, spec, profileOf, overrides)
+                spec = self._specification(experiment, objective, spec, dict(profileOf, recalled=recalled), overrides,
+                                           kept)
         except Exception as error:                  # noqa: BLE001 - every reason is reported
             return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
+        if "scale" not in given:
+            asked = dict(spec, parameters=dict(spec["parameters"]))
         goal = None
         if spec.get("goal"):
             try:
@@ -858,6 +908,8 @@ class PAMIAgent:
             unit = "graphs" if profileOf["kind"] == "graph" else "transactions"
             summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} {unit}) with "
                        f"{parameters}, {seconds} and {memory}.")
+            if recalled:
+                summary += f" The database is that of the experiment {recalled}."
             if goal:
                 summary += f" The goal is {_goal.describe(goal)}."
             if alpha:
@@ -950,6 +1002,11 @@ class PAMIAgent:
                                                 "significance": significanceEntry, "preparation": preparationEntry},
                                    goal=outcome, significance=significance, preparation=steps,
                                    provider=self.provider.metadata() if self.provider else None)
+        used, scale = dict(parameters), given.pop("scale", 1)
+        if scale != 1 and "minUtil" in used:
+            used["minUtil"] = _whole(used["minUtil"] / scale)
+        _memory.remember(experiment, spec=asked, parameters=used, algorithm=chosen, patterns=result["patterns"],
+                         **given)
         experiment.move(state, reason)
         extra = {"evaluation": evaluation, **({"goal": outcome} if outcome else {}),
                  **({"significance": significance} if significance else {}),

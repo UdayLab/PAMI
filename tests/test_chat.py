@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from PAMI.chat import ChatError, ChatProvider, _conversation, _mining, _providers, _tools
+from PAMI.chat import ChatError, ChatProvider, _conversation, _mining, _providers, _store, _tools
 from PAMI.chat._store import Store
 from PAMI.chat._terminal import Terminal, clean
 from PAMI.gui._server import Server
@@ -302,6 +302,28 @@ def test_excel_table(chat, tmp_path):
     assert table["profile"]["kind"] == "table" and _mining.preview(chat, table)[:2] == ["order\titem", "1\ta"]
 
 
+def test_notes_are_kept_for_later_chats(store, chat, models, service):
+    service.replies += [[("remember", {"text": "The items are  sensors."})], "Kept.", "Hello.", "Hello.", "Hello."]
+    list(_conversation.answer(chat, models, "Remember that the items are sensors."))
+    assert [note["text"] for note in _store.notes()] == ["The items are sensors."]
+    assert _store.addNote("The items are sensors.") == _store.notes()[0] and len(_store.notes()) == 1
+    later = store.create(_tools.SYSTEM_PROMPT, _tools.TOOLS)
+    later.data["model"] = chat.data["model"]
+    for text in ("Hi", "Again"):                                       # only at the start of the chat
+        list(_conversation.answer(later, models, text))
+    first, second = (request[0]["messages"][-1]["content"] for request in service.requests[-2:])
+    assert "asked to remember in earlier chats: The items are sensors." in first and "remember" not in second
+    _store.deleteNote(_store.notes()[0]["id"])
+    after = store.create(_tools.SYSTEM_PROMPT, _tools.TOOLS)
+    after.data["model"] = chat.data["model"]
+    list(_conversation.answer(after, models, "Hi"))
+    assert "sensors" not in json.dumps(service.requests[-1][0]) and _store.notes() == []
+    with pytest.raises(KeyError):
+        _store.deleteNote("x")
+    with pytest.raises(ValueError, match="empty"):
+        _store.addNote("  ")
+
+
 def test_tool_errors_go_back_to_the_model(chat, models, service):
     service.replies += [[("propose_run", {"dataset": "D9"}), ("nothing", {}), ("get_patterns", {"run": "R7"})],
                         "Sorry."]
@@ -461,6 +483,15 @@ def test_terminal_prepares_a_table(store, tmp_path):
     assert "1. repeated items: 1 rows repeat an item of the same receipt" in text and "R1: 7 patterns" in text
 
 
+def test_terminal_shows_and_deletes_notes(store):
+    typed = iter(["n", "/remember Items are \x1b[2Jsensors", "/memory", "/forget 2", "/forget 1", "/memory", "/quit"])
+    written = []
+    terminal = Terminal(lambda prompt: next(typed), lambda *a, **k: written.append(" ".join(map(str, a))))
+    assert terminal.run([]) == 0
+    text = "\n".join(written)
+    assert "  1  Items are [2Jsensors" in text and "/memory lists the numbers" in text and "No notes." in text
+
+
 def test_clean():
     assert clean("a\x1b]0;x\x07\u202eb\n日本\tc") == "a]0;xb\n日本\tc"
 
@@ -544,6 +575,15 @@ def test_server_prepares_a_table(server):
         view = json.loads(call(server, "PATCH", path, {"step": step, "approve": True})[1])
     assert [item["id"] for item in view["datasets"]] == ["D1", "D2"]
     assert call(server, "DELETE", path)[0] == 200
+
+
+def test_server_notes(server):
+    assert json.loads(call(server, "GET", "/api/notes")[1]) == []
+    note, = json.loads(call(server, "POST", "/api/notes", {"text": "Prices are in yen."})[1])
+    assert call(server, "POST", "/api/notes", {})[0] == 400
+    assert call(server, "GET", "/api/notes", token="wrong")[0] == 401
+    assert json.loads(call(server, "DELETE", f"/api/notes/{note['id']}")[1]) == []
+    assert call(server, "DELETE", f"/api/notes/{note['id']}")[0] == 404
 
 
 def test_two_programs_share_a_chat(chat):
