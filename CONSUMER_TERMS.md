@@ -5,7 +5,8 @@
 These terms govern your use of the online services of the PAMI (PAttern MIning) project, namely the hosted datasets,
 the documentation site, the issue tracker and the discussion channels (the "Services"). They are not a licence of the
 software. The software PAMI, including the Python package `pami`, PAMI.agent and PAMI.assistant (the "Software"), is
-licensed to you under the [GNU General Public License, version 3](LICENSE) (GPL-3.0) only, and you may run it without
+licensed to you under the [GNU Affero General Public License, version 3 or any later version](LICENSE)
+(AGPL-3.0), and by nothing in these terms, and you may run it without
 accepting these terms.
 
 "We" and "us" mean the Public University Corporation, the University of Aizu (公立大学法人会津大学), Aizuwakamatsu,
@@ -31,8 +32,8 @@ The summary in [ACCEPTANCE.md](ACCEPTANCE.md) lists what you should know and do.
 
 ## 2. Licence of the Software
 
-Nothing in these terms restricts the rights that the GPL-3.0 grants you to run, study, modify and distribute the
-Software, and where these terms and the GPL-3.0 conflict about the Software, the GPL-3.0 prevails.
+Nothing in these terms restricts the rights that the AGPL-3.0 grants you to run, study, modify and distribute the
+Software, and where these terms and the AGPL-3.0 conflict about the Software, the AGPL-3.0 prevails.
 
 ## 3. Your responsibilities
 
@@ -66,7 +67,7 @@ before you act; our liability is governed by Section 7.
 
 We provide the Services free of charge and in the state in which they are at the time of use. We do not promise that
 they are free of defects, complete, accurate, suitable for a particular purpose or continuously available, and we may
-change or end them. The Software is provided without warranty, as stated in Section 15 of the GPL-3.0. This section
+change or end them. The Software is provided without warranty, as stated in Section 15 of the AGPL-3.0. This section
 describes what we promise; it does not limit liability for damage, which Section 7 governs.
 
 ## 7. Limitation of liability
@@ -82,7 +83,7 @@ describes what we promise; it does not limit liability for damage, which Section
 4. **No fault.** We are not liable for damage that we did not cause by intent or negligence, for example damage caused
    by your choice of data, parameters or thresholds, by your reliance on a pattern without checking it, or by a
    third-party service.
-5. **The Software.** Sections 15 to 17 of the GPL-3.0 apply to the Software.
+5. **The Software.** Sections 15 to 17 of the AGPL-3.0 apply to the Software.
 6. Mandatory rights that you have under the law of the country where you live remain unaffected.
 
 ## 8. Governing law and court
@@ -98,11 +99,11 @@ describes what we promise; it does not limit liability for damage, which Section
    court that has jurisdiction by law.
 4. This section does not apply to disputes for which the law prescribes another exclusive jurisdiction, such as actions
    concerning the author's rights in a computer program under Article 6 of the Code of Civil Procedure of Japan, and it
-   does not add any condition to the GPL-3.0.
+   does not add any condition to the AGPL-3.0.
 
 ## 9. Contributions
 
-Contributions to PAMI are licensed under the GPL-3.0 as described in [CONTRIBUTING.md](CONTRIBUTING.md). By
+Contributions to PAMI are licensed under the AGPL-3.0 as described in [CONTRIBUTING.md](CONTRIBUTING.md). By
 contributing, you confirm that you have the right to submit the contribution under that licence.
 
 ## 10. Changes to these terms

@@ -3,14 +3,16 @@
 *Effective 27 December 2026. This page summarises the licence and the [Consumer Terms of Use](CONSUMER_TERMS.md); where
 it differs from them, they prevail.*
 
-You may run PAMI under the GPL-3.0 without accepting anything else. The terms of use concern the online services of the
+You may run PAMI under the AGPL-3.0 without accepting anything else. The terms of use concern the online services of the
 project; PAMI.agent asks once whether you accept them, and it runs whatever you answer.
 
 ## What applies
 
-- **The licence.** The code is free software under the [GPL-3.0](LICENSE); if you distribute PAMI or a modified version,
-  you must do so under that licence, with its source code.
-- **No warranty and limited liability.** The software comes without warranty (GPL-3.0, Sections 15 to 17), and our
+- **The licence.** The code is free software under the [AGPL-3.0](LICENSE); if you distribute PAMI or a modified version,
+  you must do so under that licence, with its source code. If you modify PAMI and let others use the modified version
+  over a network, for example in a web service, you must offer them its source code as well (Section 13). Running PAMI
+  for yourself, modified or not, carries no such duty.
+- **No warranty and limited liability.** The software comes without warranty (AGPL-3.0, Sections 15 to 17), and our
   liability for the services is limited ([Consumer Terms](CONSUMER_TERMS.md), Section 7).
 - **Results need checking.** Patterns can be found or missed because of bugs, data, parameters, the limits of the model,
   or the errors and bias of a language model; you decide whether to act on them

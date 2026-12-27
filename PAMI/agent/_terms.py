@@ -1,6 +1,6 @@
 """The questions that PAMI.agent asks its user: about the terms of use, once, and about sending data to a remote model.
 
-The two questions are independent, because the code of PAMI is licensed under the GPL-3.0, which allows anyone to run
+The two questions are independent, because the code of PAMI is licensed under the AGPL-3.0, which allows anyone to run
 it without accepting further terms:
 
 - *Terms of use.* In a terminal, the agent shows a summary of the terms once, before its first run, and asks whether
@@ -28,8 +28,8 @@ TERMS_VERSION = "2026-12-27"
 
 TERMS_URL = "https://github.com/UdayLab/PAMI/blob/main/CONSUMER_TERMS.md"
 
-TERMS_SUMMARY = f"""PAMI.agent is free software under the GPL-3.0; you may run it without accepting further terms.
-  - It comes without warranty (GPL-3.0, Sections 15 and 16). Check the results, including the text of a language
+TERMS_SUMMARY = f"""PAMI.agent is free software under the AGPL-3.0; you may run it without accepting further terms.
+  - It comes without warranty (AGPL-3.0, Sections 15 and 16). Check the results, including the text of a language
     model, before you rely on them: patterns can be found or missed because of defects, data, thresholds or bias.
   - We ask you to follow the usage policy and to make sure that you may process your data.
   - The online services of the project, such as the hosted datasets, have terms of use (version {TERMS_VERSION}):

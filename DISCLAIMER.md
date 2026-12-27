@@ -33,7 +33,7 @@ because of:
 You decide how to use the patterns that PAMI reports, and you should check them, and allow for those that it missed,
 before you act on them. The validity constraints, error messages and validation checks of PAMI reduce the risk of a
 misleading result, but they cannot eliminate it. Our liability is governed only by Section 7 of the
-[Consumer Terms](CONSUMER_TERMS.md) and by Sections 15 to 17 of the GPL-3.0.
+[Consumer Terms](CONSUMER_TERMS.md) and by Sections 15 to 17 of the AGPL-3.0.
 
 ## 3. Language models
 
@@ -53,6 +53,6 @@ person on a result of PAMI without independent verification by a qualified perso
 
 ## 5. Warranty and liability
 
-PAMI is free software distributed under the [GNU General Public License, version 3](LICENSE), whose Sections 15 to 17
+PAMI is free software distributed under the [GNU Affero General Public License, version 3 or any later version](LICENSE), whose Sections 15 to 17
 state that the program comes without warranty and limit the liability for it. For the online services of the project,
 Sections 6 and 7 of the [Consumer Terms](CONSUMER_TERMS.md) apply.

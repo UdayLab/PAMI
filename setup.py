@@ -39,7 +39,7 @@ setuptools.setup(
     package_data={'PAMI.benchmark': ['README.md', 'registry.json', 'expected/*/*', 'expected/*/*/*', 'data/*', 'data/*/*',
                                      'data/*/*/*', 'results/*']},
     url='https://github.com/udayLab/PAMI',
-    license='GPLv3',
+    license='AGPL-3.0-or-later',
     install_requires=[            # needed by the miners themselves (no GPU, Spark or docs packages here)
         'psutil',                 # memory and CPU-time statistics, memoryLimitMB, energy estimate
         'pandas',                 # input DataFrames and getPatternsAsDataFrame
@@ -65,7 +65,7 @@ setuptools.setup(
         'Programming Language :: Python :: 3.13',
         'Programming Language :: Python :: 3.14',
         'Programming Language :: Python :: 3.15',
-        'License :: OSI Approved :: GNU General Public License v3 (GPLv3)',
+        'License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)',
         'Operating System :: OS Independent',
     ],
     python_requires='>=3.10',   # int.bit_count and X | None annotations

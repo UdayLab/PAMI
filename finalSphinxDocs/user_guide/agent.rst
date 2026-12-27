@@ -28,7 +28,7 @@ through the states ``CREATED``, ``PROFILED``, ``PLANNED``, ``AWAITING_APPROVAL``
 an experiment that lacks information stops in ``REQUIRES_USER_INPUT`` with the reason.
 
 Before its first run in a terminal, the agent shows a summary of the terms of use of PAMI and asks once whether the
-user accepts them. Since the code is licensed under the GPL-3.0, which allows anyone to run it without accepting
+user accepts them. Since the code is licensed under the AGPL-3.0, which allows anyone to run it without accepting
 further terms, the agent runs whatever the answer; the answer is recorded on the user's machine, in the folder
 ``answers`` of the cache folder (``~/.cache/pami``, or ``$PAMI_CACHE``), and is asked for again only when the terms change. The
 function :func:`~PAMI.agent.acceptTerms` and the option ``--accept-terms`` accept them without the question.

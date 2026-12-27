@@ -1,7 +1,8 @@
 """The questions of the benchmark of PAMI.assistant.
 
 Derived from the evaluation queries of M. Palla's master thesis "Developing Conversational Pattern Mining using Large
-Language Models" (https://github.com/pallamadhavi/madhaviMasterThesis, GPL-3.0): ten questions on theory, on coding
+Language Models" (https://github.com/pallamadhavi/madhaviMasterThesis, GPL-3.0, which the
+derived questions keep and which Section 13 of the AGPL-3.0 allows to be combined with PAMI): ten questions on theory, on coding
 with PAMI and on databases, each asked zero-shot, one-shot and few-shot, and the task of mining a given dataset with
 FPGrowth from its response notebooks. The adaptations, so that every answer can be graded automatically on the
 current PAMI:

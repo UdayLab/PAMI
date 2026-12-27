@@ -339,7 +339,7 @@ Module-level variables and helper functions
 
 An algorithm module contains, besides its algorithm class, the following elements:
 
-#. a module docstring and a variable ``__copyright__`` with the notice of the GNU General Public License;
+#. a module docstring and a variable ``__copyright__`` with the notice of the GNU Affero General Public License;
 #. private helper classes for the data structures of the algorithm, such as ``_Tree``, an FP-tree stored in parallel
    lists of items, counts and parents, in ``FPGrowth.py``, ``_Node`` in ``PFPGrowth.py``, or ``_Transaction`` and
    ``_Dataset`` in ``EFIM.py``;

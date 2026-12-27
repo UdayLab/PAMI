@@ -35,7 +35,7 @@ The mining algorithms reduce this huge search space by employing __apriori/anti-
 The algorithms to discover periodic-frequent patterns are: PFP-growth, PFP-growth++, PS-growth and PFP-ECLAT.
 
 ## What is PAMI? How to install and implement the periodic-frequent pattern mining algorithm in PAMI?
-PAMI stands for PAttern MIning.  It is a Python library containing several pattern mining algorithms. This library is supplied under GPL V3 liscence. 
+PAMI stands for PAttern MIning.  It is a Python library containing several pattern mining algorithms. This library is supplied under the GNU Affero General Public License, version 3 or later. 
 Install this library by executing the following command:
  
     pip install pami

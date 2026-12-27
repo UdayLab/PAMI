@@ -9,7 +9,7 @@ and "you" means any person or organisation that uses it.
 
 ## Relation to the licence
 
-The source code of PAMI is licensed under the [GNU General Public License, version 3](LICENSE), and this policy does
+The source code of PAMI is licensed under the [GNU Affero General Public License, version 3 or any later version](LICENSE), and this policy does
 not add any restriction to the rights that the licence grants to run, study, modify and distribute the code. The
 policy states the conduct that we ask of every user, and it is a condition of using the services that the project
 provides, namely the hosted datasets, the documentation site, the issue tracker, the discussion channels and any

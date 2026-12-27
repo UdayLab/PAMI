@@ -122,6 +122,7 @@ are owned by the maintainers (see `.github/CODEOWNERS`), so a change to them nee
 
 ## Licence and citation
 
-PAMI is distributed under the GNU General Public License, version 3 or (at your option) any later version; see
-[LICENSE](LICENSE). By contributing, you agree that your contribution is distributed under the same licence. If you
+PAMI is distributed under the GNU Affero General Public License, version 3 or (at your option) any later version; see
+[LICENSE](LICENSE). By contributing, you agree that your contribution is distributed under the same licence. Versions released
+before the change of the licence remain available under the GNU General Public License, version 3 or later. If you
 use PAMI in research, please cite it as given in [CITATION.cff](CITATION.cff).

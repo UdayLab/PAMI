@@ -1,4 +1,4 @@
-"""The questions of PAMI.agent: the terms of use, asked for once and never a condition of running it (GPL-3.0), and
+"""The questions of PAMI.agent: the terms of use, asked for once and never a condition of running it (AGPL-3.0), and
 the permission to send data to a remote language model, without which nothing is sent."""
 
 import json
@@ -180,7 +180,7 @@ def test_a_request_to_this_machine_does_not_go_through_a_proxy(monkeypatch):
 def test_options_of_the_terminal_program(database, tmp_path, terminal, monkeypatch, capsys):
     terminal(None)
     assert main(["--accept-terms"]) == 0 and termsAccepted()
-    assert "GPL-3.0" in capsys.readouterr().out
+    assert "AGPL-3.0" in capsys.readouterr().out
     command = ["--database", database, "find frequent patterns", "--url", "http://192.0.2.1:9", "--folder",
                str(tmp_path / "cli")]
     monkeypatch.setattr(OpenAICompatibleProvider, "structured", lambda self, *a, **k: 1 / 0)
