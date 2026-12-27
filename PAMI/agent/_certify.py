@@ -2,23 +2,24 @@
 
 The *checker* of this module shares no code with the mining algorithms. It walks the set-enumeration tree of the items,
 in which the children of a pattern *X* add one item that follows the items of *X* in a fixed order, and it keeps one
-invariant: **a subtree is left out only if no pattern in it can satisfy the definition.** Every pattern that satisfies the
-definition is therefore reached, by induction on its prefixes, and compared with the result.
+invariant: **a subtree is left out only if no pattern in it can satisfy the definition.** Every pattern that satisfies
+the definition is therefore reached, by induction on its prefixes, and compared with the result.
 
 *Extension scan.* One scan of the transactions that contain *X* (the *cover* of *X*) gives the measures of all patterns
-``X + {i}`` at once. The minimal patterns that are not in the result, whose number can exceed that of the patterns by orders
-of magnitude, are never listed one by one.
+``X + {i}`` at once. The minimal patterns that are not in the result, whose number can exceed that of the patterns by
+orders of magnitude, are never listed one by one.
 
-*Shared covers.* Patterns with the same cover have the same extensions. For databases without values, the number of scans is
-therefore the number of distinct covers, i.e., of closed patterns, and not the number of patterns. Sharing is given up if
-it does not save as many scans as it makes among the first ones, as in a sparse database.
+*Shared covers.* Patterns with the same cover have the same extensions. For databases without values, the number of
+scans is therefore the number of distinct covers, i.e., of closed patterns, and not the number of patterns. Sharing is
+given up if it does not save as many scans as it makes among the first ones, as in a sparse database.
 
-*Partial certificates.* When the time is over, the checker names the first items whose subtrees it has finished. For these,
-the statement is as strong as a full certificate.
+*Partial certificates.* When the time is over, the checker names the first items whose subtrees it has finished. For
+these, the statement is as strong as a full certificate.
 
-A bound that leaves out a subtree must be valid. The checker uses three kinds: a condition that :mod:`PAMI.agent._definitions`
-marks as pruning; a lower bound of the support that the thresholds imply; and, for utilities and weights that are not
-negative, the utility of a pattern plus that of the items that follow it (the remaining utility).
+A bound that leaves out a subtree must be valid. The checker uses three kinds: a condition that
+:mod:`PAMI.agent._definitions` marks as pruning; a lower bound of the support that the thresholds imply; and, for
+utilities and weights that are not negative, the utility of a pattern plus that of the items that follow it (the
+remaining utility).
 """
 
 import time
@@ -28,9 +29,9 @@ import numpy as np
 from PAMI.agent import _definitions as definitions
 from PAMI.agent._definitions import EPSILON, Unsupported
 
-VALUED = {"_utility": "sum", "_utilityFrequent": "sum", "_relativeUtility": "sum", "_weightedSum": "sum", "_fuzzy": "min",
-          "_fuzzyCorrelated": "min", "_fuzzyPeriodic": "min", "_fuzzyPartial": "min", "_uncertain": "product",
-          "_uncertainPeriodic": "product", "_weightedUncertain": "product"}
+VALUED = {"_utility": "sum", "_utilityFrequent": "sum", "_relativeUtility": "sum", "_weightedSum": "sum",
+          "_fuzzy": "min", "_fuzzyCorrelated": "min", "_fuzzyPeriodic": "min", "_fuzzyPartial": "min",
+          "_uncertain": "product", "_uncertainPeriodic": "product", "_weightedUncertain": "product"}
 
 
 TRIAL = 256                                # scans after which the sharing of covers must have saved as many scans
@@ -111,15 +112,27 @@ class Checker:
         self.start = np.concatenate(([0], np.cumsum(np.bincount(rows, minlength=model.size)))).astype(np.int64)
         if self.how:
             self.values = values[order]
+            largest = float(values.sum())
+            # sums of whole numbers are exact, so that a pattern at a threshold is decided
+            self.whole = largest < definitions.WHOLE and bool((values == np.floor(values)).all())
         if self.how == "sum":
             self.totals = np.asarray(model.totals)
             total = np.concatenate(([0.0], np.cumsum(self.values)))
             # the values of an entry and of the later items in its transaction
             self.rest = total[self.start[rows[order] + 1]] - total[:-1]
-            self.bound = float(model.t["minUtil" if "minUtil" in model.t else "minWS"])
+            bound = float(model.t["minUtil" if "minUtil" in model.t else "minWS"])
+            # at most the error of the sums of nonnegative numbers, so that rounding never cuts a subtree
+            slack = 0 if self.whole else 1e-6 * max(1, abs(bound)) + 8 * len(values) * np.finfo(float).eps * largest
+            self.bound = bound - slack
         self.near = None
         if model.neighbours is not None:
             self.near = np.array([[a == b or model._near(a, (b,)) for b in self.items] for a in self.items], dtype=bool)
+
+    def total(self, values):
+        """The sum of values as in :func:`PAMI.agent._definitions.total`: an int, and exact, if all are whole numbers."""
+        found = float(values.sum())
+        whole = self.whole or found.is_integer() and found < definitions.WHOLE and (values == np.floor(values)).all()
+        return int(found) if whole else found
 
     def scan(self, rows, last, held, allowed):
         """The extensions of a pattern by the items after ``last``: their codes, covers and aggregates.
@@ -140,7 +153,7 @@ class Checker:
             keep &= allowed
         if self.how == "sum":
             reach = np.bincount(codes, held[positions] + self.rest[entries], len(self.items))
-            keep &= reach >= self.bound - 1e-6 * max(1, abs(self.bound))
+            keep &= reach >= self.bound
         chosen = np.flatnonzero(keep[codes])
         if not len(chosen):
             return []
@@ -159,7 +172,7 @@ class Checker:
         if self.how or self.near is not None or self.memo is None:
             return self.scan(rows, last, held, allowed)
         key = rows.tobytes()
-        if self.scans == TRIAL and self.shared < TRIAL:                    # few covers repeat: sharing costs more than it saves
+        if self.scans == TRIAL and self.shared < TRIAL:            # few covers repeat: sharing costs more than it saves
             self.memo = None
             return self.scan(rows, last, held, allowed)
         known = self.memo.get(key)
@@ -174,8 +187,8 @@ class Checker:
         return [extension for extension in known if extension[0] > last]
 
     def walk(self, visit, deadline=None, first=None):
-        """Call ``visit(items, verdict)`` for every pattern that satisfies the definition; returns the finished first
-        items, and whether these are all."""
+        """Call ``visit(items, verdict)`` for every pattern that satisfies the definition, border cases included;
+        returns the finished first items, and whether these are all."""
         model, finished = self.model, []
         model._prepare()
         everything = np.arange(model.size, dtype=np.int64)
@@ -187,8 +200,8 @@ class Checker:
             if self.how is None:
                 rows = Rows(cover)
             else:
-                weight = float(self.totals[cover].sum()) if self.how == "sum" else None
-                rows = Rows(cover, float(before.sum()), weight)
+                weight = self.total(self.totals[cover]) if self.how == "sum" else None
+                rows = Rows(cover, self.total(before), weight)
             if self.how is None and self.name in ("_periodicFrequent", "_mostPeriodic", "_partialPeriodic", "_local",
                                                   "_recurring", "_stable", "_partialPeriodicFrequent"):
                 key = cover.tobytes()                            # the measures depend on the cover only
@@ -209,7 +222,7 @@ class Checker:
                 pattern = (*items, self.items[code])
                 verdict = judge(pattern, cover, value)
                 self.reached += 1
-                if verdict.ok or verdict.border:
+                if verdict.ok:
                     visit(pattern, verdict)
                 if verdict.grow or self.how == "sum":             # the bound of the scan is valid for the subtree
                     children.append((pattern, cover, code, value))
@@ -243,10 +256,12 @@ def certify(patterns, model, seconds=None):
     Returns
     -------
     dict
-        ``status``: ``certified``, ``partial`` or ``refuted``; ``missing``, ``extra`` and ``different``: the faults, as lists of
-        patterns; ``undecided``: the number of patterns whose measure equals a threshold up to rounding; ``finished``: for a
-        partial certificate, the items (see ``order``) whose subtrees are proven; ``answer``: the correct result, unless the
-        certificate is partial; and the numbers of ``scans``, of patterns ``reached`` and of ``seconds``.
+        ``status``: ``certified``, ``partial`` or ``refuted``; ``missing``, ``extra`` and ``different``: the faults, as
+        lists of patterns; ``undecided``: the number of patterns whose measure equals a threshold up to rounding, or the
+        last measure of a top-k result; ``omitted``: the number of last measures that the result does not hold;
+        ``finished``: for a partial certificate, the items (see ``order``) whose subtrees are proven; ``answer``: the
+        correct result, unless the certificate is partial; and the numbers of ``scans``, of
+        patterns ``reached`` and of ``seconds``.
 
     Raises
     ------
@@ -259,17 +274,24 @@ def certify(patterns, model, seconds=None):
 
     def visit(items, verdict):
         items = tuple(sorted(items))
-        if verdict.ok:
-            answer[items] = verdict.values
+        answer[items] = verdict.values
         if verdict.border:
             border.add(items)
 
     finished, complete = checker.walk(visit, None if seconds is None else begin + seconds)
-    reported = {tuple(sorted(items)): values for items, values in patterns.items()}
+    reported, repeated = {}, []
+    for items, values in patterns.items():
+        items = tuple(sorted(items))
+        if items in reported:
+            repeated.append(items)
+        reported[items] = values
     if output in ("closed", "maximal"):
         if not complete:
             raise Unsupported("a closed or maximal result has no partial certificate")
-        absorbed = {items[:i] + items[i + 1:] for items in answer for i in range(len(items))} if output == "maximal" else \
+        if border:
+            raise Unsupported("a pattern at a threshold up to rounding decides whether others are closed or maximal")
+        absorbed = {items[:i] + items[i + 1:] for items in answer for i in range(len(items))} \
+            if output == "maximal" else \
             {smaller for items, values in answer.items() for i in range(len(items))
              for smaller in (items[:i] + items[i + 1:],) if smaller in answer and answer[smaller][0] == values[0]}
         answer = {items: values for items, values in answer.items() if items not in absorbed}
@@ -280,17 +302,25 @@ def certify(patterns, model, seconds=None):
         return complete or min(items, key=rank.__getitem__) in proven
 
     missing = [items for items in answer if items not in reported and items not in border and judged(items)]
-    extra = []
+    extra = set(repeated)
+    if model.top and len(reported) > int(model.k):                    # the invalid and the weakest ones are too many
+        sign = 1 if model.condition is definitions._mostPeriodic else -1
+        extra.update(sorted(reported, key=lambda items: (items not in answer, sign * reported[items][0]
+                                                         if reported[items] else 0))[int(model.k):])
     for items in reported:
-        if items not in answer and items not in border and (complete or any(item not in rank for item in items)
-                                                           or judged(items)):
-            extra.append(items)
+        if items not in answer and (complete or any(item not in rank for item in items) or judged(items)):
+            extra.add(items)
+    extra = sorted(extra)
+    # an algorithm may leave out the last measures, but then for all patterns; the certificate says how many
+    omitted = min((len(answer[items]) - len(values) for items, values in reported.items() if items in answer),
+                  default=0)
     different = [items for items, values in reported.items() if items in answer and
-                 _differ(values, answer[items], model.tolerance)]
+                 _differ(values, answer[items], model.tolerance, omitted)]
     status = "refuted" if missing or extra or different else "certified" if complete else "partial"
     return {"status": status, "missing": missing, "extra": extra, "different": different, "undecided": len(border),
-            "finished": finished, "order": checker.items, "answer": answer if complete else None, "scans": checker.scans,
-            "shared": checker.shared, "reached": checker.reached, "seconds": time.monotonic() - begin}
+            "omitted": omitted, "finished": finished, "order": checker.items, "answer": answer if complete else None,
+            "scans": checker.scans, "shared": checker.shared, "reached": checker.reached,
+            "seconds": time.monotonic() - begin}
 
 
 def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=None):
@@ -302,8 +332,8 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
         ``{items: measures}``, such as ``{("bread", "milk"): [4]}``, or a file of JSON lines
         ``{"items": [...], "values": [...]}``. The later measures of the family may be left out.
     algorithm : str
-        An algorithm of the registry, such as ``"PAMI.frequentPattern.basic.FPGrowth.FPGrowth"``; it names the family and
-        the kind of output, and is not run.
+        An algorithm of the registry, such as ``"PAMI.frequentPattern.basic.FPGrowth.FPGrowth"``; it names the family
+        and the kind of output, and is not run.
     database : str
         The database.
     parameters : dict
@@ -343,6 +373,8 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
     return certify(patterns, definitions.model(entry, header, records, parameters, sep, patterns), seconds)
 
 
-def _differ(found, expected, tolerance):
-    return not found or len(found) > len(expected) or \
-        any(abs(a - b) > tolerance * max(1, abs(b)) for a, b in zip(found, expected))
+def _differ(found, expected, tolerance, omitted):
+    """Whether two lists of measures differ. Whole numbers must be equal; NaN equals nothing."""
+    return not found or len(found) + omitted != len(expected) or \
+        any(not (a == b if isinstance(b, int) else abs(a - b) <= tolerance * max(1, abs(b)))
+            for a, b in zip(found, expected))

@@ -34,8 +34,8 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_certify, _definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select, _significance,
-                        _terms, _validate)
+from PAMI.agent import (_certify, _definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select,
+                        _significance, _terms, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
 
@@ -428,8 +428,8 @@ class PAMIAgent:
         if entry["family"] != "AssociationRules":                         # rules are checked without another run
             runs.append(f"{entry['name']} on sub-databases, compared with plain enumeration")
         if others and _certify.covers(entry):
-            runs.append(f"if the exact check refutes the result, up to {min(len(others), MAX_REPAIRS)} other algorithms on "
-                        "the full database")
+            runs.append(f"if the exact check refutes the result, up to {min(len(others), MAX_REPAIRS)} other "
+                        "algorithms on the full database")
         return ", and ".join(runs) or None
 
     def _gate(self, experiment, summary, details):
@@ -979,7 +979,9 @@ class PAMIAgent:
             if profileOf.get("blankLinesNote"):
                 summary += f" Blank lines: {profileOf['blankLinesNote']}."
             if validationRuns:
-                summary += (f" The validation then runs {validationRuns}"
+                exact = self.policy.certifySeconds and _certify.covers(entry)
+                summary += ((" The exact check of the result on the full database follows; if it does not decide, the "
+                             "validation runs " if exact else " The validation then runs ") + validationRuns
                             + (", after a separate approval." if self.policy.autonomy == "manual" else "."))
             if not self._gate(experiment, summary, {"algorithm": chosen, "parameters": parameters}):
                 return self._stop(experiment, "CANCELLED", "the plan was not approved", spec=spec,
@@ -1019,8 +1021,9 @@ class PAMIAgent:
                 # in manual mode every run needs approval, the validation runs included, in one request
                 runsApproved = self._gate(experiment, f"Run {validationRuns} for the validation?",
                                           {"validationRuns": validationRuns, "second": others[:1]})
-            other = otherName = None
-            if others and runsApproved:
+
+            def other():
+                """The patterns and the name of a second implementation, which runs only if it is needed."""
                 try:
                     second = _execute.run(others[0], database, parameters, workDir / "agreement.jsonl", separator,
                                           self.policy.maxSeconds, self.policy.maxMemoryMB)
@@ -1028,12 +1031,15 @@ class PAMIAgent:
                     # the agreement check is then skipped, with the reason in the ledger
                     second = {"status": "error", "error": "ExecutionError", "message": str(error)}
                 experiment.ledger.record("validator", "secondRun", {"algorithm": others[0]}, second)
-                if second["status"] == "ok":
-                    other, otherName = _execute.readPatterns(second["output"]), others[0]
+                if second["status"] != "ok":
+                    return None, None
+                return _execute.readPatterns(second["output"]), others[0]
+
             execute = lambda a, d, p, o: _execute.run(a, d, p, o, separator, self.policy.trialSeconds,
                                                       self.policy.maxMemoryMB)
             seconds = self.policy.certifySeconds
-            validation = _validate.validate(entry, result, database, parameters, workDir, execute, other, otherName,
+            validation = _validate.validate(entry, result, database, parameters, workDir, execute,
+                                            other if others else None,
                                             sep=separator, runsApproved=runsApproved, certifySeconds=seconds)
             validationEntry = experiment.ledger.record("validator", "validate", {"algorithm": chosen}, validation)
             # repair: a refuted algorithm is replaced by the next one that is defined to return the same patterns
@@ -1075,11 +1081,15 @@ class PAMIAgent:
         state = "VALIDATION_FAILED" if validation and validation["status"] == "failed" else "COMPLETED"
         if state == "VALIDATION_FAILED":
             reason = "a validation check failed"
+            answer = next((check["answer"] for check in validation["checks"] if check.get("answer")), None)
+            if answer:
+                reason += (f"; the patterns that the exact checker has found are in {answer}, but no mining algorithm "
+                           "has confirmed them")
         elif validation is None:
             reason = "not validated: the Validation agent is disabled by the policy"
         elif refuted:
-            reason = (f"repaired: the certificate refuted the result of {', '.join(refuted)}, and the certified result of "
-                      f"{chosen} replaced it")
+            reason = (f"repaired: the certificate refuted the result of {', '.join(refuted)}, and the certified result "
+                      f"of {chosen} replaced it")
         else:
             reason = ""
         values = dict(spec=spec, selection=selection, algorithm=chosen, run=result, validation=validation,

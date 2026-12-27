@@ -26,6 +26,7 @@ from PAMI.agent._execute import canonicalParameters
 from PAMI.agent._profile import blankLinesAreTransactions
 
 EPSILON = 1e-9
+WHOLE = 2 ** 53                                    # sums of whole numbers below it are exact in floating point
 WINDOW = "window "                                 # the last element of a pattern of a data stream names its window
 
 
@@ -39,19 +40,32 @@ class TooLarge(RuntimeError):
 
 class Verdict:
     """The measures of a pattern, whether it satisfies the conditions (``ok``), whether a larger pattern may satisfy
-    them (``grow``), and whether a condition holds only up to rounding errors (``border``)."""
+    them (``grow``), and whether that it satisfies them depends on rounding errors or on a tie (``border``). A pattern
+    that clearly violates one condition is not a border case, whatever the other conditions say."""
 
-    __slots__ = ("values", "ok", "grow", "border")
+    __slots__ = ("values", "ok", "grow", "_border")
 
     def __init__(self):
-        self.values, self.ok, self.grow, self.border = [], True, True, False
+        self.values, self.ok, self.grow, self._border = [], True, True, False
+
+    @property
+    def border(self):
+        return self._border and self.ok
+
+    @border.setter
+    def border(self, border):
+        self._border = border
 
     def atLeast(self, value, bound, prune=True, tie=False):
         """Require ``value >= bound``; with ``prune``, no larger pattern can satisfy it if this one does not. A
         ``tie`` (the last value of a top-k result) makes equality a border case."""
         margin = value - bound
-        if abs(margin) <= EPSILON * max(1, abs(bound)):
-            self.border = self.border or tie or not (isinstance(value, int) and float(bound).is_integer())
+        if isinstance(value, int) and float(bound).is_integer():                          # exact
+            self._border = self._border or tie and not margin
+            if margin < 0:
+                self.reject(prune)
+        elif abs(margin) <= EPSILON * max(1, abs(bound)):
+            self._border = True
         elif margin < 0:
             self.reject(prune)
 
@@ -204,6 +218,13 @@ def localIntervals(stamps, last, maxPer, maxSoPer, minDur):
     return found
 
 
+def total(values):
+    """The sum of values; an int, and then exact, if all of them are whole numbers."""
+    values = list(values)
+    found = math.fsum(values)
+    return int(found) if abs(found) < WHOLE and all(float(value).is_integer() for value in values) else found
+
+
 # ---- the conditions of the families of itemsets: function(model, items, rows, verdict)
 
 def _frequent(m, items, rows, v):
@@ -354,13 +375,13 @@ def _sum(m, items, rows):
     """The values (utilities or weights) of the items, summed over the transactions that contain all of them."""
     if getattr(rows, "aggregate", None) is not None:                 # computed by the scan of PAMI.agent._certify
         return rows.aggregate
-    return math.fsum(m.columns[item][row] for item in items for row in rows)
+    return total(m.columns[item][row] for item in items for row in rows)
 
 
 def _weightOf(m, rows):
     """The sum of the totals of the transactions, which no pattern in all of them can exceed."""
     weight = getattr(rows, "weight", None)
-    return math.fsum(m.totals[row] for row in rows) if weight is None else weight
+    return total(m.totals[row] for row in rows) if weight is None else weight
 
 
 def _weightedSum(m, items, rows, v):
@@ -390,7 +411,7 @@ def _relativeUtility(m, items, rows, v):
 
 def _fuzzy(m, items, rows, v):
     aggregate = getattr(rows, "aggregate", None)
-    v.values.append(math.fsum(min(m.columns[item][row] for item in items) for row in rows) if aggregate is None
+    v.values.append(total(min(m.columns[item][row] for item in items) for row in rows) if aggregate is None
                     else aggregate)
     v.atLeast(v.values[0], m.t["minSup"])
     if len({base(item) for item in items}) < len(items):
@@ -419,7 +440,7 @@ def _fuzzyPartial(m, items, rows, v):
 def _expected(m, items, rows):
     if getattr(rows, "aggregate", None) is not None:
         return rows.aggregate
-    return math.fsum(math.prod(m.columns[item][row] for item in items) for row in rows)
+    return total(math.prod(m.columns[item][row] for item in items) for row in rows)
 
 
 def _uncertain(m, items, rows, v):

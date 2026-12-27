@@ -97,11 +97,13 @@ A run consists of the following steps.
 #. **Approval.** In the default semi-autonomous mode of the policy (:class:`~PAMI.agent.Policy`),
    ``Policy(autonomy="semi")``, the plan (the algorithm, the parameters and the limits) is shown and must be
    approved before the full run; the plan also names the validation runs, that is, a second implementation on the
-   full database and the chosen algorithm on sub-databases, whose patterns are compared with plain enumeration. In the mode ``full``, runs
-   within the budget start without approval, whereas in the mode ``manual`` every run needs approval: the trial runs
+   full database and the chosen algorithm on sub-databases, whose patterns are compared with plain enumeration. They
+   are made only if the exact check described below does not decide. In the mode ``full``, runs within the budget
+   start without approval, whereas in the mode ``manual`` every run needs approval: the trial runs
    and the probes of the minSup advice in one request made before either, the full run with the plan, and the
    validation runs in one request made after the full run. If the validation runs are refused, only the checks that
-   run no algorithm are made, and the validation status is partial, with a note that says so. GPU and Spark
+   run no algorithm are made, and the validation status is partial, with a note that says so, unless the exact check
+   decides. GPU and Spark
    algorithms need approval in every mode: when a candidate runs on such a backend, the agent asks once before any
    run, for the trial, full and validation runs, and drops these candidates if the request is refused. Without an
    interactive terminal every gated step is refused.
@@ -134,10 +136,10 @@ A run consists of the following steps.
    For 34 of the 47 families, namely those whose patterns are sets of items that hold in a transaction with all their
    items, an exact check comes first: ``certificate``. A small checker, which shares no code with the mining algorithms,
    finds the patterns of the definition on the full database by itself, and either proves that the result is sound and
-   complete or names every pattern that is missing, extra or has another value. The checks (ii) to (iv) are then not
-   needed. It stops after ``Policy(certifySeconds=60)`` with a partial certificate, and the other checks follow. If the
+   complete or names every pattern that is missing, extra or has another value. The checks (ii) to (v) are then not needed. It stops after ``Policy(certifySeconds=60)`` with a partial certificate, and the other checks follow. If the
    certificate refutes the result, the agent runs up to two other algorithms of the ranking and takes the first certified
-   result; the reason of the experiment then starts with "repaired". ``PAMI.agent.certifyResult`` applies the same check
+   result; the reason of the experiment then starts with "repaired". If none is certified, the experiment ends in
+   ``VALIDATION_FAILED``, and ``checker-answer.jsonl`` in its folder holds the patterns that the checker has found. ``PAMI.agent.certifyResult`` applies the same check
    to a result of any origin, such as the output of another library or of a program that a language model has written.
 #. **Report.** The Reporting agent writes ``report.md``, in which every number cites the ledger entry from which it
    comes (``[L14]``), and ``manifest.json``, which records the versions of PAMI, Python and the main packages, the
@@ -363,7 +365,7 @@ and ends with the following lines, in which the experiment folder ``exp/<id>`` l
 
 .. code-block:: text
 
-   Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The validation then runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration, and if the exact check refutes the result, up to 2 other algorithms on the full database.
+   Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The exact check of the result on the full database follows; if it does not decide, the validation runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration, and if the exact check refutes the result, up to 2 other algorithms on the full database.
    Approved by --yes.
    Experiment 20261227T001724-49176c: COMPLETED
    Algorithm: PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset
@@ -375,9 +377,8 @@ The plan names the algorithm, the parameters and the limits of the full run, and
 follow it. In this run the trial runtimes of the six candidates lay between 0.0217 s and 0.0237 s and ECLATbitset was
 chosen, whereas in a second run of the same command they lay between 0.0210 s and 0.0241 s and Apriori was chosen;
 since the differences between the candidates are a few milliseconds, another run may choose another algorithm. The
-report records that ECLATbitset tested 13 candidates, that all validation checks passed, and that ECLAT, the
-best-ranked other candidate, returned the same patterns, whereas in the second run the agreement partner was
-Aprioribitset. With ``--minSup 1.5`` the experiment stops before any run with
+report records that ECLATbitset tested 13 candidates, that all validation checks passed, and that the
+second implementation was not needed, since the exact check had certified the result. With ``--minSup 1.5`` the experiment stops before any run with
 
 .. code-block:: text
 

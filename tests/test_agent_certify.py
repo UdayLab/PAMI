@@ -1,6 +1,7 @@
-"""The certificates of PAMI.agent: the checker must agree with plain enumeration, accept the result of every algorithm that
-it covers, and name exactly the patterns that are wrong or missing."""
+"""The certificates of PAMI.agent: the checker must agree with plain enumeration, accept the result of every algorithm
+that it covers, and name exactly the patterns that are wrong or missing."""
 
+import itertools
 import random
 
 import pytest
@@ -96,6 +97,13 @@ def test_checker_agrees_with_enumeration(tmp_path, algorithm):
             lost = set(draw.sample(sure, draw.randint(1, len(sure))))
             found = _certify.certify({k: v for k, v in expected.items() if k not in lost}, model)
             assert set(found["missing"]) == lost and not found["extra"] and not found["different"]
+        # every pattern that occurs but violates a condition is recognized, also if another one holds with equality
+        invalid = {}
+        for items in (items for size in (1, 2, 3) for items in itertools.combinations(model.items, size)):
+            verdict = model.evaluate(items)
+            if verdict is not None and items not in expected:
+                invalid[items] = verdict.values
+        assert set(_certify.certify({**expected, **invalid}, model)["extra"]) == set(invalid)
     assert several > 8                                                   # the test is not empty
 
 
@@ -109,8 +117,8 @@ def _frequent(tmp_path, minSup=2):
 def test_patterns_of_the_same_cover_share_a_scan(tmp_path):
     model = _frequent(tmp_path)
     result = _certify.certify(model.enumerate(100, float("inf"))[0], model)
-    # a, b, c, ab, ac, bc, abc have the covers {a, b, ab}, {c} and {ac, bc, abc}; the patterns that end with the last item
-    # of the order need no scan
+    # a, b, c, ab, ac, bc, abc have the covers {a, b, ab}, {c} and {ac, bc, abc}; the patterns that end with the last
+    # item of the order need no scan
     assert result["reached"] == 7 and result["scans"] <= 4
 
 
@@ -152,6 +160,61 @@ def test_any_result_can_be_checked(tmp_path):
     assert certifyResult({"a": 3, "b": 1}, name, path, {"minSup": 2})["missing"] == [("a", "b")]
 
 
+def _check(tmp_path, algorithm, text, parameters, patterns):
+    from PAMI.agent import certifyResult
+
+    path = tmp_path / "database.txt"
+    path.write_text(text)
+    return certifyResult(patterns, "PAMI." + algorithm, path, parameters)
+
+
+UTILITIES = ("bread\tmilk:5:3\t2\nbread\tbutter\tmilk:13:1\t8\t4\nbread\tbutter:6:2\t4\n"
+             "bread\tmilk\tjam:13:1\t2\t10\nbread\tbutter\tmilk:12:2\t4\t6\n")
+
+
+def test_a_utility_equal_to_the_threshold_is_judged(tmp_path):
+    found = {("butter", "milk"): 22, ("bread", "butter", "milk"): 25}
+    result = _check(tmp_path, "highUtilityPattern.basic.EFIM.EFIM", UTILITIES, {"minUtil": 21}, found)
+    assert sorted(result["missing"]) == [("bread", "butter"), ("bread", "milk")] and not result["undecided"]
+
+
+def test_equality_in_one_condition_does_not_excuse_another(tmp_path):
+    # the transaction-weighted utility of butter and milk is 25, but their utility is 22
+    result = _check(tmp_path, "highUtilityPattern.basic.EFIM.EFIM", UTILITIES, {"minUtil": 25},
+                    {("bread", "butter", "milk"): 25, ("butter", "milk"): 22})
+    assert result["extra"] == [("butter", "milk")]
+
+
+def test_large_utilities_do_not_hide_small_ones(tmp_path):
+    result = _check(tmp_path, "highUtilityPattern.basic.EFIM.EFIM", "c:1e17:1e17\na\tb:10:5\t5\n", {"minUtil": 8},
+                    {"c": 1e17})
+    assert result["missing"] == [("a", "b")]
+
+
+@pytest.mark.parametrize("patterns, faults", [
+    ({"a": float("nan"), "b": 2, ("a", "b"): 2}, {"different": [("a",)]}),
+    ({("b", "a"): 9, "a": 3, "b": 2, ("a", "b"): 2}, {"extra": [("a", "b")]}),
+    ({"a": 3, "b": 2, ("a", "b"): 2.0000001}, {"different": [("a", "b")]})])
+def test_malformed_results_are_refuted(tmp_path, patterns, faults):
+    result = _check(tmp_path, "frequentPattern.basic.FPGrowth.FPGrowth", "a\tb\na\tb\na\n", {"minSup": 2}, patterns)
+    assert result["status"] == "refuted" and {k: result[k] for k in faults} == faults
+
+
+def test_left_out_measures_are_counted_and_must_be_the_same(tmp_path):
+    name, text = "periodicFrequentPattern.basic.PFPGrowth.PFPGrowth", "1\ta\tb\n2\ta\n3\ta\tb\n"
+    parameters = {"minSup": 2, "maxPer": 2}
+    result = _check(tmp_path, name, text, parameters, {"a": 3, "b": 2, ("a", "b"): 2})
+    assert result["status"] == "certified" and result["omitted"] == 1
+    result = _check(tmp_path, name, text, parameters, {"a": [3, 1], "b": 2, ("a", "b"): [2, 2]})
+    assert result["different"] == [("b",)]
+
+
+def test_a_top_k_result_has_at_most_k_patterns(tmp_path):
+    name, text = "frequentPattern.topk.FAE.FAE", "a\tb\na\tb\na\n"
+    assert _check(tmp_path, name, text, {"k": 1}, {"a": 3})["status"] == "certified"
+    assert _check(tmp_path, name, text, {"k": 1}, {"a": 3, "b": 2})["extra"] == [("b",)]
+
+
 def test_fault_tolerant_patterns_are_not_covered(folder, tmp_path):  # noqa: F811
     entry = registry()["PAMI.coveragePattern.basic.CMine.CMine"]
     result, database, parameters, sep = _run(folder, tmp_path, entry)
@@ -161,7 +224,7 @@ def test_fault_tolerant_patterns_are_not_covered(folder, tmp_path):  # noqa: F81
 
 @pytest.mark.parametrize("wrong", [1, 5])
 def test_refuted_result_is_repaired(tmp_path, monkeypatch, wrong):
-    """The first algorithm loses a pattern: the next one that is certified replaces it; if all do, the experiment fails."""
+    """The first algorithm loses a pattern: the next one that is certified replaces it; if all do, the run fails."""
     import json
 
     from PAMI.agent import PAMIAgent, Policy
@@ -191,3 +254,5 @@ def test_refuted_result_is_repaired(tmp_path, monkeypatch, wrong):
         assert any(len(items) == 3 for items in result.getPatterns())
     else:
         assert result.state == "VALIDATION_FAILED" and result.validation["certificate"] == "refuted"
+        answer = _execute.readPatterns(next((tmp_path / "experiments").glob("*/checker-answer.jsonl")))
+        assert "checker-answer.jsonl" in result.reason and answer[("bread", "butter", "milk")] == [6]
