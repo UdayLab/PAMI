@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner import FPFPMiner
 
-miner = FPFPMiner("fuzzyTemporal.txt", minSup=1, maxPer=3)
+miner = FPFPMiner("fuzzyTemporal.txt", 1, 3)    # minSup=1, maxPer=3
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

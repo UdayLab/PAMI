@@ -32,7 +32,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.recurringPattern.basic.RPGrowth import RPGrowth
 
-miner = RPGrowth("temporal.txt", maxPer=1, minPS=2, minRec=2)
+miner = RPGrowth("temporal.txt", 1, 2, 2)    # maxPer=1, minPS=2, minRec=2
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth import SPPGrowth
 
-miner = SPPGrowth("temporal.txt", minSup=5, maxPer=1, maxLa=2)
+miner = SPPGrowth("temporal.txt", 5, 1, 2)    # minSup=5, maxPer=1, maxLa=2
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.weightedUncertainFrequentPattern.basic.WUFIM import WUFIM
 
-miner = WUFIM("uncertain.txt", "weights.txt", expSup=0.05, expWSup=0.02)
+miner = WUFIM("uncertain.txt", "weights.txt", 0.05, 0.02)    # expSup=0.05, expWSup=0.02
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

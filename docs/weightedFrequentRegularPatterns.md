@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.weightedFrequentRegularPattern.basic.WFRIMiner import WFRIMiner
 
-miner = WFRIMiner("temporal.txt", "weights.txt", minWS=2, maxPer=3)
+miner = WFRIMiner("temporal.txt", "weights.txt", 2, 3)    # minWS=2, maxPer=3
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

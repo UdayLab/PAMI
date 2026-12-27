@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.frequentPattern.basic.Apriori import Apriori
 
-miner = Apriori("transactional.txt", minSup=5)
+miner = Apriori("transactional.txt", 5)    # minSup=5
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

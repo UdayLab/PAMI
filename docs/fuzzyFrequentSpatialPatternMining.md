@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.fuzzyGeoreferencedFrequentPattern.basic.FFSPMiner import FFSPMiner
 
-miner = FFSPMiner("fuzzy.txt", "neighbours.txt", minSup=1)
+miner = FFSPMiner("fuzzy.txt", "neighbours.txt", 1)    # minSup=1
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

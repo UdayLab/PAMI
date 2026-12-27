@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.periodicCorrelatedPattern.basic.EPCPGrowth import EPCPGrowth
 
-miner = EPCPGrowth("temporal.txt", minSup=4, minAllConf=0.6, maxPer=4, maxPerAllConf=1.5)
+miner = EPCPGrowth("temporal.txt", 4, 0.6, 4, 1.5)    # minSup=4, minAllConf=0.6, maxPer=4, maxPerAllConf=1.5
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

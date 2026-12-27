@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import FSPGrowth
 
-miner = FSPGrowth("transactional.txt", "neighbours.txt", minSup=4)
+miner = FSPGrowth("transactional.txt", "neighbours.txt", 4)    # minSup=4
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth import FCPGrowth
 
-miner = FCPGrowth("quantities.txt", minSup=2, minAllConf=0.5)
+miner = FCPGrowth("quantities.txt", 2, 0.5)    # minSup=2, minAllConf=0.5
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

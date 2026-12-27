@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowth import UPFPGrowth
 
-miner = UPFPGrowth("uncertainTemporal.txt", minSup=0.05, maxPer=4)
+miner = UPFPGrowth("uncertainTemporal.txt", 0.05, 4)    # minSup=0.05, maxPer=4
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

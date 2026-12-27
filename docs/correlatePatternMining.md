@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.correlatedPattern.basic.CoMine import CoMine
 
-miner = CoMine("transactional.txt", minSup=3, minAllConf=0.6)
+miner = CoMine("transactional.txt", 3, 0.6)    # minSup=3, minAllConf=0.6
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

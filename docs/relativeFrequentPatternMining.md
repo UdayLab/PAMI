@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.relativeFrequentPattern.basic.RSFPGrowth import RSFPGrowth
 
-miner = RSFPGrowth("transactional.txt", minSup=4, minRS=0.7)
+miner = RSFPGrowth("transactional.txt", 4, 0.7)    # minSup=4, minRS=0.7
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

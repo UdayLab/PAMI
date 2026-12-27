@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.georeferencedPartialPeriodicPattern.basic.STEclat import STEclat
 
-miner = STEclat("temporal.txt", "neighbours.txt", minPS=4, maxPer=2)
+miner = STEclat("temporal.txt", "neighbours.txt", 4, 2)    # minPS=4, maxPer=2
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

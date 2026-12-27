@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner import GPFPMiner
 
-miner = GPFPMiner("temporal.txt", "neighbours.txt", minSup=5, maxPer=3)
+miner = GPFPMiner("temporal.txt", "neighbours.txt", 5, 3)    # minSup=5, maxPer=3
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

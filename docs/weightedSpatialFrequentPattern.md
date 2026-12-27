@@ -39,7 +39,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.weightedFrequentNeighbourhoodPattern.basic.SWFPGrowth import SWFPGrowth
 
-miner = SWFPGrowth("weighted.txt", "weightedNeighbours.txt", minWS=150)
+miner = SWFPGrowth("weighted.txt", "weightedNeighbours.txt", 150)    # minWS=150
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

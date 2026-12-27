@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner import FGPFPMiner
 
-miner = FGPFPMiner("fuzzyTemporal.txt", "neighbours.txt", minSup=1, maxPer=3)
+miner = FGPFPMiner("fuzzyTemporal.txt", "neighbours.txt", 1, 3)    # minSup=1, maxPer=3
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

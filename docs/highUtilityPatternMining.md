@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.highUtilityPattern.basic.EFIM import EFIM
 
-miner = EFIM("utility.txt", minUtil=35)
+miner = EFIM("utility.txt", 35)    # minUtil=35
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

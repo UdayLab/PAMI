@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.partialPeriodicFrequentPattern.basic.PPF_DFS import PPF_DFS
 
-miner = PPF_DFS("temporal.txt", minSup=5, maxPer=1, minPR=0.6)
+miner = PPF_DFS("temporal.txt", 5, 1, 0.6)    # minSup=5, maxPer=1, minPR=0.6
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

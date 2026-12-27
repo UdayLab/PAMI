@@ -43,7 +43,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.highUtilitySpatialPattern.basic.HDSHUIM import HDSHUIM
 
-miner = HDSHUIM("utility.txt", "neighbours.txt", minUtil=20)
+miner = HDSHUIM("utility.txt", "neighbours.txt", 20)    # minUtil=20
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

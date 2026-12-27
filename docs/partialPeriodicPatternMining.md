@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.partialPeriodicPattern.basic.PPPGrowth import PPPGrowth
 
-miner = PPPGrowth("temporal.txt", minPS=4, maxPer=2)
+miner = PPPGrowth("temporal.txt", 4, 2)    # minPS=4, maxPer=2
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

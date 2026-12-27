@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.highUtilityFrequentPattern.basic.HUFIM import HUFIM
 
-miner = HUFIM("utility.txt", minUtil=25, minSup=5)
+miner = HUFIM("utility.txt", 25, 5)    # minUtil=25, minSup=5
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")

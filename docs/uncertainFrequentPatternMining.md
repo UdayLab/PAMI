@@ -31,7 +31,7 @@ Install PAMI with `pip install pami`, save the files above, and run:
 ```python
 from PAMI.uncertainFrequentPattern.basic.PUFGrowth import PUFGrowth
 
-miner = PUFGrowth("uncertain.txt", minSup=0.05)
+miner = PUFGrowth("uncertain.txt", 0.05)    # minSup=0.05
 miner.mine()
 print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")
