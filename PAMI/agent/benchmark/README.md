@@ -30,3 +30,4 @@ therefore shows progress and protects against regressions; it does not predict t
 | Baseline, 2026-12-27 | 15 of 42 (36%) | |
 | Goals | 21 of 42 (50%) | |
 | Validation of every family | 31 of 42 (74%) | |
+| Significance tests | 33 of 42 (79%) | |

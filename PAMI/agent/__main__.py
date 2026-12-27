@@ -56,6 +56,9 @@ def main(argv=None):
                                                          "threshold that is not given")
     parser.add_argument("--max-patterns", type=int, help="goal: at most so many patterns")
     parser.add_argument("--min-length", type=int, help="goal: count only patterns with at least so many items")
+    parser.add_argument("--significant", action="store_true", help="keep only the itemsets that are statistically "
+                        "significant after the correction for multiple testing")
+    parser.add_argument("--alpha", type=float, help="significance level of --significant (default 0.05)")
     parser.add_argument("--max-rounds", type=int, default=12, help="with a goal, at most so many full runs")
     parser.add_argument("--budget-seconds", type=float, default=1200, help="with a goal, the time of all full runs")
     parser.add_argument("--folder", help="where to store the experiment")
@@ -154,9 +157,11 @@ def main(argv=None):
                 "primary": "memory" if args.memory else "runtime"}
         goal = {"minPatterns": args.min_patterns, "maxPatterns": args.max_patterns, "minLength": args.min_length}
         goal = {name: value for name, value in goal.items() if value is not None}
-        spec["goal"] = goal or None
+        spec.update(goal=goal or None, significant=args.significant or args.alpha is not None, alpha=args.alpha)
     elif args.min_patterns or args.max_patterns or args.min_length:
         parser.error("with a request in natural language, state the number of patterns in the request")
+    elif args.significant or args.alpha is not None:
+        parser.error("with a request in natural language, ask for significant patterns in the request")
     # with a request in natural language, the thresholds given here replace those that the model reads
     result = agent.run(args.request, args.database, spec=spec, sep=args.sep, kind=args.kind,
                        parameters=None if spec else parameters)

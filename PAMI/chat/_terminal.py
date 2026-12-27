@@ -21,6 +21,7 @@ HELP = """Write what you want to know, or a command:
   /run R1                 start a proposed run, or run it again with other values
   /run D1 ALGORITHM minSup=0.1 ...   run an algorithm of your choice
   /patterns R1 [WORDS]    show patterns, those that contain the words
+  /significant R1 [FILE.csv]         show (and save) the patterns that are not due to chance
   /save R1 FILE.csv [WORDS]          save patterns (csv, tsv, xlsx, json)
   /models                 choose or add a language model
   /new, /chats, /open N   start, list and open chats
@@ -222,14 +223,14 @@ class Terminal:
         if run["patterns"] and self._chat.data["model"] and self._yes("Shall the model explain them?"):
             self._ask(f"Explain the most interesting patterns of {run['id']}.")
 
-    def _table(self, run, search="", limit=15):
-        names, rows = _mining.patterns(self._chat, run, search)
+    def _table(self, run, search="", limit=15, significant=False):
+        names, rows = _mining.patterns(self._chat, run, search, significant=significant)
         if names:
-            _, rows = _mining.patterns(self._chat, run, search, sort=names[0])
+            _, rows = _mining.patterns(self._chat, run, search, sort=names[0], significant=significant)
         checked = run.get("check") or {}
         note = {"validated": "The result agrees with the definition of the patterns.",
                 "failed": "WARNING: the result does not agree with the definition of the patterns."}
-        self._write(f"{run['id']}: {len(rows)} patterns" + (f" of {run['patterns']}" if search else "")
+        self._write(f"{run['id']}: {len(rows)} patterns" + (f" of {run['patterns']}" if search or significant else "")
                     + f", {run.get('runtime')} s. {note.get(checked.get('status'), '')}")
         width = min(60, max([len("Pattern")] + [len(clean(", ".join(items))) for _, items, _ in rows[:limit]]))
         if rows:
@@ -237,7 +238,8 @@ class Terminal:
         for number, items, values in rows[:limit]:
             text = clean(", ".join(items))
             text = text if len(text) <= width else text[:width - 3] + "..."
-            measures = "  ".join(f"{value:g}".rjust(len(name)) for name, value in zip(names, values))
+            measures = "  ".join(("" if value is None else f"{value:g}").rjust(len(name))
+                                 for name, value in zip(names, values))
             self._write(f"{number:>6}  {text:<{width}}  {measures}")
         if len(rows) > limit:
             self._write(f"... and {len(rows) - limit} more")
@@ -252,6 +254,7 @@ class Terminal:
                     "/example": (0, 0, self._example), "/datasets": (0, 0, self._datasets),
                     "/kind": (2, 2, self._kind), "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
                     "/patterns": (1, 99, self._patterns), "/save": (2, 99, self._save),
+                    "/significant": (1, 2, self._significant),
                     "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new), "/chats": (0, 0, self._chats),
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
@@ -325,10 +328,21 @@ class Terminal:
     def _patterns(self, name, *words):
         self._table(self._run(name), " ".join(words), 50)
 
-    def _save(self, name, path, *words):
+    def _significant(self, name, path=None):
+        run = self._run(name)
+        outcome = _mining.significance(self._chat, run)
+        self._write(f"{outcome['significant']} of {outcome['tested']} tested patterns are significant at "
+                    f"{outcome['alpha']}, corrected for multiple testing"
+                    + (f"; {outcome['untested']} were not tested." if outcome["untested"] else "."))
+        if path:
+            self._save(name, path, significant=True)
+        else:
+            self._table(run, "", 50, significant=True)
+
+    def _save(self, name, path, *words, significant=False):
         path = Path(path).expanduser()
         run = self._run(name)
-        names, rows = _mining.patterns(self._chat, run, " ".join(words))
+        names, rows = _mining.patterns(self._chat, run, " ".join(words), significant=significant)
         data = _mining.export(names, rows, path.suffix.lstrip(".").lower() or "csv")
         if path.exists() and not self._yes(f"{path} exists. Replace it?"):
             return

@@ -26,6 +26,9 @@ A session
 #. **Approve the run.** The proposal shows the algorithm, its parameters and the limits of time and memory, all of which
    can be changed. Nothing is run on the whole dataset without this approval, and a run can be stopped.
 #. **Read the patterns.** PAMI checks the result against an independent definition of the pattern family. The table can be searched and sorted, and the model explains all or selected patterns.
+#. **Test their significance** with *Test significance* in the browser or ``/significant R1`` in the terminal. The test
+   (:ref:`agent-significance`) adds a corrected p-value to every pattern of two or more items and tells associations
+   from combinations that are due to chance.
 #. **Save them** as csv, tsv, xlsx or json. The filter of the table applies to the file.
 
 An algorithm can also be run without a language model, with *Run an algorithm* in the browser and

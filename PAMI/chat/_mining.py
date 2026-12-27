@@ -16,7 +16,7 @@ from collections import OrderedDict
 
 from PAMI import _databaseIO, constraints
 from PAMI._families import DATABASES, FAMILIES
-from PAMI.agent import _definitions, _execute, _validate
+from PAMI.agent import _definitions, _execute, _significance, _validate
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._registry import registry
 from PAMI.chat._store import now
@@ -30,6 +30,7 @@ _RESERVED = ("iFile", "sep", "timeout", "memoryLimitMB", "verbose", "keepCandida
              "outputDir", "sparkConf", "stopContext")
 DEFAULT_SECONDS, DEFAULT_MEMORY = 300, 4096
 _CHECKED_PATTERNS = 200_000
+P_VALUE = "Corrected p-value"
 
 
 class MiningError(ValueError):
@@ -252,7 +253,8 @@ def propose(chat, dataset, algorithm, parameters, reason="", seconds=DEFAULT_SEC
            "family": FAMILIES[entry["family"]][0], "parameters": {name: str(value) for name, value in shown.items()},
            "optional": {name: default for name, default in _parameters(entry).items() if name not in shown},
            "reason": str(reason)[:1000], "status": "proposed", "position": len(chat.data["messages"]),
-           "seconds": seconds, "memoryMB": memory, "added": now()}
+           "seconds": seconds, "memoryMB": memory, "added": now(),
+           "testable": _significance.applicable(entry) is None}
     with chat.lock:
         chat.data["runs"].append(run)
         chat.save()
@@ -345,7 +347,8 @@ def _read(chat, run):
     if run["status"] not in ("ok", "checking"):
         raise MiningError(f"the run {summary(run)}")
     path = chat.folder / f"{run['id']}.jsonl"
-    key = (str(path), run.get("started"))
+    tested = run.get("significance")
+    key = (str(path), run.get("started"), bool(tested))
     with _cacheLock:
         if key in _cache:
             _cache.move_to_end(key)
@@ -365,6 +368,9 @@ def _read(chat, run):
                 rows.append((number, parts, record["values"]))
     except OSError:
         raise MiningError("the result file is missing; run the algorithm again") from None
+    if tested:
+        with open(chat.folder / f"{run['id']}.significance.json") as file:
+            rows = [(number, parts, [*values, p]) for (number, parts, values), p in zip(rows, json.load(file))]
     with _cacheLock:
         _cache[key] = rows
         while len(_cache) > 2:
@@ -375,18 +381,27 @@ def _read(chat, run):
 def columns(run, rows):
     """The names of the measures, from the data frame of the algorithm when they fit the values."""
     width = max((len(values) for _, _, values in rows[:1000]), default=0)
+    if run.get("significance"):
+        return [*columns(dict(run, significance=None), [(n, parts, values[:-1]) for n, parts, values in rows[:1000]]),
+                P_VALUE]
     names = (run.get("columns") or [])[1:]
     return names if len(names) == width else ["Support"] if width == 1 else [f"Measure {i + 1}" for i in range(width)]
 
 
-def patterns(chat, run, search="", minLength=1, sort=None, descending=True, numbers=None):
+def patterns(chat, run, search="", minLength=1, sort=None, descending=True, numbers=None,
+             significant=False):
     """The measures' names and the patterns [(number, items, values)] that match, in the chosen order.
 
     ``search`` holds words, each of which must occur in an item; ``sort`` is ``length``, ``pattern`` or the name of a
-    measure; ``numbers`` keeps only the patterns with these numbers.
+    measure; ``numbers`` keeps only the patterns with these numbers, and ``significant`` those that passed the
+    test of :func:`significance`.
     """
     rows = _read(chat, run)
     names = columns(run, rows)
+    if significant:
+        if not run.get("significance"):
+            raise MiningError(f"the significance of the patterns of {run['id']} was not tested yet")
+        rows = [row for row in rows if row[2][-1] is not None and row[2][-1] <= run["significance"]["alpha"]]
     words = str(search or "").lower().split()
     if words or minLength > 1 or numbers:
         wanted = set(numbers or ())
@@ -400,8 +415,46 @@ def patterns(chat, run, search="", minLength=1, sort=None, descending=True, numb
         if sort not in names:
             raise MiningError(f"sort must be length, pattern or one of the measures {', '.join(names)}")
         index = names.index(sort)
-        rows = sorted((row for row in rows if len(row[2]) > index), key=lambda row: row[2][index], reverse=descending)
+        rows = sorted((row for row in rows if len(row[2]) > index and row[2][index] is not None),
+                      key=lambda row: row[2][index], reverse=descending)
     return names, rows
+
+
+def significance(chat, run, alpha=_significance.ALPHA, seconds=60):
+    """Test which patterns of a run are associations and not due to chance (:mod:`PAMI.agent._significance`).
+
+    The corrected p-value becomes the last measure of the patterns, None for a single item and for a pattern that was
+    not tested. Returns the outcome, which is also kept with the run.
+    """
+    try:
+        alpha = _significance.checkAlpha(alpha)
+    except ValueError as error:
+        raise MiningError(str(error)) from None
+    rows = _read(chat, dict(run, significance=None))
+    dataset = chat.find("datasets", run["dataset"])
+    if dataset is None:
+        raise MiningError("the dataset of this run was removed")
+    entry = resolve(run["algorithm"])
+    _, arguments = _checked(chat, dataset, entry, run["parameters"])
+    try:
+        tester = _significance.Tester(entry, str(chat.folder / dataset["file"]), arguments,
+                                      dataset["profile"]["separator"])
+    except ValueError as error:
+        raise MiningError(str(error)) from None
+    # with the level 1 no test ends early, so that the p-values of all patterns are exact
+    found = tester.testAll([tuple(parts) for _, parts, _ in rows], alpha=1, seconds=seconds)
+    values = [found.get(tuple(parts)) for _, parts, _ in rows]
+    outcome = {"alpha": alpha, "tested": sum(p is not None for p in values),
+               "significant": sum(p is not None and p <= alpha for p in values),
+               "untested": sum(p is None for p in found.values())}
+    with chat.lock:
+        path = chat.folder / f"{run['id']}.significance.json"
+        path.write_text(json.dumps(values))
+        run["significance"] = outcome
+        chat.save()
+    with _cacheLock:                                                   # a repeated test may have tested more patterns
+        _cache.clear()
+    return outcome
 
 
 FORMATS = {"csv": "text/csv; charset=utf-8", "tsv": "text/tab-separated-values; charset=utf-8",

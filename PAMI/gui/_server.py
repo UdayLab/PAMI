@@ -277,10 +277,14 @@ class _Handler(BaseHTTPRequestHandler):
         if rest[1] == "cancel" and method == "POST":
             chat.cancelled.add(run["id"])
             return {}
+        if rest[1] == "significance" and method == "POST":
+            _mining.significance(chat, run, self._body().get("alpha", 0.05))
+            return self._view(chat)
         if rest[1] in ("patterns", "export") and method == "GET":
             numbers = [int(number) for number in query.get("numbers", "").split(",") if number]
             names, rows = _mining.patterns(chat, run, query.get("search", ""), int(query.get("minLength") or 1),
-                                           query.get("sort") or None, query.get("descending") != "false", numbers)
+                                           query.get("sort") or None, query.get("descending") != "false", numbers,
+                                           query.get("significant") == "true")
             if rest[1] == "patterns":
                 offset = max(0, int(query.get("offset") or 0))
                 return {"measures": names, "matching": len(rows), "offset": offset,

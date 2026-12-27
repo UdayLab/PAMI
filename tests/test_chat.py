@@ -2,6 +2,7 @@
 
 import io
 import json
+import random
 import threading
 import time
 from http.client import HTTPConnection
@@ -120,6 +121,47 @@ def test_integer_and_real_thresholds_differ(chat):
     add(chat)
     assert finished(chat, parameters={"minSup": "1"})["patterns"] == 7
     assert finished(chat, parameters={"minSup": "1.0"})["patterns"] == 0
+
+
+def _associated(chat):
+    """A dataset in which only x and y belong together, and its run."""
+    draw = random.Random(1)
+    rows = [[i for i in "abcd" if draw.random() < 0.4] + (["x", "y"] if draw.random() < 0.3 else []) or ["a"]
+            for _ in range(300)]
+    add(chat, "".join("\t".join(row) + "\n" for row in rows).encode())
+    return finished(chat, parameters={"minSup": 10})
+
+
+def test_significance_adds_a_measure(chat):
+    run = _associated(chat)
+    assert run["testable"]
+    with pytest.raises(_mining.MiningError, match="not tested yet"):
+        _mining.patterns(chat, run, significant=True)
+    before = _mining.patterns(chat, run)[1]
+    outcome = _mining.significance(chat, run)
+    assert outcome["significant"] == 1 and outcome["untested"] == 0
+    names, rows = _mining.patterns(chat, run, significant=True)
+    assert names == ["Support", _mining.P_VALUE] and [set(row[1]) for row in rows] == [{"x", "y"}]
+    names, rows = _mining.patterns(chat, run)
+    assert [row[2][:1] for row in rows] == [row[2] for row in before]
+    assert all((row[2][1] is None) == (len(row[1]) == 1) for row in rows)
+    for form in ("csv", "tsv", "json", "xlsx"):                        # a single item has no p-value
+        assert _mining.export(names, rows, form)
+    ordered = [row[2][1] for row in _mining.patterns(chat, run, sort=_mining.P_VALUE, descending=False)[1]]
+    assert ordered == sorted(ordered)
+    result, failed = _tools.call(chat, "test_significance", {"run": "R1"})
+    assert not failed and json.loads(result)["mostSignificant"][0]["values"][1] < 1e-6
+    with pytest.raises(_mining.MiningError, match="between 0 and 1"):
+        _mining.significance(chat, run, 5)
+
+
+def test_significance_is_refused_for_sequences(chat):
+    add(chat, b"a -1 b -1 -2\na -1 b -1 -2\n")
+    _mining.changeDataset(chat, chat.data["datasets"][0], kind="sequence", sep=None)
+    run = finished(chat, "PrefixSpan", {"minSup": 2})
+    assert run["status"] == "ok" and not run["testable"]
+    result, failed = _tools.call(chat, "test_significance", {"run": "R1"})
+    assert failed and "not sets of items" in result
 
 
 def test_spreadsheet_formula_is_text(chat):
@@ -318,7 +360,9 @@ def test_terminal(store, service, tmp_path):
     output = tmp_path / "patterns.csv"
     service.replies += [[("propose_run", {"dataset": "D1", "algorithm": "Apriori", "parameters": {"minSup": 3},
                                            "reason": "a \x1b[2Jreason"})], "Approve it.", "Bread and milk."]
+    significant = tmp_path / "significant.csv"
     typed = iter(["n", "Find patterns", "3", "9", service.url, "", "y\n", "minSup=2", "y", f"/save R1 {output}",
+                  "/significant R1", f"/significant R1 {significant}",
                   "/wrong", "/quit"])
     written = []
     terminal = Terminal(lambda prompt: next(typed), lambda *a, **k: written.append(" ".join(map(str, a))),
@@ -327,6 +371,8 @@ def test_terminal(store, service, tmp_path):
     text = "\n".join(written)
     assert "R1: 7 patterns" in text and "unknown command" in text and "\x1b" not in text
     assert len(output.read_text(encoding="utf-8-sig").splitlines()) == 8
+    assert "0 of 4 tested patterns are significant at 0.05" in text
+    assert significant.read_text(encoding="utf-8-sig") == "Pattern,Length,Support,Corrected p-value\n"
 
 
 def test_clean():
@@ -383,6 +429,10 @@ def test_server_session(server, service):
     page = json.loads(call(server, "GET", f"{base}/runs/R1/patterns?search=a&sort=length&descending=true")[1])
     assert page["matching"] == 4 and page["rows"][0][1] == ["a", "b", "c"]
     assert call(server, "GET", f"{base}/runs/R1/export?format=csv&search=a")[1].count(b"\r\n") == 5
+    view = json.loads(call(server, "POST", f"{base}/runs/R1/significance", {})[1])
+    assert view["runs"][0]["significance"] == {"alpha": 0.05, "tested": 4, "significant": 0, "untested": 0}
+    page = json.loads(call(server, "GET", f"{base}/runs/R1/patterns?significant=true")[1])
+    assert page["matching"] == 0 and page["measures"][-1] == "Corrected p-value"
     added = json.loads(call(server, "POST", "/api/connections", {
         "vendor": "openai", "values": {"service": "other", "url": service.url, "apiKey": "secret-key"}})[1])
     assert b"secret-key" not in call(server, "GET", "/api/state")[1]

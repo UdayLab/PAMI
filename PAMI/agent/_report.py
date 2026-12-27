@@ -89,7 +89,7 @@ def manifest(experiment, profile, parameters, algorithm, provider):
 
 
 def write(experiment, profile, spec, parameters, selection, algorithm, run, evaluation, validation, entries,
-          provider=None, goal=None):
+          provider=None, goal=None, significance=None):
     """Write ``report.md`` and ``manifest.json`` into the experiment folder; returns the path of the report."""
     def cite(name):
         return f"[{entries[name]}]"
@@ -149,6 +149,19 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
         lines += [f"| {number} | {step['parameters']} | "
                   f"{step['patterns'] if step['patterns'] is not None else 'limit exceeded'} |"
                   for number, step in enumerate(goal["rounds"], 1)]
+    if significance:
+        from PAMI.agent._significance import describe as describeSignificance
+
+        lines += ["", "## Significance " + cite("significance"), "",
+                  f"{describeSignificance(significance)}. The correction bounds the family-wise error rate over all "
+                  f"itemsets of the {significance['items']} items; {significance['assumption']}. "
+                  "`significant.jsonl` holds these patterns with their corrected p-values `p`, and `patterns.jsonl` "
+                  "all patterns."]
+        with open(significance["patterns"]) as file:
+            best = sorted(map(json.loads, file), key=lambda record: record["p"])[:10]
+        if best:
+            lines += ["", "| Pattern | Measures | Corrected p-value |", "|---|---|---|"]
+            lines += [f"| {' '.join(record['items'])} | {record['values']} | {record['p']:.3g} |" for record in best]
     lines += ["", "## Validation " + cite("validation"), ""]
     if validation is None:
         lines.append("Not validated (disabled by the policy).")

@@ -123,6 +123,7 @@ function markdown(text) {
 const TOOLS = {list_algorithms: "Looked at the algorithms", describe_algorithm: "Read about an algorithm",
   search_documentation: "Searched the documentation", get_dataset: "Looked at the statistics of a dataset",
   advise_minimum_support: "Tried values of minSup on a sample", propose_run: "Proposed a run",
+  test_significance: "Tested the significance of patterns",
   get_patterns: "Read patterns"};
 const toolLine = (name, error) => el("div", {className: "note",
   textContent: (TOOLS[name] || name) + (error ? " (not successful)" : "")});
@@ -353,7 +354,19 @@ function patternTable(run) {
   const explain = el("button", {textContent: "Explain the patterns", onclick: guard(() => send(selected.size
     ? `Explain the patterns No. ${[...selected].sort((a, b) => a - b).join(", ")} of ${run.id}.`
     : `Explain the most interesting patterns of ${run.id}.`))});
-  const query = () => new URLSearchParams({search: search.value, minLength: least.value || 1, sort, descending});
+  const tested = run.significance;
+  const only = tested ? el("input", {type: "checkbox", onchange: () => { offset = 0; load(); }}) : null;
+  const test = run.testable && !tested ? el("button", {textContent: "Test significance",
+    title: "Which patterns are associations, and which may be due to chance?", onclick: guard(async () => {
+      test.disabled = true;
+      test.textContent = "Testing ...";
+      try {
+        chat = await api("POST", `${path}/significance`, {});
+        delete tables[chat.id + run.id];
+        render();
+      } finally { test.disabled = false; test.textContent = "Test significance"; }})}) : null;
+  const query = () => new URLSearchParams({search: search.value, minLength: least.value || 1, sort, descending,
+    significant: Boolean(only && only.checked)});
   const load = guard(async () => {
     const page = await api("GET", `${path}/patterns?${query()}&offset=${offset}`);
     const heading = (name, key) => el("th", {}, el("button", {
@@ -368,7 +381,7 @@ function patternTable(run) {
           explain.textContent = selected.size ? `Explain ${selected.size} selected` : "Explain the patterns"; }})),
         el("td", {className: "number", textContent: number}), el("td", {textContent: items.join(", ")}),
         el("td", {className: "number", textContent: items.length}), ...values.map(value =>
-          el("td", {className: "number", textContent: Number.isInteger(value) ? value
+          el("td", {className: "number", textContent: value === null ? "" : Number.isInteger(value) ? value
             : Number(value.toPrecision(6))})))))));
     const last = Math.min(offset + 50, page.matching);
     pages.replaceChildren(`${page.matching ? offset + 1 : 0} to ${last} of ${page.matching}`,
@@ -380,7 +393,10 @@ function patternTable(run) {
   least.addEventListener("input", changed);
   load();
   return el("div", {}, el("div", {className: "fields"}, el("label", {}, "Search", search),
-    el("label", {}, "Items at least", least)), body, pages, el("div", {className: "row"}, explain,
+    el("label", {}, "Items at least", least)), tested ? el("label", {className: "check"}, only,
+    `Only the ${tested.significant} significant of ${tested.tested} tested patterns (at ${tested.alpha}, corrected ` +
+    `for multiple testing)` + (tested.untested ? `; ${tested.untested} were not tested` : "")) : null,
+  body, pages, el("div", {className: "row"}, explain, test,
     el("span", {className: "space"}), format, el("button", {textContent: "Save", onclick: guard(async () => {
       const response = await request("GET", `${path}/export?${query()}&format=${format.value}`);
       const link = el("a", {href: URL.createObjectURL(await response.blob()),

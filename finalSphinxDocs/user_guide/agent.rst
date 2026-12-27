@@ -168,6 +168,44 @@ A threshold that the user gives is never changed. If the goal cannot be met, the
 it, and ``result.extra["goal"]`` states that it is not ``met``, together with the reason and every round. On the
 command line the goal is given by ``--min-patterns``, ``--max-patterns`` and ``--min-length``.
 
+.. _agent-significance:
+
+Statistically significant patterns
+----------------------------------
+
+A frequent itemset is not necessarily an association: two frequent items occur together often even if they are
+independent, and among thousands of itemsets some look associated by chance. With ``"significant": True`` in the
+specification (``--significant`` on the command line), the agent keeps only the itemsets that chance does not explain.
+
+.. code-block:: python
+
+   result = PAMIAgent().run(database="sample.txt", spec={"family": "frequentPattern", "parameters": {"minSup": 30},
+                                                         "significant": True, "alpha": 0.05})
+   result.getPatterns()                    # only the significant patterns
+   result.extra["significance"]            # alpha, the numbers of patterns, and the names of both files
+
+*The test of one pattern.* The null hypothesis of an itemset :math:`X` is that, for at least one division of
+:math:`X` into two parts :math:`Y` and :math:`Z`, the transactions with :math:`Y` contain :math:`Z` no more often than
+expected from independence. Each of the :math:`2^{|X|-1} - 1` divisions is tested with the one-sided exact test of
+Fisher, and the largest of these p-values is the p-value of :math:`X`. Therefore, an itemset in which an unrelated item
+was added to an association is not significant.
+
+*The correction for multiple testing.* The itemsets were selected by their support in the same database, so that every
+itemset that could have been reported is counted. With :math:`m` items in the database, the p-value of a pattern of
+:math:`L` items is multiplied by :math:`\binom{m}{L} \, 2^{L-1}`. Since the reciprocal weights of all itemsets sum to
+at most 1, the probability of reporting even one false association is at most ``alpha`` (default 0.05), whatever minSup
+was used and however often a goal changed it. The price is a lower power: a weak association in a small database with
+many items may not reach significance.
+
+The test applies to the families whose patterns are sets of items that occur in a transaction as a whole, including
+their temporal, weighted and utility variants, where it judges the co-occurrence of the items and not, for example,
+their periodicity. It is refused, with the reason, for sequences, graphs, strings, rules, fuzzy and uncertain items, and
+coverage and fault-tolerant patterns. It has three limits: the transactions are assumed to be independent of each other,
+which the neighbouring transactions of a temporal database may violate; a single item has no association and is left
+out; and a pattern of more than 16 items is not tested and is counted as such. A goal counts only the significant
+patterns. ``significant.jsonl`` holds the significant patterns with their corrected p-values ``p``, and
+``patterns.jsonl`` all patterns of the run, which are the ones that the validation checks.
+
 .. _agent-example:
 
 A run on the running example

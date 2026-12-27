@@ -32,7 +32,7 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import _definitions, _execute, _goal, _profile, _report, _select, _terms, _validate
+from PAMI.agent import _definitions, _execute, _goal, _profile, _report, _select, _significance, _terms, _validate
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now
 from PAMI.assistant._download import cacheFolder
@@ -166,6 +166,9 @@ class Result:
     run : dict or None
         The result of the full run (status, number of patterns, seconds, peak memory and output file), or None if
         it did not start.
+    parameters : dict or None
+        The parameters of that run: those of the specification, and the threshold that a goal has determined or the
+        agent has advised.
     selection : dict or None
         The result of the trial runs: the ranking of the candidates, the Pareto front of runtime and memory, the
         candidates dropped with their reasons, and the consistency of their patterns on the samples.
@@ -178,7 +181,9 @@ class Result:
         Why the experiment stopped, or why a COMPLETED result was not validated; empty otherwise.
     extra : dict
         Further results; after a full run, ``extra["evaluation"]`` holds the statistics of the patterns and,
-        if a goal was given, ``extra["goal"]`` the goal, whether it is ``met``, why the search ended and its rounds.
+        if a goal was given, ``extra["goal"]`` the goal, whether it is ``met``, why the search ended and its rounds;
+        if significant patterns were requested, ``extra["significance"]`` holds alpha, the numbers of tested and
+        significant patterns and the names of both files.
     folder : pathlib.Path
         The folder of the experiment (a read-only property, ``experiment.folder``).
     """
@@ -189,6 +194,7 @@ class Result:
     algorithm: str = None
     patterns: str = None
     run: dict = None
+    parameters: dict = None
     selection: dict = None
     validation: dict = None
     report: str = None
@@ -200,7 +206,11 @@ class Result:
         return self.experiment.folder
 
     def getPatterns(self):
-        """{tuple(items): [values]} of the result (empty if the experiment did not run)."""
+        """{tuple(items): [values]} of the result (empty if the experiment did not run).
+
+        If significant patterns were requested, these are the significant ones; ``extra["significance"]`` names the
+        file with their corrected p-values and the file with all patterns.
+        """
         return _execute.readPatterns(self.patterns) if self.patterns else {}
 
     def summary(self):
@@ -211,6 +221,8 @@ class Result:
         if self.run and self.run.get("status") == "ok":
             lines.append(f"Patterns: {self.run['patterns']} in {self.run['seconds']:.3f} s, peak memory "
                          f"{self.run['peakMemoryMB']} MB")
+        if self.extra.get("significance"):
+            lines.append("Significance: " + _significance.describe(self.extra["significance"]))
         if self.extra.get("goal"):
             goal = self.extra["goal"]
             lines.append(f"Goal: {_goal.describe(goal['goal'])}: {'met' if goal['met'] else 'NOT met'} after "
@@ -274,6 +286,8 @@ def specSchema():
                 "additionalProperties": False}},
             "primary": {"type": "string", "enum": ["runtime", "memory"]},
             "goal": {"anyOf": [_goal.SCHEMA, {"type": "null"}]},
+            "significant": {"type": "boolean"},
+            "alpha": {"anyOf": [{"type": "number"}, {"type": "null"}]},
             "missing": {"type": "array", "items": {"type": "string"}},
         },
         "required": ["family", "output", "parameters", "primary", "missing"],
@@ -320,7 +334,9 @@ parameter names (minSup, maxPer, minPS, minUtil, k, ...); an int is a count and 
 invent a threshold: list a required threshold that the user did not state in "missing". "goal" is null unless the \
 user says how many patterns the result should have, such as "about 20" (minPatterns 15, maxPatterns 25) or "at most \
 50" (maxPatterns 50); minLength is the number of items that a counted pattern must have. A number of occurrences is a \
-threshold and not a goal. "primary" is memory if the \
+threshold and not a goal. "significant" is true if the user asks for statistically significant patterns, or for \
+items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
+otherwise null. "primary" is memory if the \
 user asks to save memory, otherwise runtime."""
 
 
@@ -399,7 +415,8 @@ class PAMIAgent:
         ``overrides`` replace those of the model."""
         overrides = plainParameters(overrides) if overrides else overrides
         if spec is not None:
-            spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "goal": None, "missing": []}, **spec)
+            spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "goal": None, "significant": False,
+                         "alpha": None, "missing": []}, **spec)
             if isinstance(spec["parameters"], dict):
                 spec["parameters"] = plainParameters(spec["parameters"])
             else:
@@ -456,10 +473,21 @@ class PAMIAgent:
         return {"value": min(high, max(1, round(value / fraction))), "sampleFraction": round(fraction, 6),
                 "probes": [{control: value, "patterns": number} for value, number in trail]}
 
-    def _pursue(self, experiment, database, separator, goal, control, high, parameters, algorithms, output):
+    def _counted(self, path, goal, tester, alpha):
+        """The number of patterns of a run that count for the goal."""
+        if tester:
+            target = path.with_name(path.stem + "-significant.jsonl")
+            _significance.select(tester, path, target, alpha, self.policy.maxSeconds)
+            path = target
+        return _goal.count(path, goal["minLength"])
+
+    def _pursue(self, experiment, database, separator, goal, control, high, parameters, algorithms, output,
+                tester=None, alpha=None):
         """Run on the whole database until the goal is met or the budget is spent; the best run becomes the result.
 
-        Returns the run, its ledger entry, its algorithm and parameters, and the outcome for ``extra["goal"]``.
+        Returns the run, its ledger entry, its algorithm and parameters, and the outcome for ``extra["goal"]``. With a
+        ``tester``, only the significant patterns are counted; since the correction does not depend on minSup, their
+        number does not increase with minSup either.
         """
         started, algorithms, rounds, runs = time.monotonic(), list(algorithms), [], []
 
@@ -478,7 +506,7 @@ class PAMIAgent:
                 entry = experiment.ledger.record("executor", "run", {
                     "algorithm": algorithms[0], "parameters": attempt, "round": len(rounds) + 1}, result)
                 experiment.move("EVALUATING")
-                number = _goal.count(target, goal["minLength"]) if result["status"] == "ok" else None
+                number = self._counted(target, goal, tester, alpha) if result["status"] == "ok" else None
                 runs.append((number, result, entry, algorithms[0], attempt))
                 experiment.ledger.record("evaluator", "judge", {"goal": goal, "run": entry},
                                          {"patterns": number, "verdict": _goal.judge(goal, number)})
@@ -603,8 +631,18 @@ class PAMIAgent:
                 goal = _goal.normalize(spec["goal"])
             except ValueError as error:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
+        alpha = None
+        if spec.get("significant"):
+            try:
+                alpha = _significance.checkAlpha(_significance.ALPHA if spec.get("alpha") is None else spec["alpha"])
+            except ValueError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
         experiment.move("PROFILED")
         family, output, parameters = spec["family"], spec["output"], dict(spec["parameters"])
+        if alpha:
+            reason = _significance.applicable(next(e for e in registry().values() if e["family"] == family))
+            if reason:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"no significance test: {reason}", spec=spec)
         databaseKind = FAMILIES[family][1]
         if databaseKind == "temporal" and profileOf["kind"] == "transactional or temporal":
             # the miners of the family read the first column as timestamps: the items, the lengths and the sampling
@@ -735,6 +773,13 @@ class PAMIAgent:
                    evidence=[selectionEntry])
         # approval
         entry = registry()[chosen]
+        tester = None
+        if alpha:                                               # before any approval: the request may not be testable
+            try:
+                tester = _significance.Tester(entry, str(database), parameters, separator)
+            except ValueError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec, selection=selection,
+                                  algorithm=chosen)
         # the second implementation of the agreement check, the best-ranked other candidate
         others = self._others(selection, chosen)
         if selection.get("disagreement"):
@@ -752,6 +797,9 @@ class PAMIAgent:
                        f"{parameters}, {seconds} and {memory}.")
             if goal:
                 summary += f" The goal is {_goal.describe(goal)}."
+            if alpha:
+                summary += (f" Only the patterns that are statistically significant at alpha={alpha:g}, after the "
+                            "correction for multiple testing, are then kept.")
             if control:
                 total = "" if self.policy.budgetSeconds is None else f" and {self.policy.budgetSeconds} s in all"
                 summary += (f" Until it is met, the agent changes {control}, and the algorithm if one fails, in at "
@@ -769,7 +817,8 @@ class PAMIAgent:
         outcome = None
         if control:
             result, runEntry, chosen, parameters, outcome = self._pursue(
-                experiment, database, separator, goal, control, high, parameters, [chosen, *others], output_)
+                experiment, database, separator, goal, control, high, parameters, [chosen, *others], output_, tester,
+                alpha)
             entry = registry()[chosen]
             others = self._others(selection, chosen)
         else:
@@ -778,7 +827,7 @@ class PAMIAgent:
             runEntry = experiment.ledger.record("executor", "run", {"algorithm": chosen, "parameters": parameters},
                                                 result)
             if goal and result["status"] == "ok":
-                number = _goal.count(output_, goal["minLength"])
+                number = self._counted(output_, goal, tester, alpha)
                 met = _goal.judge(goal, number) == "met"
                 outcome = {"goal": goal, "met": met, "rounds": [{"parameters": parameters, "patterns": number}],
                            "why": "the goal is met" if met else "every threshold was given, so that none was changed"}
@@ -816,6 +865,11 @@ class PAMIAgent:
             validationEntry = experiment.ledger.record("validator", "validate", {"algorithm": chosen}, validation)
         else:
             validationEntry = experiment.ledger.record("validator", "skipped", {}, {"status": "not validated"})
+        significance = significanceEntry = None
+        if alpha:
+            target = workDir / "significant.jsonl"
+            significance = _significance.select(tester, output_, target, alpha, self.policy.maxSeconds)
+            significanceEntry = experiment.ledger.record("evaluator", "significance", {"alpha": alpha}, significance)
         state = "VALIDATION_FAILED" if validation and validation["status"] == "failed" else "COMPLETED"
         if state == "VALIDATION_FAILED":
             reason = "a validation check failed"
@@ -824,16 +878,18 @@ class PAMIAgent:
         else:
             reason = ""
         values = dict(spec=spec, selection=selection, algorithm=chosen, run=result, validation=validation,
-                      patterns=str(output_))
+                      patterns=significance["patterns"] if significance else str(output_), parameters=dict(parameters))
         reportPath = _report.write(experiment, profileOf, spec, parameters, selection, chosen, result, evaluation,
                                    validation, {"profile": profileEntry, "selection": selectionEntry,
                                                 "run": runEntry, "evaluation": evaluationEntry,
                                                 "validation": validationEntry,
-                                                "goal": goalEntry if outcome else None},
-                                   goal=outcome,
+                                                "goal": goalEntry if outcome else None,
+                                                "significance": significanceEntry},
+                                   goal=outcome, significance=significance,
                                    provider=self.provider.metadata() if self.provider else None)
         experiment.move(state, reason)
-        extra = {"evaluation": evaluation, **({"goal": outcome} if outcome else {})}
+        extra = {"evaluation": evaluation, **({"goal": outcome} if outcome else {}),
+                 **({"significance": significance} if significance else {})}
         return Result(experiment, state, report=str(reportPath), reason=reason, extra=extra, **values)
 
 
