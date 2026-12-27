@@ -1,0 +1,39 @@
+<!-- Source of images/pamiOverview.jpg. The numbers come from PAMI.agent.registry(). -->
+<style>
+body { padding: 44px 44px 40px; }
+h1 { font-size: 50px; font-weight: 900; line-height: 1.1; } h1 span { color: var(--mint); }
+.lead { font-size: 24px; color: var(--soft); margin: 4px 0 8px; }
+h2 { font-size: 25px; font-weight: 900; margin: 30px 0 12px; } h2 small { font-size: 20px; font-weight: 400; color: var(--soft); margin-left: 10px; }
+.row { display: grid; gap: 14px; } .c3 { grid-template-columns: repeat(3, 1fr); } .c4 { grid-template-columns: repeat(4, 1fr); }
+.c5 { grid-template-columns: repeat(5, 1fr); }
+.card { background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; padding: 16px 18px; color: var(--soft); font-size: 19px; }
+.card b { display: block; color: var(--text); font-size: 22px; } .card .icon { margin-bottom: 8px; }
+.c5 code { font-size: 14.5px; }
+.kind { display: grid; grid-template-columns: 74px 1fr; align-items: center; }
+.kind i { font: 900 46px/1 Lato, sans-serif; color: var(--mint); }
+.strip { margin-top: 14px; text-align: center; font-size: 21px; color: var(--text); } .strip b { color: var(--mint); }
+.model .card { border-color: #6d5630; } .model b { color: var(--amber); }
+.model + .strip { color: var(--amber); }
+</style>
+<h1>One library, <span>five ways to work</span></h1>
+<p class="lead">Write code, type a command, or have a conversation: the same algorithms answer.</p>
+<h2>Choose how to work</h2><div class="row c5">
+<div class="card"><svg class="icon" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg><b>Python</b>import a miner<br><code>miner.mine()</code></div>
+<div class="card"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg><b>Command line</b>scripts, servers<br><code>python -m PAMI</code></div>
+<div class="card"><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v12H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg><b>Terminal chat</b>ask, approve, save<br><code>python -m PAMI.chat</code></div>
+<div class="card"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M6 6.500h.01M9 6.500h.01"/></svg><b>Browser chat</b>the same, with tables<br><code>python -m PAMI.gui</code></div>
+<div class="card"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13v1M15 13v1"/></svg><b>Agent</b>one task, one report<br><code>python -m PAMI.agent</code></div></div>
+<h2>@ALGORITHMS@ algorithms for nine kinds of data and tasks<small>@FAMILIES@ families of patterns</small></h2><div class="row c3">
+@KINDS@
+</div><p class="strip">@BACKENDS@</p>
+<h2>What you get</h2><div class="row c4">
+<div class="card"><b>Patterns</b>with support and other measures, as a data frame</div>
+<div class="card"><b>Files</b>text files; csv, tsv, xlsx and json from the chats</div>
+<div class="card"><b>Explanations</b>in plain language, from the chats and the agent</div>
+<div class="card"><b>Cost of the run</b>runtime, memory, candidates and energy</div></div>
+<h2>Bring your own language model<small>optional</small></h2><div class="row c4 model">
+<div class="card"><b>Local model</b>free; nothing leaves your computer</div>
+<div class="card"><b>Claude</b>with your Anthropic account</div>
+<div class="card"><b>OpenAI-style service</b>OpenAI, Gemini, Mistral, Ollama and others</div>
+<div class="card"><b>Plugins</b>add your own model</div></div>
+<p class="strip">The model advises and explains. PAMI computes. The model never sees the rows of your data.</p>

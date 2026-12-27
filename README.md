@@ -1,27 +1,40 @@
 <div align="center">
 
-# PAMI: PAttern MIning in Python
+![PAMI Agent-AI. Ask your data. Get its patterns. Pattern mining in Python, by code or by conversation, with 159 algorithms and 47 families of patterns, on CPU, GPU and Spark. Beside it, the itemset lattice of a shop with its frequent patterns lit.](images/pamiBanner.png)
+
+# PAMI Agent-AI: PAttern MIning in Python
 
 **Find the patterns hidden in your data: with a few lines of Python, from the command line, or by asking in plain language.**
 
-[Quick start](#quick-start) · [Which pattern do I need?](#which-pattern-do-i-need) · [Chat with your data](#chat-with-your-data) · [Tutorials](docs/tutorials.md) · [Documentation](https://pami-1.readthedocs.io) · [Get help](#getting-help)
+[![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![License: AGPL v3 or later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](https://github.com/UdayLab/PAMI/blob/main/LICENSE) [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest) [![Downloads](https://static.pepy.tech/badge/pami)](https://pepy.tech/project/pami) [![JMLR](https://img.shields.io/badge/JMLR-25%28209%29%3A1--6%2C%202024-blue)](https://jmlr.org/papers/v25/22-1026.html)
+
+[**Quick start**](#quick-start) · [**Meet the agent**](#meet-the-agent) · [**Chat with your data**](#chat-with-your-data) · [Which pattern do I need?](#which-pattern-do-i-need) · [Tutorials](docs/tutorials.md) · [Documentation](https://pami-1.readthedocs.io) · [Get help](#getting-help)
 
 </div>
 
-| | |
-|---|---|
-| **Package** | [![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![Wheel](https://img.shields.io/pypi/wheel/PAMI)](https://pypi.org/project/pami/#files) [![Status](https://img.shields.io/pypi/status/PAMI)](https://pypi.org/project/pami/) [![License: AGPL v3 or later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](https://github.com/UdayLab/PAMI/blob/main/LICENSE) |
-| **Quality** | [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml) [![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql) [![Tested with pytest](https://img.shields.io/badge/tested%20with-pytest-0A9EDC?logo=pytest&logoColor=white)](https://github.com/UdayLab/PAMI/tree/main/tests) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest) |
-| **Features** | [![Algorithms: 159](https://img.shields.io/badge/algorithms-159-6A5ACD)](#installation) [![GPU: CUDA](https://img.shields.io/badge/GPU-CUDA-76B900?logo=nvidia&logoColor=white)](#installation) [![Apache Spark](https://img.shields.io/badge/distributed-Apache%20Spark-E25A1C?logo=apachespark&logoColor=white)](#installation) [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/UdayLab/PAMI/) |
-| **Community** | [![Downloads](https://static.pepy.tech/badge/pami)](https://pepy.tech/project/pami) [![Downloads per month](https://static.pepy.tech/badge/pami/month)](https://pepy.tech/project/pami) [![GitHub stars](https://img.shields.io/github/stars/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/stargazers) [![GitHub forks](https://img.shields.io/github/forks/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/network) [![Contributors](https://img.shields.io/github/contributors/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/graphs/contributors) [![Last commit](https://img.shields.io/github/last-commit/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/commits/main) [![Issues](https://img.shields.io/github/issues/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/issues) [![Pull requests welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/UdayLab/PAMI/blob/main/CONTRIBUTING.md) |
-| **Paper** | [![JMLR](https://img.shields.io/badge/JMLR-25%28209%29%3A1--6%2C%202024-blue)](https://jmlr.org/papers/v25/22-1026.html) |
+PAMI is a free Python library with **159 algorithms** that discover **47 families of patterns** in transactions, time series, locations, sequences, graphs and other data. PAMI Agent-AI adds an agent and two chats to it: say what you want to learn, approve the plan, and PAMI computes the answer. It is developed at the [University of Aizu](https://u-aizu.ac.jp/en/), Japan, and runs on ordinary computers, NVIDIA GPUs and Apache Spark clusters.
 
-PAMI is a free Python library with **159 algorithms** that discover **47 families of patterns** in transactions, time series, locations, sequences, graphs and other data. It is developed at the [University of Aizu](https://u-aizu.ac.jp/en/), Japan, and runs on ordinary computers, NVIDIA GPUs and Apache Spark clusters.
+## Meet the agent
 
-![Overview of PAMI: your data, five ways to work, the algorithms, the results, the optional language model and the foundation](images/pamiOverview.jpg)
+![A recorded run in a terminal: PAMI.agent plans a run on 88,125 receipts, waits for approval, finds 203 patterns in 0.583 seconds and validates them](images/pamiAgent.gif)
+
+*A recorded run on the public dataset Retail; the waiting times are shortened, and the notice of the first start is left out.*
+
+![The five steps: you ask, the agent plans, you approve, PAMI mines, and the agent checks the result](images/pamiSteps.png)
+
+```shell
+python -m PAMI.agent --database purchases.txt --family frequentPattern
+```
+
+The agent examines the database, advises `minSup`, compares algorithms on a sample, asks for your approval, runs the best one, checks the result where it can and writes a report. It needs no language model when you name the family; with one, you can write the task in your own words. See the [guide to the agent](finalSphinxDocs/user_guide/agent.rst).
+
+> **Which version do I need?** The agent and the chats come with PAMI 2026.12.26.1 or later; `pip show pami` prints yours. If pip still installs an older version, get the newest code with `pip install git+https://github.com/UdayLab/PAMI.git`. The package is called `pami`, as before.
+
+![Overview: five ways to work, 159 algorithms for nine kinds of data and tasks, the results, and the optional language model](images/pamiOverview.jpg)
 
 ## Contents
 
+- [Meet the agent](#meet-the-agent)
 - [What is pattern mining?](#what-is-pattern-mining)
 - [Installation](#installation)
 - [Quick start](#quick-start)
@@ -214,17 +227,6 @@ prints the valid values of every parameter. Invalid values raise an error that s
 
 </details>
 
-<details>
-<summary><b>Give a whole task to the agent</b></summary>
-
-```shell
-python -m PAMI.agent --database purchases.txt --family frequentPattern
-```
-
-The agent examines the database, advises `minSup`, compares algorithms on a sample, asks for your approval, runs the best one, checks the result where it can and writes a report. It needs no language model when you name the family. See the [guide to the agent](finalSphinxDocs/user_guide/agent.rst).
-
-</details>
-
 ## Common questions
 
 **I get no patterns.** The threshold is too high, or the separator is wrong. Lower `minSup`, and check `sep`: if a whole line is read as one item, the separator does not match the file.
@@ -244,6 +246,19 @@ The agent examines the database, advises `minSup`, compares algorithms on a samp
 | **Learn** | [Tutorials with notebooks](docs/tutorials.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [Worked examples](https://udaylab.github.io/PAMI/) · [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html) |
 | **Look up** | [Documentation and API](https://pami-1.readthedocs.io) · [Datasets](docs/datasets.md) · [Comparison of Apriori with other libraries](docs/evaluation.md) |
 | **Develop** | [Coders manual](https://udaylab.github.io/PAMI/codersManual/index.html) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [How an algorithm is added](images/pamiDevelopmentSteps.png) · [Inputs and outputs of an algorithm](images/inputOutputPAMIalgo.png) |
+
+<details>
+<summary><b>All badges</b>: package, quality, features and community</summary>
+
+| | |
+|---|---|
+| **Package** | [![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![Wheel](https://img.shields.io/pypi/wheel/PAMI)](https://pypi.org/project/pami/#files) [![Status](https://img.shields.io/pypi/status/PAMI)](https://pypi.org/project/pami/) [![License: AGPL v3 or later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](https://github.com/UdayLab/PAMI/blob/main/LICENSE) |
+| **Quality** | [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml) [![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql) [![Tested with pytest](https://img.shields.io/badge/tested%20with-pytest-0A9EDC?logo=pytest&logoColor=white)](https://github.com/UdayLab/PAMI/tree/main/tests) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest) |
+| **Features** | [![Algorithms: 159](https://img.shields.io/badge/algorithms-159-6A5ACD)](#installation) [![GPU: CUDA](https://img.shields.io/badge/GPU-CUDA-76B900?logo=nvidia&logoColor=white)](#installation) [![Apache Spark](https://img.shields.io/badge/distributed-Apache%20Spark-E25A1C?logo=apachespark&logoColor=white)](#installation) [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/UdayLab/PAMI/) |
+| **Community** | [![Downloads](https://static.pepy.tech/badge/pami)](https://pepy.tech/project/pami) [![Downloads per month](https://static.pepy.tech/badge/pami/month)](https://pepy.tech/project/pami) [![GitHub stars](https://img.shields.io/github/stars/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/stargazers) [![GitHub forks](https://img.shields.io/github/forks/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/network) [![Contributors](https://img.shields.io/github/contributors/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/graphs/contributors) [![Last commit](https://img.shields.io/github/last-commit/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/commits/main) [![Issues](https://img.shields.io/github/issues/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/issues) [![Pull requests welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/UdayLab/PAMI/blob/main/CONTRIBUTING.md) |
+| **Paper** | [![JMLR](https://img.shields.io/badge/JMLR-25%28209%29%3A1--6%2C%202024-blue)](https://jmlr.org/papers/v25/22-1026.html) |
+
+</details>
 
 A real application: [air pollution analytics](https://colab.research.google.com/github/udayLab/PAMI/blob/main/notebooks/airPollutionAnalytics.ipynb).
 

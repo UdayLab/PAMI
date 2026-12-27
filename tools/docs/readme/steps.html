@@ -1,0 +1,21 @@
+<!-- Source of images/pamiSteps.png; the numbers are those of the recorded run in tools/docs/readme/demo.json. -->
+<style>
+body { padding: 38px 40px; }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 34px; }
+.step { position: relative; background: var(--panel); border: 1.5px solid var(--line); border-radius: 18px; padding: 22px 18px;
+        min-height: 204px; }
+.step:not(:last-child)::after { content: ""; position: absolute; right: -26px; top: 90px; border: 11px solid transparent;
+        border-left: 15px solid var(--mint); border-right: 0; }
+.step b { display: block; font-size: 26px; font-weight: 900; margin: 12px 0 6px; }
+.step p { color: var(--soft); font-size: 19px; }
+.you { border-color: var(--amber); } .you .icon { stroke: var(--amber); }
+.tag { position: absolute; right: 16px; top: 22px; font-size: 16px; font-weight: 700; color: var(--mint); }
+.you .tag { color: var(--amber); }
+</style>
+<div class="steps">
+<div class="step you"><span class="tag">YOU</span><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v12H10l-5 4v-4H4z"/></svg><b>Ask</b><p>Say what you want to learn from your data</p></div>
+<div class="step"><span class="tag">AGENT</span><svg class="icon" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M8 16v-4m4 4V7m4 9v-6"/></svg><b>Plan</b><p>It studies the data, compares algorithms and sets the limits</p></div>
+<div class="step you"><span class="tag">YOU</span><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg><b>Approve</b><p>The full run waits for your yes</p></div>
+<div class="step"><span class="tag">PAMI</span><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="4" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="12" cy="20" r="2"/><path d="M10.600 5.400L6.400 10.600M13.400 5.400l4.200 5.200M6.400 13.400l4.200 5.200M17.600 13.400l-4.200 5.200"/></svg><b>Mine</b><p>@PATTERNS@ patterns in @TRANSACTIONS@ receipts, in @SECONDS@ s</p></div>
+<div class="step"><span class="tag">AGENT</span><svg class="icon" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><b>Check</b><p>A second algorithm tests the result where possible</p></div>
+</div>

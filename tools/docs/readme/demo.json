@@ -1,0 +1,12 @@
+{
+  "about": "Output of PAMI.agent on the database Retail of PAMI.datasets, recorded on 2026-12-27; the notice of the first start is left out.",
+  "command": "python -m PAMI.agent --database Retail.tsv --family frequentPattern --folder out",
+  "plan": "Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on Retail.tsv (88125 transactions) with {'minSup': 0.008805}, at most 300 s and at most 4096 MB. The validation then runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration.\nApprove? [y/N]",
+  "result": [
+    "Experiment 20261227T211440-7d28f3: COMPLETED",
+    "Algorithm: PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset",
+    "Patterns: 203 in 0.583 s, peak memory 136.6 MB",
+    "Validation: validated",
+    "Report: out/20261227T211440-7d28f3/report.md"
+  ]
+}

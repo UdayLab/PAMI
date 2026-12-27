@@ -22,6 +22,7 @@ worked examples are generated too, since every page shows the patterns that PAMI
 .. code-block:: console
 
    $ python tools/docs/generate_samples.py   # the worked examples in docs/ and the files in docs/samples
+   $ python tools/docs/readme_images.py      # the images of the README, from tools/docs/readme
 
 ``tests/test_docs_website.py`` fails when a page is out of date, when its patterns differ from the independent
 definition, or when a link within the repository leads nowhere.
