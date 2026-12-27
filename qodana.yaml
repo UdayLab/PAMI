@@ -37,7 +37,6 @@ exclude:
       - docs
       - notebooks
       - images
-      - PAMI\fuzzyFrequentPattern\basic\FFIMiner_old.py
       - conf.py
   - name: PyTypeCheckerInspection
   - name: PyRedundantParenthesesInspection

@@ -161,11 +161,6 @@ def test_bug01_cuda_abstract_modules_exist(gpu):
         assert gpu(module) is not None
 
 
-def test_bug02_ffiminer_old_importable():
-    module = importlib.import_module("PAMI.fuzzyFrequentPattern.basic.FFIMiner_old")
-    assert hasattr(module, "FFIMiner")
-
-
 # --- 3: first character used as the item ----------------------------------------------------------------------------
 
 def test_bug03_gpu_geo_miners_use_whole_item_names(gpu, tmp_path):

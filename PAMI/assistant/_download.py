@@ -132,6 +132,9 @@ def buildFor(device):
 
 
 def _safeExtract(archive, folder):
+    if not hasattr(tarfile, "data_filter"):
+        raise OSError("This version of Python cannot extract an archive safely. Install its latest update, or set "
+                      "PAMI_LLAMA_SERVER to a llama-server on this computer.")
     root = folder.resolve()
 
     def inside(path):
@@ -146,7 +149,7 @@ def _safeExtract(archive, folder):
                 escapes = escapes or not inside(folder / member.linkname)
             if escapes:
                 raise OSError(f"Unsafe path {member.name!r} in {archive.name}.")
-        tar.extractall(folder)
+        tar.extractall(folder, filter="data")
 
 
 def llamaServer(device="cpu", download=True):

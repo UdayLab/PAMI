@@ -116,7 +116,13 @@ def test_algorithm_satisfies_its_definition(folder, tmp_path, algorithm):
     assert status([*records, records[0]])["status"] == "failed"
 
 
-@pytest.mark.parametrize("algorithm", [i for i in AVAILABLE if _example(registry()[i])])
+def _acceptsProportion(entry):
+    """True if a threshold of the example may be a proportion, so that the test below applies to the algorithm."""
+    return any(constraints.rule(entry["id"], p["name"]).kind == "countOrFraction" for p in entry["parameters"])
+
+
+@pytest.mark.parametrize("algorithm", [i for i in AVAILABLE if _example(registry()[i]) and
+                                       _acceptsProportion(registry()[i])])
 def test_proportional_thresholds_mean_the_same(folder, tmp_path, algorithm):
     entry = registry()[algorithm]
     result, database, parameters, sep = _run(folder, tmp_path, entry, proportions=True)

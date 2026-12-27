@@ -46,9 +46,9 @@ the cells between 0° and 40° E and 35° and 70° N.
 | fuzzyGeoreferencedFrequent | `fuzzyGeoreferencedFrequentPattern/basic` | FFSPMiner |
 | fuzzyGeoreferencedPeriodicFrequent | `fuzzyGeoreferencedPeriodicFrequentPattern/basic` | FGPFPMiner (it does not report periodicities, so only its patterns and supports are checked) |
 
-The **known failures** of a type are listed with their reasons in `registry.json` (the legacy `*_old` copies, and
-`parallelPFPGrowth`, which reads only integer items). A change that only affects them through a shared module is
-reported but does not block a pull request; a change to their own file must make them pass.
+The **known failures** of a type, if any, are listed with their reasons in `registry.json`; at present there are none.
+A change that only affects them through a shared module is reported but does not block a pull request; a change to
+their own file must make them pass.
 
 ## Checking your algorithm
 

@@ -3083,3 +3083,14 @@ def test_fix_bitSPADE_deprecationOnStartMine(tmp_path):
         assert len(miner.getPatterns()) > 3
     assert "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead." in \
         str(deprecations[0].message)
+
+
+def test_fix_parallelPFPGrowth_items_are_names(sparkForSparkFixes, tmp_path):
+    # the items were read as integers, so that a database of names could not be mined
+    from PAMI.periodicFrequentPattern.basic.parallelPFPGrowth import parallelPFPGrowth
+    path = tmp_path / "t.txt"
+    path.write_text("1\tice cream\tb\n2\tb\tice cream\n3\tb\n")
+    miner = parallelPFPGrowth(str(path), 2, 2)
+    miner.mine()
+    assert {frozenset(k.split("\t")): tuple(v) for k, v in miner.getPatterns().items()} == {
+        frozenset(["b"]): (3, 1), frozenset(["ice cream"]): (2, 1), frozenset(["b", "ice cream"]): (2, 1)}

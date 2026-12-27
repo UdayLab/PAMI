@@ -88,8 +88,8 @@ def test_misc35_positionmining_print_results_names_its_patterns(tmp_path):
 
 def test_fuzzy20_no_docstring_calls_minsup_a_percentage():
     import inspect
-    from PAMI.fuzzyFrequentPattern.basic import FFIMiner_old
-    assert "percentage" not in inspect.getsource(FFIMiner_old)
+    from PAMI.fuzzyFrequentPattern.basic import FFIMiner
+    assert "percentage" not in inspect.getsource(FFIMiner)
 
 
 def test_gtcp_patterns_are_an_empty_dict_before_mining(tmp_path):

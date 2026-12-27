@@ -293,7 +293,7 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
     iFile : str or os.PathLike
         Input temporal database: a text file that Spark reads with ``textFile``, on the local disk or on any file
         system that Hadoop reaches (``hdfs://``, ``s3a://``, ``gs://``, ``abfss://``, ...). Every line is a
-        timestamp followed by the items, all integers separated by ``sep``. A data frame is not accepted.
+        timestamp (an integer) followed by the items, separated by ``sep``. A data frame is not accepted.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
@@ -630,7 +630,7 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
         :param rank: rank of a database
         :param nPartitions: number of partitions
         """
-        filtered = [rank[int(x)] for x in basket if int(x) in rank.keys()]
+        filtered = [rank[x] for x in basket if x in rank]
         filtered = sorted(filtered)
         output = {}
         for i in range(len(filtered) - 1, -1, -1):
@@ -701,9 +701,8 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
         sep = self._sep
         # a pattern is a set of items, so an item repeated within a transaction counts once
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
-            .map(lambda x: [x[0], *dict.fromkeys(x[1:])])
-        # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
+            lambda x: [y.strip() for y in x.split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
+            .map(lambda x: [int(x[0]), *dict.fromkeys(x[1:])])                     # the timestamp and the items
         data.cache()
         self._numTrans = sc.broadcast(data.count())
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions

@@ -36,7 +36,7 @@ jobs:
       - name: Install PAMI from this checkout
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[fast]"
+          pip install -e ".[fast,spark]"     # the Spark miners also need Java, which the runner has
 
       - name: Check the algorithms that the pull request adds, changes or affects
         if: github.event_name == 'pull_request'
