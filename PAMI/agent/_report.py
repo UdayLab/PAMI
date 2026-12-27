@@ -89,7 +89,7 @@ def manifest(experiment, profile, parameters, algorithm, provider):
 
 
 def write(experiment, profile, spec, parameters, selection, algorithm, run, evaluation, validation, entries,
-          provider=None, goal=None, significance=None):
+          provider=None, goal=None, significance=None, preparation=None):
     """Write ``report.md`` and ``manifest.json`` into the experiment folder; returns the path of the report."""
     def cite(name):
         return f"[{entries[name]}]"
@@ -112,6 +112,10 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
         lines.append("- Problems found: " + ", ".join(f"{k} ({v})" for k, v in profile["problems"].items()))
     if profile.get("blankLinesNote"):
         lines.append(f"- Blank lines: {profile['blankLinesNote']}")
+    if preparation:
+        lines += ["", "## Preparation " + cite("preparation"), "", "The database was made from a raw table:", ""]
+        lines += [f"{number}. {step['step']}: {step['summary']}" + ("" if step["approved"] else " **Refused.**")
+                  for number, step in enumerate(preparation, 1)]
     lines += ["", "## Plan " + cite("selection"), "",
               f"- Patterns: {spec['output']} patterns of the family {spec['family']}, with {parameters}",
               f"- Candidates measured on samples: {len(selection['candidates'])}; the choice optimises "

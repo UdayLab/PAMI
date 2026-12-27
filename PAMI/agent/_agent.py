@@ -21,6 +21,7 @@ An experiment moves through the states of :mod:`PAMI.agent._state`:
 Every tool call is in the ledger of the experiment folder, and every number of the report cites its ledger entry.
 """
 
+import itertools
 import json
 import shutil
 import sys
@@ -32,7 +33,8 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import _definitions, _execute, _goal, _profile, _report, _select, _significance, _terms, _validate
+from PAMI.agent import (_definitions, _execute, _goal, _prepare, _profile, _report, _select, _significance, _terms,
+                        _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now
 from PAMI.assistant._download import cacheFolder
@@ -183,7 +185,8 @@ class Result:
         Further results; after a full run, ``extra["evaluation"]`` holds the statistics of the patterns and,
         if a goal was given, ``extra["goal"]`` the goal, whether it is ``met``, why the search ended and its rounds;
         if significant patterns were requested, ``extra["significance"]`` holds alpha, the numbers of tested and
-        significant patterns and the names of both files.
+        significant patterns and the names of both files; if a raw table was prepared, ``extra["preparation"]`` lists
+        the steps, and ``database.txt`` in ``folder`` is the database.
     folder : pathlib.Path
         The folder of the experiment (a read-only property, ``experiment.folder``).
     """
@@ -433,9 +436,10 @@ class PAMIAgent:
         if not _terms.mayUse(self.provider):
             raise ValueError(_terms.notAllowed(self.provider))
         families = {name: FAMILIES[name][2][:200] for name in sorted({e["family"] for e in registry().values()})}
-        context = {"request": objective, "families": families,
+        # the families come first, since they are the same in every request: a model can keep them in its cache
+        context = {"families": families,
                    "database": {key: profileOf.get(key) for key in ("kind", "transactions", "items", "averageLength",
-                                                                    "density", "temporal")}}
+                                                                    "density", "temporal")}, "request": objective}
         found = self.provider.structured([{"role": "user", "content": json.dumps(context, default=str)}],
                                          specSchema(), system=_SPEC_SYSTEM)
         experiment.ledger.record("planner", "specification", {"request": objective, "provider":
@@ -531,7 +535,8 @@ class PAMIAgent:
         return result, entry, algorithm, chosen, {"goal": goal, "met": met, "why": why, "rounds": rounds}
 
     # -- the workflow ----------------------------------------------------------------------------------------------
-    def run(self, objective=None, database=None, spec=None, sep=None, kind=None, parameters=None):
+    def run(self, objective=None, database=None, spec=None, sep=None, kind=None, parameters=None,
+            preparation=None):
         """Run an experiment; returns a :class:`Result` whatever its outcome.
 
         An unexpected error in any step (from an algorithm, a provider or the approval function) does not propagate:
@@ -560,10 +565,17 @@ class PAMIAgent:
             Thresholds given by the user with a request in natural language; they are added to the thresholds that
             the language model reads from the request and replace those of the same name. With ``spec``, they are
             added to the thresholds of the specification in the same way.
+        preparation : dict or None
+            How to read a raw table, that is, a csv, xlsx or parquet file with a header, or a DataFrame without the
+            column ``Transactions``. Such a table is recognised and turned into a database in steps, each of which
+            needs an approval, also in the mode ``full``. The options replace the recognition: ``layout`` (long,
+            binary, list or attributes), the columns ``transaction``, ``item``, ``time``, ``quantity`` and ``price``,
+            and ``bins``, the number of ranges of a column of numbers; with them, a file is read as a table even if it
+            was not recognised. ``kind`` states that the file is no raw table.
         """
         experiment = self._new(objective or json.dumps(spec, default=str))
         try:
-            return self._run(experiment, objective, database, spec, sep, kind, parameters)
+            return self._run(experiment, objective, database, spec, sep, kind, parameters, preparation)
         except Exception as error:                  # noqa: BLE001 - every error ends the experiment with its reason
             reason = f"unexpected error: {type(error).__name__}: {error}"
             if experiment.state in FINAL or experiment.state == "REQUIRES_USER_INPUT":
@@ -591,7 +603,27 @@ class PAMIAgent:
             experiment.ledger.record("discovery", "excluded", {"parameters": parameters}, excluded)
         return usable, excluded
 
-    def _run(self, experiment, objective, database, spec, sep, kind, overrides=None):
+    def _prepared(self, experiment, table, target, options):
+        """Turn a raw table into ``database.txt`` in the experiment folder, every step after an approval.
+
+        Returns the file, its ledger entry, the steps and the scale of the utilities;
+        :class:`PAMI.agent._prepare.Refused` and :class:`PAMI.agent._prepare.PreparationError` say why there is none.
+        """
+        path, number = experiment.path("database.txt"), itertools.count(1)
+
+        def approve(step):
+            place = next(number)
+            return self._gate(experiment, f"Preparation of {table.source}, step {place} ({step.name}): {step.summary}",
+                              {"preparation": {"step": step.name, "number": place, "summary": step.summary,
+                                               "required": step.required}})
+
+        steps, scale = _prepare.prepare(table, target, path, approve, options)
+        entry = experiment.ledger.record("preparer", "prepare", {"table": table.source, "columns": table.columns,
+                                         "rows": len(table.rows), "target": target, "options": options},
+                                         {"database": str(path), "steps": steps, "scale": scale})
+        return path, entry, steps, scale
+
+    def _run(self, experiment, objective, database, spec, sep, kind, overrides=None, preparation=None):
         frame = _profile.isDataFrame(database)
         experiment.ledger.record("user", "request", {"objective": objective, "database": _profile.describeDataFrame(
                                  database) if frame else str(database), "spec": spec, "parameters": overrides,
@@ -601,6 +633,36 @@ class PAMIAgent:
         # profile
         if database is None:
             return self._stop(experiment, "FAILED", "no database was given")
+        table = steps = preparationEntry = None
+        if kind is None and (spec or {}).get("output") != "binary":    # a binary miner reads a 0/1 table as it is
+            try:
+                if not frame:
+                    table = _prepare.readTable(database, sep, force=bool(preparation))
+                elif "Transactions" not in [str(name) for name in database.columns]:
+                    table = _prepare.fromDataFrame(database)
+            except _prepare.PreparationError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error))
+        if preparation and table is None:
+            return self._stop(experiment, "REQUIRES_USER_INPUT", "the options of a preparation need a raw table, but "
+                              "the database is given as another kind")
+        if table is not None:
+            # the kind of patterns decides which database is needed, so that the specification comes first
+            try:
+                spec = self._specification(experiment, objective, spec, {"kind": "raw table", "transactions":
+                                           len(table.rows)}, overrides)
+            except Exception as error:              # noqa: BLE001 - every reason is reported
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
+            target = FAMILIES[spec["family"]][1]
+            try:
+                database, preparationEntry, steps, scale = self._prepared(experiment, table, target, preparation)
+            except _prepare.PreparationError as error:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
+            except _prepare.Refused as error:
+                return self._stop(experiment, "CANCELLED", str(error), spec=spec)
+            if scale != 1 and "minUtil" in spec["parameters"]:          # stated by the step that the user approved
+                spec["parameters"]["minUtil"] = _plain(spec["parameters"]["minUtil"]) * scale
+                experiment.ledger.record("preparer", "minUtil", {"scale": scale}, spec["parameters"])
+            frame, sep, kind = False, "\t", None if target == "sequence" else target
         if frame:
             # a DataFrame is written in PAMI's text format, which every miner reads, and that file is profiled
             path = experiment.path("database.txt")
@@ -622,7 +684,8 @@ class PAMIAgent:
                    profileOf["transactions"]}, evidence=[profileEntry])
         # specification
         try:
-            spec = self._specification(experiment, objective, spec, profileOf, overrides)
+            if table is None:
+                spec = self._specification(experiment, objective, spec, profileOf, overrides)
         except Exception as error:                  # noqa: BLE001 - every reason is reported
             return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
         goal = None
@@ -884,12 +947,13 @@ class PAMIAgent:
                                                 "run": runEntry, "evaluation": evaluationEntry,
                                                 "validation": validationEntry,
                                                 "goal": goalEntry if outcome else None,
-                                                "significance": significanceEntry},
-                                   goal=outcome, significance=significance,
+                                                "significance": significanceEntry, "preparation": preparationEntry},
+                                   goal=outcome, significance=significance, preparation=steps,
                                    provider=self.provider.metadata() if self.provider else None)
         experiment.move(state, reason)
         extra = {"evaluation": evaluation, **({"goal": outcome} if outcome else {}),
-                 **({"significance": significance} if significance else {})}
+                 **({"significance": significance} if significance else {}),
+                 **({"preparation": steps} if steps is not None else {})}
         return Result(experiment, state, report=str(reportPath), reason=reason, extra=extra, **values)
 
 

@@ -123,7 +123,7 @@ function markdown(text) {
 const TOOLS = {list_algorithms: "Looked at the algorithms", describe_algorithm: "Read about an algorithm",
   search_documentation: "Searched the documentation", get_dataset: "Looked at the statistics of a dataset",
   advise_minimum_support: "Tried values of minSup on a sample", propose_run: "Proposed a run",
-  test_significance: "Tested the significance of patterns",
+  propose_preparation: "Proposed a preparation", test_significance: "Tested the significance of patterns",
   get_patterns: "Read patterns"};
 const toolLine = (name, error) => el("div", {className: "note",
   textContent: (TOOLS[name] || name) + (error ? " (not successful)" : "")});
@@ -170,6 +170,7 @@ function render() {
         textContent: message.check.text}) : null));
   });
   nodes.push(...chat.runs.filter(run => run.position >= chat.messages.length).map(card));
+  nodes.push(...chat.datasets.filter(item => item.preparation).map(preparationCard));
   if (!nodes.length) nodes.push(welcome());
   if (chat.answering && !busy) nodes.push(el("div", {className: "note", textContent: "The model is answering ..."}));
   $("log").replaceChildren(...nodes);
@@ -248,9 +249,9 @@ async function send(text) {
     if (!$("text").value) $("text").value = text;
     if (!problem.permission) throw problem;
     if (await ask("Send this chat to another computer?", `This model does not run on your computer. Your messages, ` +
-      `the names and statistics of your datasets, and the patterns that the model asks for, with the names of their ` +
-      `items, will be sent to ${problem.permission}. The rows of your datasets are not sent. The terms and the ` +
-      `privacy policy of that service apply.`, "Allow and send")) {
+      `the names, columns and statistics of your datasets, and the patterns that the model asks for, with the ` +
+      `names of their items, will be sent to ${problem.permission}. The rows of your datasets are not sent. ` +
+      `The terms and the privacy policy of that service apply.`, "Allow and send")) {
       await api("POST", `connections/${chat.model.connection}/permission`, {allow: true});
       $("text").value = "";
       return send(text);
@@ -273,6 +274,47 @@ const upload = guard(async files => {
   render();
 });
 
+function preparationCard(item) {
+  const plan = item.preparation, step = plan.next, path = chatPath(`datasets/${item.id}/preparation`);
+  const answer = approve => guard(async () => {
+    try { chat = await api("PATCH", path, {step: step.name, approve}); banner(); }
+    finally { chat = await api("GET", chatPath()); render(); }
+    $("log").scrollTop = $("log").scrollHeight;
+  });
+  return el("div", {className: "card"}, el("h2", {textContent: `Preparation of ${item.id}: ${item.name}`}),
+    el("div", {className: "note", textContent: `The table becomes a ${plan.target} database. ` +
+      "Your file is not changed."}),
+    el("p", {}, el("strong", {textContent: `Step ${step.number}, ${step.name}: `}), step.summary),
+    step.required ? el("p", {className: "note", textContent: "The preparation needs this step."}) : null,
+    el("div", {className: "row"}, el("button", {textContent: "Approve", className: "primary", onclick: answer(true)}),
+      el("button", {textContent: step.required ? "Refuse and end" : "Refuse", onclick: answer(false)}),
+      el("span", {className: "space"}), el("button", {textContent: "Stop the preparation", onclick: guard(async () => {
+        chat = await api("DELETE", path); render(); })})));
+}
+
+function prepareDialog(item) {
+  const choose = (names, first) => el("select", {}, el("option", {value: "", textContent: first}),
+    ...names.map(name => el("option", {value: name, textContent: name})));
+  const target = el("select", {}, ...Object.entries(state.targets).map(([name, about]) =>
+    el("option", {value: name, textContent: `${name}: ${about}`})));
+  const inputs = {layout: choose(state.layouts, "recognise it")}, problem = el("p", {className: "error"});
+  for (const role of ["transaction", "item", "time", "quantity", "price"])
+    inputs[role] = choose(item.profile.columns, "recognise it");
+  dialog(`Prepare ${item.id} ${item.name}`, el("p", {className: "note", textContent: "PAMI turns the table into a " +
+    "database in steps, and you approve every step. Name a column only if it is not recognised."}),
+  el("div", {className: "stack"}, el("label", {}, "Kind of database", target), el("div", {className: "fields"},
+    ...Object.entries(inputs).map(([name, input]) => el("label", {}, name, input))), problem,
+  el("div", {className: "row"}, el("button", {textContent: "Prepare", className: "primary", onclick: async () => {
+    try {
+      chat = await api("POST", chatPath(`datasets/${item.id}/preparation`), {target: target.value,
+        options: Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value]))});
+      close();
+      render();
+      $("log").scrollTop = $("log").scrollHeight;
+    } catch (error) { problem.textContent = error.message; }
+  }}), el("button", {textContent: "Cancel", onclick: close}))));
+}
+
 async function showDataset(item) {
   const {lines} = await api("GET", chatPath(`datasets/${item.id}`)), facts = item.profile;
   const kind = el("select", {}, ...[...new Set([facts.kind, ...state.kinds])].map(name =>
@@ -280,12 +322,15 @@ async function showDataset(item) {
   const shown = facts.separator === "\t" ? "\\t" : facts.separator, sep = el("input", {value: shown});
   dialog(`${item.id} ${item.name}`,
     el("p", {textContent: "transactions" in facts ? `${facts.transactions} transactions, ${facts.items} items, ` +
-      `${facts.averageLength} items per transaction on average` : `${facts.lines || ""} lines`}),
+      `${facts.averageLength} items per transaction on average` : facts.kind === "table"
+      ? `A table with ${facts.rows} rows. It must be prepared before a run.` : `${facts.lines || ""} lines`}),
     el("pre", {textContent: lines.join("\n")}),
     el("p", {className: "note", textContent: "Change the kind if PAMI has not recognised it. A file of neighbours or " +
       "weights is auxiliary."}),
     el("div", {className: "fields"}, el("label", {}, "Kind", kind), el("label", {}, "Separator (\\t is a tab)", sep)),
     el("div", {className: "row"},
+      facts.kind === "table" ? el("button", {textContent: "Prepare", className: "primary",
+        onclick: () => prepareDialog(item)}) : null,
       el("button", {textContent: "Apply", className: "primary", onclick: guard(async () => {
         close();
         chat = await api("PATCH", chatPath(`datasets/${item.id}`), {kind: kind.value,

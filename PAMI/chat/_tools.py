@@ -5,6 +5,7 @@ import json
 import tempfile
 
 from PAMI._families import DATABASES
+from PAMI.agent import _prepare
 from PAMI.agent._providers import validate
 from PAMI.agent._select import adviseMinSup
 from PAMI.assistant import _tools as documentation
@@ -22,6 +23,8 @@ datasets were added and how runs ended.
 three, and say in one sentence each what it would show for this dataset.
 - Use list_algorithms and describe_algorithm to choose an algorithm and its parameters. Never invent an algorithm, a \
 parameter or a constraint. An integer threshold is a count, and a number with a decimal point is a proportion.
+- A dataset of the kind "table" is a raw table with a header. Before a run, call propose_preparation with the kind of \
+database that the pattern needs. The user then approves or refuses every step, and a note names the new dataset.
 - When a minSup is needed and the user has given none, call advise_minimum_support and explain the value.
 - To run an algorithm, call propose_run. The user sees a card with the algorithm, the parameters and a button, and \
 decides. Do not claim that a run has started or ended before a note says so. Propose a run as soon as the user has \
@@ -75,6 +78,15 @@ TOOLS = [
            "reason": {"type": "string", "description": "One sentence for the user: why this algorithm and these "
                                                          "values."}},
           ["dataset", "algorithm", "parameters", "reason"]),
+    _tool("propose_preparation", "Propose to turn a raw table (a dataset of the kind table) into a database. The user "
+          "sees and decides on every step; the new dataset comes later in a note.",
+          {"dataset": _DATASET, "target": {"type": "string", "enum": list(_prepare.TARGETS), "description":
+                                           "The kind of database that the wanted pattern needs."},
+           "options": {"type": "object", "description": "Only what the names of the columns do not make clear: layout "
+                       "(long: one row per item; binary: one 0/1 column per item; list: a column with a list of items; "
+                       "attributes: columns that describe the row), the names of the columns transaction, item, time, "
+                       "quantity and price, and bins, the number of ranges of a column of numbers."}},
+          ["dataset", "target"]),
     _tool("get_patterns", "Read patterns that a run has found, with their measures.",
           {"run": {"type": "string", "description": "The id of a run, such as R1."},
            "sort": {"type": "string", "description": f"Order: {_SORT}."},
@@ -138,6 +150,14 @@ def _proposeRun(chat, dataset, algorithm, parameters, reason):
     return {"run": run["id"], "status": "waits for the approval of the user", "parameters": run["parameters"]}
 
 
+def _proposePreparation(chat, dataset, target, options=None):
+    found = _dataset(chat, dataset)
+    preparation = _mining.prepareDataset(chat, found, target, options)
+    # the summary of a step may contain items of the data, which only the user sees
+    return {"dataset": found["id"], "status": "waits for the approval of the user", "firstStep":
+            preparation["next"]["name"]}
+
+
 def _run(chat, name):
     found = chat.find("runs", name)
     if found is None:
@@ -166,7 +186,8 @@ _FUNCTIONS = {
     "list_algorithms": _listAlgorithms, "describe_algorithm": _describeAlgorithm,
     "search_documentation": lambda chat, query: documentation.searchDocumentation(query, k=4),
     "get_dataset": lambda chat, dataset: dict(_dataset(chat, dataset)["profile"], name=_dataset(chat, dataset)["name"]),
-    "advise_minimum_support": _adviseMinSup, "propose_run": _proposeRun, "get_patterns": _getPatterns,
+    "advise_minimum_support": _adviseMinSup, "propose_run": _proposeRun,
+    "propose_preparation": _proposePreparation, "get_patterns": _getPatterns,
     "test_significance": _testSignificance,
 }
 

@@ -25,10 +25,14 @@ therefore shows progress and protects against regressions; it does not predict t
 
 ## Scores
 
+The tasks of `validate` and `explain` give the agent a specification, so that no language model takes part in them;
+the column of the local model counts the other 27 tasks.
+
 | Version of the agent | Without a model | With the local model |
 |---|---|---|
-| Baseline, 2026-12-27 | 15 of 42 (36%) | |
+| Baseline, 2026-12-27 | 15 of 42 (36%) | 15 of 27 (56%) |
 | Goals | 21 of 42 (50%) | |
 | Validation of every family | 31 of 42 (74%) | |
 | Significance tests | 33 of 42 (79%) | |
 | Checked explanations | 37 of 42 (88%) | |
+| Preparation of raw tables | 40 of 42 (95%) | |

@@ -1,5 +1,7 @@
 """One turn of a chat: the message of the user, the calls of tools by the language model, and its answer."""
 
+import json
+
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
 from PAMI.chat import _mining, _tools
 from PAMI.chat._providers import ChatError, vendors
@@ -112,7 +114,9 @@ def answer(chat, models, text):
     """Answer a message of the user and yield the events that the interface shows.
 
     The events are those of :meth:`ChatProvider.stream`, and ``tool`` (a tool is called), ``run`` (a run was
-    proposed), ``check`` (the numbers of the answer were compared with PAMI's output) and ``error``. If the model fails, the turn is taken back, so that the user can send the message again.
+    proposed), ``preparation`` (the preparation of a dataset was proposed), ``check`` (the numbers of the answer were
+    compared with PAMI's output) and ``error``. If the model fails, the turn is taken back, so that the user can send
+    the message again.
 
     Raises
     ------
@@ -189,6 +193,8 @@ def _answer(chat, provider, model, text):
                     chat.save()
                 if proposed:
                     yield {"type": "run", "run": proposed[0]["id"]}
+                elif call["name"] == "propose_preparation" and not failed:
+                    yield {"type": "preparation", "dataset": json.loads(result)["dataset"]}
             if chat.stop.is_set():
                 break
         else:

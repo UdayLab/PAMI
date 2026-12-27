@@ -17,6 +17,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from PAMI.agent import _prepare
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.chat import _mining, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
@@ -170,6 +171,7 @@ class _Handler(BaseHTTPRequestHandler):
              "plugin": plugin, "settings": [vars(setting) for setting in provider.settings]}
             for name, (provider, plugin) in found.items()], "failures": failures,
             "terms": TERMS_SUMMARY if termsAccepted() is None else None, "kinds": _mining.KINDS,
+            "targets": _prepare.TARGETS, "layouts": _prepare.LAYOUTS,
             "formats": list(_mining.FORMATS), "maxUpload": self.server.maxUpload}
 
     def _connections(self, rest, method):
@@ -248,9 +250,21 @@ class _Handler(BaseHTTPRequestHandler):
                 self.close_connection = True                           # a part of the file may still be on its way
                 raise
             return self._view(chat)
-        dataset = chat.find("datasets", rest[0]) if len(rest) == 1 else None
-        if dataset is None:
+        dataset = chat.find("datasets", rest[0]) if len(rest) in (1, 2) else None
+        if dataset is None or rest[1:] not in ([], ["preparation"]):
             raise KeyError(self.path)
+        if rest[1:]:
+            if method == "POST":
+                body = self._body()
+                _mining.prepareDataset(chat, dataset, body.get("target"), body.get("options"))
+            elif method == "PATCH":
+                body = self._body()
+                _mining.answerStep(chat, dataset, body.get("step"), body.get("approve"))
+            elif method == "DELETE":
+                _mining.cancelPreparation(chat, dataset)
+            else:
+                raise KeyError(self.path)
+            return self._view(chat)
         if method == "GET":
             return {"lines": _mining.preview(chat, dataset)}
         if method == "PATCH":

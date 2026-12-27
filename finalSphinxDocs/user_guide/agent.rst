@@ -139,6 +139,55 @@ statistics) and the metadata of the algorithms, but never the rows of the databa
 as such, so that the orchestrator can state what leaves the machine. Every answer on which the program acts is JSON
 that is validated against a schema, so that a malformed or invented field is rejected rather than executed.
 
+.. _agent-preparation:
+
+Raw tables
+----------
+
+Data often comes as a table with a header, exported from a spreadsheet or a shop system, and not as one transaction per
+line. The agent recognises such a csv, xlsx or parquet file, or a DataFrame without the column ``Transactions``, and
+turns it into the database that the requested family needs: a transactional, temporal or utility database, or
+sequences. The table has one of four layouts.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 15 45 40
+
+   * - Layout
+     - A row of the table
+     - Example of the columns
+   * - ``long``
+     - one item of a transaction
+     - ``receipt, product, quantity``
+   * - ``binary``
+     - a transaction, with a column of 0/1, yes/no or true/false for every item
+     - ``id, bread, milk``
+   * - ``list``
+     - a transaction, with a column that lists its items
+     - ``order, items``
+   * - ``attributes``
+     - a transaction described by its columns; the items are ``weather=rainy`` or ``20<=age<40``
+     - ``weather, road, age``
+
+The preparation consists of steps, such as leaving out rows without a value, joining different spellings of an item,
+or grouping the rows. Before a step changes anything, the agent asks for its approval, in every mode of autonomy, and
+states what the step does and how many rows it concerns. A step that is refused is left out, or ends the experiment if
+the database cannot be made without it. The file itself is never changed: the database is ``database.txt`` in the
+folder of the experiment, and ``result.extra["preparation"]`` lists the steps. The utility miners read integers, so
+that prices with decimal places are multiplied by a power of ten, together with ``minUtil``, which the step states.
+
+.. code-block:: python
+
+   result = PAMIAgent().run(database="sales.csv",
+                            spec={"family": "frequentPattern", "parameters": {"minSup": 0.01}},
+                            preparation={"transaction": "receipt", "item": "product"})
+
+``preparation`` is needed only if the columns are not recognised. Its options are ``layout``, the columns
+``transaction``, ``item``, ``time``, ``quantity`` and ``price``, and ``bins``, the number of ranges into which a column
+of numbers is divided (3 by default). On the command line they are given as ``--prepare item=product``. If a database
+is taken for a table by mistake, ``kind="transactional"`` (or another kind) states what it is. Tables for fuzzy,
+uncertain, geo-referenced and graph databases are not prepared; :mod:`PAMI.extras` has functions that convert them.
+
 .. _agent-goal:
 
 Goals on the number of patterns

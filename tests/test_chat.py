@@ -94,8 +94,8 @@ def add(chat, data=DATA, name="shop.txt"):
     return _mining.addDataset(chat, name, io.BytesIO(data), len(data), 10 ** 6)
 
 
-def finished(chat, algorithm="Apriori", parameters=None):
-    run = _mining.propose(chat, "D1", algorithm, parameters or {"minSup": 2})
+def finished(chat, algorithm="Apriori", parameters=None, dataset="D1"):
+    run = _mining.propose(chat, dataset, algorithm, parameters or {"minSup": 2})
     _mining.start(chat, run).join(60)
     return run
 
@@ -247,6 +247,61 @@ def test_numbers_of_an_answer_are_checked(chat, models, service):
     assert events[-2]["status"] == "supported"
 
 
+TABLE = b"receipt,product,price\n" + b"".join(
+    b"%d,%s,2\n" % (number, item) for number, items in enumerate((b"abc", b"ab", b"ac", b"bc", b"abc"), 101)
+    for item in (bytes([letter]) for letter in items)) + b"101,a,2\n"
+
+
+def test_table_is_prepared_step_by_step(chat, models, service):
+    table = add(chat, TABLE, "sales.csv")
+    assert table["profile"] == {"kind": "table", "separator": ",", "rows": 13, "columns": [
+        "receipt", "product", "price"]}
+    with pytest.raises(_mining.MiningError, match="must first be prepared"):
+        _mining.propose(chat, "D1", "Apriori", {"minSup": 2})
+    service.replies += [[("propose_preparation", {"dataset": "D1", "target": "transactional"})], "Decide.", "Good."]
+    events = list(_conversation.answer(chat, models, "What is bought together?"))
+    assert {"type": "preparation", "dataset": "D1"} in events and len(chat.data["datasets"]) == 1
+    assert table["preparation"]["next"]["name"] == "repeated items" and table["preparation"]["next"]["required"]
+    assert _mining.answerStep(chat, table, "repeated items", True) is None
+    with pytest.raises(_mining.MiningError, match="does not wait"):    # a second click
+        _mining.answerStep(chat, table, "repeated items", True)
+    prepared = _mining.answerStep(chat, table, "transactions", True)
+    assert prepared["profile"]["transactions"] == 5 and prepared["name"] == "sales (transactional)"
+    assert (chat.folder / "D1.csv").read_bytes() == TABLE and not table["preparation"]
+    assert finished(chat, dataset="D2")["patterns"] == 7
+    list(_conversation.answer(chat, models, "Continue"))
+    sent = service.requests[-1][0]["messages"]
+    assert "approved the preparation of D1" in sent[-1]["content"] and "D2 (sales (transactional))" in json.dumps(sent)
+    assert "101" not in json.dumps(sent)                               # no cell of the table
+
+
+def test_preparation_can_be_refused_stopped_or_corrected(chat):
+    table = add(chat, TABLE, "sales.csv")
+    _mining.prepareDataset(chat, table, "utility", {"price": "price"})
+    with pytest.raises(_mining.MiningError, match="preparation has ended.*'utility' was not approved"):
+        _mining.answerStep(chat, table, "utility", False)
+    assert table["preparation"] is None and "required step was refused" in chat.data["notes"][-1]
+    _mining.prepareDataset(chat, table, "transactional")
+    _mining.cancelPreparation(chat, table)
+    assert table["preparation"] is None and len(chat.data["datasets"]) == 1
+    with pytest.raises(_mining.MiningError, match="no column 'x'"):
+        _mining.prepareDataset(chat, table, "transactional", {"item": "x"})
+    _mining.changeDataset(chat, table, kind="transactional")           # the user knows better
+    assert table["profile"]["transactions"] == 14
+    with pytest.raises(_mining.MiningError, match="is not a raw table"):
+        _mining.prepareDataset(chat, table, "transactional")
+    _mining.changeDataset(chat, table, kind="table")
+    assert table["profile"]["rows"] == 13
+
+
+def test_excel_table(chat, tmp_path):
+    pandas = pytest.importorskip("pandas")
+    pytest.importorskip("openpyxl")
+    pandas.DataFrame({"order": [1, 1, 2, 2], "item": ["a", "b", "a", None]}).to_excel(tmp_path / "t.xlsx", index=False)
+    table = add(chat, (tmp_path / "t.xlsx").read_bytes(), "t.xlsx")
+    assert table["profile"]["kind"] == "table" and _mining.preview(chat, table)[:2] == ["order\titem", "1\ta"]
+
+
 def test_tool_errors_go_back_to_the_model(chat, models, service):
     service.replies += [[("propose_run", {"dataset": "D9"}), ("nothing", {}), ("get_patterns", {"run": "R7"})],
                         "Sorry."]
@@ -395,6 +450,17 @@ def test_terminal(store, service, tmp_path):
     assert significant.read_text(encoding="utf-8-sig") == "Pattern,Length,Support,Corrected p-value\n"
 
 
+def test_terminal_prepares_a_table(store, tmp_path):
+    (tmp_path / "sales.csv").write_bytes(TABLE)
+    typed = iter(["n", "/prepare D1 transactional item=product", "y", "y", "/run D2 Apriori minSup=2", "y", "/quit"])
+    written = []
+    terminal = Terminal(lambda prompt: next(typed), lambda *a, **k: written.append(" ".join(map(str, a))))
+    assert terminal.run([str(tmp_path / "sales.csv")]) == 0
+    text = "\n".join(written)
+    assert "a table with 13 rows and the columns receipt, product, price" in text
+    assert "1. repeated items: 1 rows repeat an item of the same receipt" in text and "R1: 7 patterns" in text
+
+
 def test_clean():
     assert clean("a\x1b]0;x\x07\u202eb\n日本\tc") == "a]0;xb\n日本\tc"
 
@@ -463,6 +529,21 @@ def test_server_session(server, service):
     view = json.loads(call(server, "GET", base)[1])
     assert view["messages"][-1]["text"] == "Hello" and "system" not in view
     assert call(server, "DELETE", base)[0] == 200 and call(server, "GET", base)[0] == 404
+
+
+def test_server_prepares_a_table(server):
+    chat = json.loads(call(server, "POST", "/api/chats", {})[1])
+    base = f"/api/chats/{chat['id']}/datasets"
+    assert call(server, "POST", f"{base}?name=sales.csv", TABLE)[0] == 200
+    path = f"{base}/D1/preparation"
+    status, answer = call(server, "POST", path, {"target": "temporal"})
+    assert status == 400 and b"needs a column with the time" in answer
+    view = json.loads(call(server, "POST", path, {"target": "transactional", "options": {"item": ""}})[1])
+    assert view["datasets"][0]["preparation"]["next"]["name"] == "repeated items"
+    for step in ("repeated items", "transactions"):
+        view = json.loads(call(server, "PATCH", path, {"step": step, "approve": True})[1])
+    assert [item["id"] for item in view["datasets"]] == ["D1", "D2"]
+    assert call(server, "DELETE", path)[0] == 200
 
 
 def test_two_programs_share_a_chat(chat):

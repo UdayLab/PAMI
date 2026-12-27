@@ -16,14 +16,15 @@ from collections import OrderedDict
 
 from PAMI import _databaseIO, constraints
 from PAMI._families import DATABASES, FAMILIES
-from PAMI.agent import _definitions, _execute, _explain, _significance, _validate
+from PAMI.agent import _definitions, _execute, _explain, _prepare, _significance, _validate
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._registry import registry
 from PAMI.chat._store import now
 
-#: kinds of a dataset that the user may name; a neighbourhood or weight file is an auxiliary input of a run
+#: kinds of a dataset that the user may name; a neighbourhood or weight file is an auxiliary input of a run,
+#: and a table is a file with a header that must be prepared first
 KINDS = ("transactional", "temporal", "utility", "temporalUtility", "fuzzy", "temporalFuzzy", "uncertain",
-         "temporalUncertain", "sequence", "graph", "auxiliary")
+         "temporalUncertain", "sequence", "graph", "auxiliary", "table")
 _TEXT = ("txt", "csv", "tsv")
 _FILES = ("nFile", "wFile", "dbFile")                                  # parameters that name another input file
 _RESERVED = ("iFile", "sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates", "outFile", "recordPath",
@@ -63,7 +64,8 @@ def addDataset(chat, name, source, size, limit):
                 file.write(block)
                 left -= len(block)
         dataset = {"id": identifier, "name": name, "file": path.name, "kind": None, "sep": None, "added": now()}
-        _convert(chat, dataset, path)
+        if _table(chat, dataset) is not None:
+            dataset["kind"] = "table"
         _profile(chat, dataset)
     except BaseException:
         for leftover in chat.folder.glob(f"{identifier}.*"):
@@ -91,7 +93,28 @@ def _convert(chat, dataset, path):
     dataset["file"] = target.name
 
 
+def _table(chat, dataset, force=False):
+    """The raw table in the file of a dataset, or None if it is not one."""
+    try:
+        return _prepare.readTable(chat.folder / dataset["file"], dataset["sep"], force)
+    except _prepare.PreparationError as error:
+        raise MiningError(str(error).replace(dataset["file"], dataset["name"])) from None
+    except Exception:                                                  # each format raises errors of its own package
+        return None
+
+
 def _profile(chat, dataset):
+    if dataset["kind"] == "table":
+        table = _table(chat, dataset, force=True)
+        if table is None:
+            raise MiningError(f"the file {dataset['name']} is not a table with a header")
+        dataset["profile"] = {"kind": "table", "separator": table.sep, "rows": len(table.rows),
+                              "columns": [name[:60] for name in table.columns[:60]]}
+        if len(table.columns) > 60:
+            dataset["profile"]["numberOfColumns"] = len(table.columns)
+        return
+    path = chat.folder / dataset["file"]
+    _convert(chat, dataset, path)
     path = chat.folder / dataset["file"]
     if dataset["kind"] in ("auxiliary", "sequence"):                  # not in a format that the profile describes
         with open(path, errors="replace") as file:
@@ -114,7 +137,7 @@ def changeDataset(chat, dataset, kind=None, sep=None):
         raise MiningError(f"the kind must be one of {', '.join(KINDS)}")
     if sep is not None and not (isinstance(sep, str) and 0 < len(sep) <= 5):
         raise MiningError("the separator must have one to five characters")
-    changed = dict(dataset, kind=kind or dataset["kind"], sep=sep or dataset["sep"])
+    changed = dict(dataset, kind=kind or dataset["kind"], sep=sep or dataset["sep"], preparation=None)
     _profile(chat, changed)
     with chat.lock:
         dataset.update(changed)
@@ -133,8 +156,105 @@ def removeDataset(chat, dataset):
         chat.save()
 
 
+# ---- preparation of a raw table
+
+class _Unanswered(Exception):
+    """The preparation has come to a step that the user has not approved or refused yet."""
+
+
+def prepareDataset(chat, dataset, target, options=None):
+    """Propose to turn a raw table into a database of the kind ``target``; the user then decides on every step."""
+    if dataset["profile"]["kind"] != "table":
+        raise MiningError(f"{dataset['id']} is not a raw table but a database, which needs no preparation; the user "
+                          "can change its kind to table")
+    options = {name: str(value) for name, value in (options or {}).items() if value not in (None, "")}
+    with chat.lock:
+        previous = dataset.get("preparation")
+        dataset["preparation"] = {"target": target, "options": options, "answers": {}, "next": None}
+        try:
+            _continue(chat, dataset)
+        except MiningError:
+            dataset["preparation"] = previous
+            raise
+    return dataset["preparation"]
+
+
+def answerStep(chat, dataset, step, approved):
+    """Approve or refuse the step that the preparation of the dataset waits for.
+
+    Returns
+    -------
+    dict or None
+        The prepared dataset after the last step; None if another step follows.
+    """
+    with chat.lock:
+        preparation = dataset.get("preparation")
+        if not preparation or preparation["next"]["name"] != step:     # answered already, in another window
+            raise MiningError("this step does not wait for an answer")
+        preparation["answers"][step] = approved is True
+        try:
+            return _continue(chat, dataset)
+        except MiningError as error:
+            dataset["preparation"] = None
+            chat.data["notes"].append(f"The preparation of {dataset['id']} ended without a database: "
+                                      f"{'a required step was refused' if not approved else 'it is not possible'}.")
+            chat.save()
+            raise MiningError(f"The preparation has ended: {error}") from None
+
+
+def cancelPreparation(chat, dataset):
+    with chat.lock:
+        if dataset.get("preparation"):
+            dataset["preparation"] = None
+            chat.data["notes"].append(f"The user stopped the preparation of {dataset['id']}.")
+            chat.save()
+
+
+def _continue(chat, dataset):
+    """Repeat the preparation with the answers given so far, up to the first step without an answer. The steps after
+    an answer depend on it, and the file is written only at the end."""
+    preparation = dataset["preparation"]
+    answers = preparation["answers"]
+
+    def approve(step):
+        if step.name not in answers:
+            preparation["next"] = {"name": step.name, "summary": step.summary, "required": step.required,
+                                   "number": len(answers) + 1}
+            raise _Unanswered
+        return answers[step.name]
+
+    target, path = preparation["target"], chat.folder / f"{dataset['id']}.prepared"
+    try:
+        steps, scale = _prepare.prepare(_table(chat, dataset, force=True), target, path, approve,
+                                        preparation["options"])
+    except _Unanswered:
+        chat.save()
+        return None
+    except (_prepare.PreparationError, _prepare.Refused) as error:
+        raise MiningError(str(error)) from None
+    identifier = chat.nextId("datasets")
+    prepared = {"id": identifier, "name": f"{dataset['name'].rpartition('.')[0] or dataset['name']} ({target})",
+                "file": f"{identifier}.txt", "kind": target, "sep": "\t", "added": now(), "steps": steps}
+    path.rename(chat.folder / prepared["file"])
+    _profile(chat, prepared)
+    if scale != 1:
+        prepared["profile"]["utilitiesMultipliedBy"] = scale
+    dataset["preparation"] = None
+    chat.data["datasets"].append(prepared)
+    refused = [step["step"] for step in steps if not step["approved"]]
+    chat.data["notes"].append(f"The user approved the preparation of {dataset['id']}" + (
+        f", except for {', '.join(refused)}" if refused else "") + f". The database is {describe(prepared)}" + (
+        f". The utilities are multiplied by {scale}, so multiply a minUtil of the user by {scale}." if scale != 1
+        else ""))
+    chat.save()
+    return prepared
+
+
 def preview(chat, dataset, lines=12):
     """The first lines of a dataset, for the user; they are not given to the language model."""
+    if dataset["profile"]["kind"] == "table" and _databaseIO.getFileFormat(dataset["file"]) not in _TEXT:
+        table = _table(chat, dataset)
+        return ["\t".join(row)[:300] for row in [table.columns, *table.rows[:lines - 1]]]
     with open(chat.folder / dataset["file"], errors="replace") as file:
         return [line.rstrip("\n")[:300] for _, line in zip(range(lines), file)]
 
@@ -229,6 +349,8 @@ def _checked(chat, dataset, entry, parameters):
     kind, needed = dataset["profile"]["kind"], entry["database"]
     if kind == "auxiliary":
         raise MiningError(f"{dataset['id']} was marked as an auxiliary file, not as a database")
+    if kind == "table" and entry["output"] != "binary":                # a miner of binary matrices reads the header
+        raise MiningError(f"{dataset['id']} is a raw table; it must first be prepared as a database")
     if needed in ("graph", "sequence") and kind != needed:
         raise MiningError(f"{entry['name']} needs a {DATABASES[needed][0].lower()[:-1]}, but {dataset['id']} is read "
                           f"as {kind}; the user can change the kind of the dataset")

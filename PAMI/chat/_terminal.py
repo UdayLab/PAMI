@@ -17,6 +17,7 @@ HELP = """Write what you want to know, or a command:
   /example                add a small example dataset
   /datasets               the datasets of this chat
   /kind D1 KIND           read a dataset as another kind (transactional, temporal, ...)
+  /prepare D1 KIND [item=COLUMN ...]  turn a table into a database, step by step
   /runs                   the runs of this chat
   /run R1                 start a proposed run, or run it again with other values
   /run D1 ALGORITHM minSup=0.1 ...   run an algorithm of your choice
@@ -126,20 +127,22 @@ class Terminal:
                 events = answer(self._chat, self._models, text)
                 break
             except PermissionNeeded as needed:
-                self._write(f"\nThis model is not on your computer. Your messages, the names and statistics of your "
-                            f"datasets, and the patterns that the model asks for, with the names of their items, will "
-                            f"be sent to {clean(needed.address)}. The rows of your datasets are not sent. The terms "
-                            f"and the privacy policy of that service apply.")
+                self._write(f"\nThis model is not on your computer. Your messages, the names, columns and statistics "
+                            f"of your datasets, and the patterns that the model asks for, with the names of their "
+                            f"items, will be sent to {clean(needed.address)}. The rows of your datasets are not "
+                            f"sent. The terms and the privacy policy of that service apply.")
                 if not self._yes("Send them?"):
                     self._write("Nothing was sent. /models chooses another model.")
                     return
                 self._models.allow(self._chat.data["model"]["connection"])
-        proposed = self._show(events)
-        for name in proposed:
-            self._decide(self._chat.find("runs", name))
+        for kind, name in self._show(events):
+            if kind == "run":
+                self._decide(self._chat.find("runs", name))
+            else:
+                self._steps(self._dataset(name))
 
     def _show(self, events):
-        """Print an answer while it is written; returns the ids of the runs that were proposed."""
+        """Print an answer while it is written; returns what was proposed, as (kind, id)."""
         proposed, middle = [], False
         self._write("\nPAMI> ", end="", flush=True)
         iterator = iter(events)
@@ -159,7 +162,9 @@ class Terminal:
                             flush=True)
                 middle = False
             elif event["type"] == "run":
-                proposed.append(event["run"])
+                proposed.append(("run", event["run"]))
+            elif event["type"] == "preparation":
+                proposed.append(("preparation", event["dataset"]))
             elif event["type"] == "restart":
                 self._write("\n(the answer starts again)")
             elif event["type"] == "check":
@@ -255,7 +260,8 @@ class Terminal:
         name, *arguments = shlex.split(line)
         commands = {"/help": (0, 0, lambda: self._write(HELP)), "/add": (1, 1, self._add),
                     "/example": (0, 0, self._example), "/datasets": (0, 0, self._datasets),
-                    "/kind": (2, 2, self._kind), "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
+                    "/kind": (2, 2, self._kind), "/prepare": (2, 9, self._prepare),
+                    "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
                     "/patterns": (1, 99, self._patterns), "/save": (2, 99, self._save),
                     "/significant": (1, 2, self._significant),
                     "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new), "/chats": (0, 0, self._chats),
@@ -280,6 +286,11 @@ class Terminal:
 
     def _describe(self, dataset):
         found = dataset["profile"]
+        if found["kind"] == "table":
+            self._write(f"{dataset['id']}: {clean(dataset['name'])}, a table with {found['rows']} rows and the columns "
+                        f"{clean(', '.join(found['columns']))}. Say what you want to find, or prepare it with "
+                        f"/prepare {dataset['id']} transactional.")
+            return
         text = f"{dataset['id']}: {clean(dataset['name'])}, read as {found['kind']}"
         if "transactions" in found:
             text += (f", {found['transactions']} transactions, {found.get('items')} items, "
@@ -305,6 +316,27 @@ class Terminal:
         dataset = self._dataset(name)
         _mining.changeDataset(self._chat, dataset, kind=kind)
         self._describe(dataset)
+
+    def _prepare(self, name, target, *options):
+        dataset = self._dataset(name)
+        _mining.prepareDataset(self._chat, dataset, target, self._values(shlex.join(options)))
+        self._steps(dataset)
+
+    def _steps(self, dataset):
+        """Ask for every step of a preparation, until it has ended or the user stops it."""
+        self._write(f"\nPreparation of {dataset['id']} as a {dataset['preparation']['target']} database. Your file is "
+                    f"not changed.")
+        while dataset.get("preparation"):
+            step = dataset["preparation"]["next"]
+            self._write(f"  {step['number']}. {clean(step['name'])}: {clean(step['summary'])}")
+            try:
+                approved = self._yes("Approve?" + (" The preparation needs this step." if step["required"] else ""))
+            except (KeyboardInterrupt, EOFError):
+                _mining.cancelPreparation(self._chat, dataset)
+                raise
+            prepared = _mining.answerStep(self._chat, dataset, step["name"], approved)
+            if prepared:
+                self._describe(prepared)
 
     def _runs(self):
         for run in self._chat.data["runs"]:

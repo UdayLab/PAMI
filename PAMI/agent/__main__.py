@@ -56,6 +56,9 @@ def main(argv=None):
                                                          "threshold that is not given")
     parser.add_argument("--max-patterns", type=int, help="goal: at most so many patterns")
     parser.add_argument("--min-length", type=int, help="goal: count only patterns with at least so many items")
+    parser.add_argument("--prepare", action="append", default=[], metavar="NAME=VALUE", help="how to read a raw "
+                        "table with a header, such as transaction=receipt, item=product, time=date, quantity=qty, "
+                        "price=price, bins=3 or layout=long; repeat it for several options")
     parser.add_argument("--significant", action="store_true", help="keep only the itemsets that are statistically "
                         "significant after the correction for multiple testing")
     parser.add_argument("--alpha", type=float, help="significance level of --significant (default 0.05)")
@@ -118,6 +121,8 @@ def main(argv=None):
         return 0
     if not args.database:
         parser.error("--database is required")
+    if any("=" not in option for option in args.prepare):
+        parser.error("--prepare needs NAME=VALUE, such as --prepare item=product")
     if not args.family and not args.request:
         parser.error("give a request or --family")
 
@@ -164,7 +169,8 @@ def main(argv=None):
         parser.error("with a request in natural language, ask for significant patterns in the request")
     # with a request in natural language, the thresholds given here replace those that the model reads
     result = agent.run(args.request, args.database, spec=spec, sep=args.sep, kind=args.kind,
-                       parameters=None if spec else parameters)
+                       parameters=None if spec else parameters,
+                       preparation=dict(option.split("=", 1) for option in args.prepare) or None)
     print(result.summary())
     return 0 if result.state == "COMPLETED" else 1
 

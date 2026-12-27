@@ -21,6 +21,10 @@ A session
 #. **Add a dataset.** Text files (txt, csv, tsv) and xlsx, parquet, feather, json and jsonl files are accepted. PAMI
    recognises the kind of the database and its separator, which the user can correct. A chat may hold several datasets;
    a file of neighbours or weights, which some algorithms need, is added as a further dataset.
+#. **Prepare a table.** A file with a header, such as ``receipt, product, price``, is a raw table and not yet a database.
+   The model proposes a preparation, or you start it with *Prepare* in the window of the dataset or with
+   ``/prepare D1 transactional`` in the terminal. PAMI then shows every step with its effect, and you approve or refuse
+   it (:ref:`agent-preparation`). The result is a new dataset, and your file is not changed.
 #. **Say what to learn from it.** The model sees the statistics of the dataset, searches the documentation of PAMI and
    can measure thresholds on a sample.
 #. **Approve the run.** The proposal shows the algorithm, its parameters and the limits of time and memory, all of which
@@ -56,7 +60,7 @@ Plugin                      An installed package that adds a vendor, as describe
 ==========================  =========================================================================================
 
 Before anything is sent to a model on another computer, the user is asked once for each service. What is then sent are
-the messages, the names and statistics of the datasets, the outcomes of runs, and the patterns that the model asks for,
+the messages, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns that the model asks for,
 with the names of their items; the rows of a dataset are not sent. The permission can be withdrawn in the browser under
 *Language models*.
 

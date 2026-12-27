@@ -5,8 +5,8 @@ PAMI with its parameters; PAMI runs it when the user approves; the model explain
 them to a file. The same chats, models and permissions are used by the graphical interface, :mod:`PAMI.gui`.
 
 The language model never computes a pattern or a number: it calls functions of PAMI, which work on the data on this
-computer. It sees the messages, the names and statistics of the datasets and the patterns that it asks for, but not the
-rows of a dataset, and nothing is sent to a model on another computer before the user allows it.
+computer. It sees the messages, the names, columns and statistics of the datasets and the patterns that it asks for,
+but not the rows of a dataset, and nothing is sent to a model on another computer before the user allows it.
 
 Models: an open-weight model on this computer, Claude, every service with the OpenAI chat API, and the vendors that
 installed plugins add (see :class:`ChatProvider`).
