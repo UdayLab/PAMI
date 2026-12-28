@@ -8,6 +8,7 @@ Examples::
     python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
     python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
     python -m PAMI.agent --teach periodic --level advanced --save lesson.docx
+    python -m PAMI.agent --mcp --data ~/shop                          # a server for another agent, such as Claude Code
     python -m PAMI.agent --quiz frequent --questions 10 --formats choice,blank,match --save quiz.docx
 
 Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``), with the parameter names
@@ -179,6 +180,10 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, help="of --quiz: the same number gives the same questions")
     parser.add_argument("--save", metavar="FILE", help="write the lesson or quiz to a docx, html, md or ipynb file, or a "
                         "quiz to a gift file for Moodle")
+    parser.add_argument("--mcp", action="store_true", help="serve PAMI to another agent through the Model Context Protocol "
+                        "on the standard input and output; the agent sees statistics and patterns, not the rows")
+    parser.add_argument("--data", action="append", metavar="FOLDER", help="with --mcp, a folder whose files the agent may "
+                        "add; repeat it for several folders")
     parser.add_argument("--accept-terms", action="store_true",
                         help="accept the terms of use without the question that the agent asks once")
     parser.add_argument("--allow-remote", action="store_true",
@@ -212,11 +217,18 @@ def main(argv=None):
         print(f"note: --{name} is deprecated; use --{new}", file=sys.stderr)
         parameters[new] = parameters.pop(name)
 
+    if args.mcp and args.accept_terms:
+        parser.error("accept the terms first, with --accept-terms alone")
     if args.accept_terms:
         from PAMI.agent import _terms
         print(f"{_terms.TERMS_SUMMARY}\n\nAccepted; recorded in {_terms.acceptTerms()}.")
-        if not args.database and not args.constraints and not args.teach and not args.quiz:
+        if not args.database and not args.constraints and not (args.teach or args.quiz or args.mcp):
             return 0
+    if args.mcp:
+        if not args.data:
+            parser.error("--mcp needs --data FOLDER, the folder whose files the other agent may add")
+        from PAMI.chat._mcp import serve
+        return serve(args.data)
     if args.teach or args.quiz:
         return _teach(args, parameters)
     if args.constraints:

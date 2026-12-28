@@ -10,7 +10,7 @@ from PAMI.agent.teaching import _learner
 from PAMI.agent.teaching._documents import MissingPackage
 from PAMI.agent.teaching._questions import KINDS, answerText, asked
 from PAMI.assistant._install import installPackage
-from PAMI.chat import _mining, _teaching, _tools
+from PAMI.chat import _mining, _studies, _teaching, _tools
 from PAMI.chat._choose import ModelChooser, clean
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError
@@ -29,6 +29,9 @@ HELP = """Write what you want to know, or a command:
   /patterns R1 [WORDS]    show patterns, those that contain the words
   /significant R1 [FILE.csv]         show (and save) the patterns that are not due to chance
   /save R1 FILE.csv [WORDS]          save patterns (csv, tsv, xlsx, json)
+  /why R1 3               why pattern No. 3 was found, computed from your data
+  /compare R1 R2          what is new, gone, stronger or weaker
+  /study S1               start a proposed study of several runs; /report S1 FILE.docx saves its report
   /learn [TOPIC] [LEVEL] [D1]        a lesson, step by step: frequent, closed, periodic, utility, sequential
   /quiz [TOPIC] [NUMBER] [FORMATS]   questions, such as /quiz frequent 5 choice,blank,match; /quiz Q1 continues
   /documents, /progress   your documents; your results and what to do next
@@ -152,6 +155,8 @@ class Terminal:
         for kind, name in self._show(events):
             if kind == "run":
                 self._decide(self._chat.find("runs", name))
+            elif kind == "study":
+                self._study(name)
             elif kind == "lesson":
                 self._lesson(_teaching.find(self._chat, "lessons", name))
             elif kind == "quiz":
@@ -183,7 +188,7 @@ class Terminal:
                 proposed.append(("run", event["run"]))
             elif event["type"] == "preparation":
                 proposed.append(("preparation", event["dataset"]))
-            elif event["type"] in ("lesson", "quiz"):
+            elif event["type"] in ("study", "lesson", "quiz"):
                 proposed.append((event["type"], event[event["type"]]))
             elif event["type"] == "restart":
                 self._write("\n(the answer starts again)")
@@ -226,6 +231,54 @@ class Terminal:
             self._wait(run)
             return
         self._table(run)
+
+    def _study(self, name):
+        """Show a plan of several runs, and execute it if the user approves."""
+        study = _studies.find(self._chat, name)
+        runs = [self._run(run) for run in study["runs"]]
+        self._write(f"\n{study['id']}: {clean(study['title'])}\n  {clean(study['question'])}")
+        for run in runs:
+            self._write(f"  {clean(_mining.summary(run, forUser=True))}" + (
+                f"\n     {clean(run['reason'])}" if run["reason"] else ""))
+        waiting = [run for run in runs if run["status"] != "ok"]
+        if waiting:
+            most = sum(run["seconds"] for run in waiting) / 60
+            if not self._yes(f"Execute these {len(waiting)} runs, at most {most:.0f} minutes and {waiting[0]['memoryMB']} MB "
+                             "each?"):
+                self._write(f"Not started. /study {study['id']} starts it later.")
+                return
+            thread, started = _studies.start(self._chat, study), time.time()
+            while thread.is_alive():
+                try:
+                    done = sum(run["status"] not in ("proposed", "running", "checking") for run in runs)
+                    self._write(f"\r{done} of {len(runs)} runs have ended ... {time.time() - started:.0f} s ", end="",
+                                flush=True)
+                    time.sleep(0.2)
+                except KeyboardInterrupt:
+                    _studies.stop(self._chat, study)
+            self._write()
+            for run in runs:
+                self._write(clean(_mining.summary(run, forUser=True)))
+        if any(run["status"] == "ok" for run in runs):
+            self._write(f"/patterns {runs[0]['id']} shows patterns, /report {study['id']} FILE.docx saves the report.")
+            if waiting and self._chat.data["model"] and self._yes("Shall the model explain the results?"):
+                self._ask(f"The study {study['id']} has ended. Compare its runs and answer its question.")
+
+    def _report(self, name, path):
+        path = Path(path).expanduser()
+        _, data, _ = _studies.export(self._chat, name, path.suffix.lstrip(".").lower())
+        if path.exists() and not self._yes(f"{path} exists. Replace it?"):
+            return
+        path.write_bytes(data)
+        self._write(f"Saved {path.resolve()}")
+
+    def _why(self, name, number):
+        if not number.isdigit():
+            raise ValueError("write /why R1 3, with the number of the pattern")
+        self._write(clean(self._plain(_studies.explanationText(_studies.explain(self._chat, name, int(number), rows=True)))))
+
+    def _compare(self, one, other):
+        self._write(clean(self._plain(_studies.comparisonText(_studies.compare(self._chat, one, other)))))
 
     @staticmethod
     def _values(text):
@@ -291,6 +344,8 @@ class Terminal:
                     "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
                     "/patterns": (1, 99, self._patterns), "/save": (2, 99, self._save),
                     "/significant": (1, 2, self._significant),
+                    "/why": (2, 2, self._why), "/compare": (2, 2, self._compare), "/study": (1, 1, self._study),
+                    "/report": (2, 2, self._report),
                     "/learn": (0, 3, self._learn), "/quiz": (0, 3, self._quiz), "/export": (2, 3, self._export),
                     "/documents": (0, 0, self._documents), "/progress": (0, 0, self._progress),
                     "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new),
@@ -300,7 +355,7 @@ class Terminal:
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
-        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant", "/learn", "/quiz"):
+        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant", "/study", "/learn", "/quiz"):
             self._chat.requireFree()
         low, high, function = commands[name]
         if not low <= len(arguments) <= high:
@@ -397,6 +452,9 @@ class Terminal:
         return "\n".join(lines).rstrip()
 
     def _quiz(self, topic=None, *more):
+        if topic is None or topic.isdigit():                           # the topic comes from the conversation
+            more = (topic, *more) if topic else more
+            topic = _teaching.topicOfChat(self._chat)
         if topic is None:
             self._write("Write /quiz TOPIC NUMBER FORMATS. The topics are " + ", ".join(_teaching.TOPICS)
                         + "; the formats:")

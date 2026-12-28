@@ -130,6 +130,7 @@ const TOOLS = {list_algorithms: "Looked at the algorithms", describe_algorithm: 
   advise_minimum_support: "Tried values of minSup on a sample", propose_run: "Proposed a run",
   propose_preparation: "Proposed a preparation", test_significance: "Tested the significance of patterns",
   remember: "Kept a note (see Memory)", get_patterns: "Read patterns", teach: "Opened a lesson",
+  propose_study: "Planned a study", compare_runs: "Compared two results", explain_pattern: "Looked up why a pattern was found",
   get_lesson: "Read a step of the lesson", make_quiz: "Made a quiz", write_quiz: "Wrote a quiz",
   get_quiz: "Read your answers", search_documents: "Searched your documents", get_learner: "Looked at your progress",
   set_learning_preferences: "Kept your preferences (see Progress)"};
@@ -175,13 +176,17 @@ const redraw = () => busy ? showDatasets() : render();
 function render() {
   $("title").textContent = document.title = chat.title;
   showDatasets();
-  const nodes = [], cards = [...chat.runs.map(item => [item, card]), ...chat.lessons.map(item => [item, lessonCard]),
-    ...chat.quizzes.map(item => [item, quizCard])].sort((a, b) => a[0].added < b[0].added ? -1 : 1);
+  const nodes = [], studies = Object.fromEntries(chat.studies.map(item => [item.id, item]));
+  // the runs of a study follow its card as soon as they have begun
+  const time = item => (studies[item.study] || item).added;
+  const cards = [...chat.studies.map(item => [item, studyCard]),
+    ...chat.runs.filter(run => !run.study || run.status !== "proposed").map(item => [item, card]), ...chat.lessons.map(item => [item, lessonCard]),
+    ...chat.quizzes.map(item => [item, quizCard])].sort((a, b) => time(a[0]) < time(b[0]) ? -1 : time(a[0]) > time(b[0]) ? 1 : 0);
   const at = fits => cards.filter(([item]) => fits(item.position)).map(([item, make]) => make(item));
   chat.messages.forEach((message, index) => {
     nodes.push(...at(position => position === index));
     if (message.role === "user") nodes.push(el("div", {className: "user", textContent: message.text}));
-    else if (message.role === "tool" && (message.error || !["propose_run", "teach", "make_quiz", "write_quiz"].includes(
+    else if (message.role === "tool" && (message.error || !["propose_run", "propose_study", "teach", "make_quiz", "write_quiz"].includes(
       message.name)))
       nodes.push(toolLine(message.name, message.error));
     else if (message.role === "assistant" && message.text) nodes.push(el("div",
@@ -196,7 +201,7 @@ function render() {
   $("log").replaceChildren(...nodes);
   clearTimeout(poll);
   // the slow repetition shows what another window or the terminal does in this chat
-  if (!busy) poll = setTimeout(guard(refresh), chat.answering || chat.runs.some(active) ? 700 : 4000);
+  if (!busy) poll = setTimeout(guard(refresh), chat.answering || working() ? 700 : 4000);
 }
 
 const active = run => run.status === "running" || run.status === "checking";
@@ -209,7 +214,7 @@ async function refresh() {
   const changed = JSON.stringify(next) !== JSON.stringify(chat);
   chat = next;
   if (changed) render();
-  else poll = setTimeout(guard(refresh), chat.answering || chat.runs.some(active) ? 700 : 4000);
+  else poll = setTimeout(guard(refresh), chat.answering || working() ? 700 : 4000);
 }
 
 function welcome() {
@@ -233,7 +238,7 @@ async function send(text) {
   clearTimeout(poll);
   render();
   const live = el("div", {className: "assistant"}), status = el("div", {className: "note", textContent: "Waiting ..."});
-  if (![chat.messages, chat.runs, chat.lessons, chat.quizzes].some(list => list.length)) $("log").replaceChildren();
+  if (![chat.messages, chat.runs, chat.studies, chat.lessons, chat.quizzes].some(list => list.length)) $("log").replaceChildren();
   $("log").append(el("div", {className: "user", textContent: text}), live, status);
   $("log").scrollTop = $("log").scrollHeight;
   $("send").textContent = "Stop";
@@ -323,7 +328,7 @@ const choices = (list, value) => el("select", {}, ...list.map(([key, text]) =>
 
 async function learnDialog() {
   const learner = await api("GET", "learner"), {topics, levels, formats} = state.teaching;
-  const topic = choices(Object.entries(topics).map(([key, item]) => [key, item.title]));
+  const topic = choices(Object.entries(topics).map(([key, item]) => [key, item.title]), chat.topic);
   const level = choices(levels.map(name => [name, name]), learner.preferences.level || levels[0]);
   const algorithm = el("select"), data = el("select"), number = el("input", {type: "number", min: 1, max: 50, value: 5});
   const fill = () => {
@@ -360,7 +365,7 @@ function showLast() {
 }
 
 async function saveAs(item, format, solutions = false) {
-  const response = await request("GET", chatPath(`${item.id[0] === "L" ? "lessons" : "quizzes"}/${item.id}/export?format=` +
+  const response = await request("GET", chatPath(`${{L: "lessons", S: "studies"}[item.id[0]] || "quizzes"}/${item.id}/export?format=` +
     `${format}&solutions=${solutions}`));
   const name = decodeURIComponent((response.headers.get("Content-Disposition") || "").split("''")[1] || `${item.id}.${format}`);
   const link = el("a", {href: URL.createObjectURL(await response.blob()), download: name});
@@ -618,6 +623,17 @@ function card(run) {
           "definition of the patterns; do not rely on it."}) : null));
     const key = chat.id + run.id + JSON.stringify(run.significance || null);         // a test adds a measure
     if (run.patterns) box.append(tables[key] ||= patternTable(run));
+    const others = chat.runs.filter(other => other.status === "ok" && other.id !== run.id);
+    if (others.length) {
+      const other = el("select", {"aria-label": "Compare with"}, el("option", {value: "", textContent: "Compare with ..."}),
+        ...others.map(item => el("option", {value: item.id, textContent: `${item.id}: ${item.name} in ${item.dataset}`})));
+      other.onchange = guard(async () => {
+        const name = other.value;
+        other.value = "";
+        if (name) showText(`${run.id} and ${name}`, await api("GET", chatPath(`runs/${run.id}/compare?other=${name}`)));
+      });
+      box.append(el("div", {className: "row"}, other));
+    }
   } else {
     if (run.message) box.append(el("p", {className: "error", textContent: run.message}));
     else if (run.status !== "proposed") box.append(el("p", {className: "error", textContent: `Ended: ${run.status}`}));
@@ -640,6 +656,41 @@ function card(run) {
   return box;
 }
 
+function showText(title, found) {
+  dialog(title, el("div", {className: "stack scroll"}, ...markdown(found.text)), el("div", {className: "row"},
+    el("button", {textContent: "Close", onclick: close})));
+  $("dialog").scrollTop = 0;
+}
+
+const working = () => chat.runs.some(active) || chat.studies.some(study => study.status === "running");
+
+function studyCard(study) {
+  const runs = study.runs.map(name => chat.runs.find(run => run.id === name)).filter(Boolean);
+  const waiting = runs.filter(run => run.status !== "ok"), running = study.status === "running";
+  const act = action => guard(async () => { chat = await api("POST", chatPath(`studies/${study.id}/${action}`), {});
+    banner(); render(); });
+  const states = {proposed: "waiting", ok: "done", running: "running", checking: "checking"};
+  const minutes = Math.ceil(waiting.reduce((sum, run) => sum + run.seconds, 0) / 60);
+  return el("div", {className: "card study", "data-item": study.id}, el("h2", {textContent: `${study.id}: ${study.title}`}),
+    el("p", {textContent: study.question}),
+    el("div", {className: "scroll"}, el("table", {}, el("thead", {}, el("tr", {}, ...["Run", "Algorithm", "Dataset",
+      "Parameters", "Why", "State"].map(text => el("th", {textContent: text})))), el("tbody", {}, ...runs.map(run =>
+      el("tr", {}, ...[run.id, run.name, run.dataset, Object.entries(run.parameters).map(([name, value]) =>
+        `${name} = ${value}`).join(", "), run.reason, run.status === "ok" ? `${run.patterns} patterns` :
+        states[run.status] || run.status].map(text => el("td", {textContent: text}))))))),
+    running ? el("div", {className: "row"}, `${runs.length - waiting.length} of ${runs.length} runs have ended ...`,
+      el("button", {textContent: "Stop", onclick: act("cancel")}))
+      : el("div", {className: "row"}, waiting.length ? el("button", {className: "primary", textContent:
+        study.status === "proposed" ? `Execute all ${runs.length} runs` : "Execute the runs without a result",
+      onclick: act("start")}) : null,
+      waiting.length ? el("span", {className: "note", textContent: `At most ${minutes} minutes and ` +
+        `${Math.max(...waiting.map(run => run.memoryMB))} MB`}) : null,
+      waiting.length < runs.length ? el("button", {textContent: "Explain the results", onclick: guard(() =>
+        send(`The study ${study.id} has ended. Compare its runs and answer its question.`))}) : null,
+      el("span", {className: "space"}), waiting.length < runs.length && study.status !== "proposed" ? saveMenu(study,
+        [["docx", "Word report"], ["html", "Web page, to print"], ["ipynb", "Notebook"], ["md", "Markdown"]]) : null));
+}
+
 function patternTable(run) {
   const path = chatPath(`runs/${run.id}`), selected = new Set();
   let sort = "", descending = true, offset = 0, waiting = null;
@@ -651,6 +702,8 @@ function patternTable(run) {
   const explain = el("button", {textContent: "Explain the patterns", onclick: guard(() => send(selected.size
     ? `Explain the patterns No. ${[...selected].sort((a, b) => a - b).join(", ")} of ${run.id}.`
     : `Explain the most interesting patterns of ${run.id}.`))});
+  const why = el("button", {textContent: "Why was it found?", disabled: true, title: "Select one pattern",
+    onclick: guard(async () => showText("Why was it found?", await api("GET", `${path}/why?number=${[...selected][0]}`)))});
   const tested = run.significance;
   const only = tested ? el("input", {type: "checkbox", onchange: () => { offset = 0; load(); }}) : null;
   const test = run.testable && !tested ? el("button", {textContent: "Test significance",
@@ -674,6 +727,7 @@ function patternTable(run) {
       el("tr", {}, el("td", {}, el("input", {type: "checkbox", checked: selected.has(number),
         "aria-label": `Select pattern ${number}`, onchange: event => {
           event.target.checked ? selected.add(number) : selected.delete(number);
+          why.disabled = selected.size !== 1;
           explain.textContent = selected.size ? `Explain ${selected.size} selected` : "Explain the patterns"; }})),
         el("td", {className: "number", textContent: number}), el("td", {textContent: items.join(", ")}),
         el("td", {className: "number", textContent: items.length}), ...values.map(value =>
@@ -692,7 +746,7 @@ function patternTable(run) {
     el("label", {}, "Items at least", least)), tested ? el("label", {className: "check"}, only,
     `Only the ${tested.significant} significant of ${tested.tested} tested patterns (at ${tested.alpha}, corrected ` +
     `for multiple testing)` + (tested.untested ? `; ${tested.untested} were not tested` : "")) : null,
-  body, pages, el("div", {className: "row"}, explain, test,
+  body, pages, el("div", {className: "row"}, explain, why, test,
     el("span", {className: "space"}), format, el("button", {textContent: "Save", onclick: guard(async () => {
       const response = await request("GET", `${path}/export?${query()}&format=${format.value}`);
       const link = el("a", {href: URL.createObjectURL(await response.blob()),

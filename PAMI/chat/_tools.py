@@ -12,7 +12,7 @@ from PAMI.agent.teaching._lessons import LEVELS, TOPICS
 from PAMI.agent.teaching._questions import KINDS, SCHEMA
 from PAMI.agent.teaching._steps import TeachingError
 from PAMI.assistant import _tools as documentation
-from PAMI.chat import _mining, _teaching
+from PAMI.chat import _mining, _studies, _teaching
 from PAMI.chat._mining import MiningError
 from PAMI.chat._store import addNote
 
@@ -24,8 +24,21 @@ own documents. The user may be new to pattern mining.
 How to work:
 - Notes in square brackets that begin with "PAMI note" come from the interface, not from the user. They tell you which \
 datasets were added and how runs ended.
-- Ask what the user wants to learn from the data if it is not clear; then recommend one kind of pattern, or at most \
-three, and say in one sentence each what it would show for this dataset.
+- Find the kind of pattern yourself. Never ask the user for it, and never answer with a list of kinds to choose from; a \
+user often does not know them. If the user names a kind, use it. Otherwise infer it from the whole conversation and from \
+get_dataset: what occurs or is bought together: frequent patterns; the same in few patterns, or without repetition: closed \
+or maximal ones; if-then statements and recommendations: association rules; regularly, daily, at which times: \
+periodic-frequent patterns, or partial periodic ones if they may pause (a temporal dataset); profit, revenue, value: \
+high-utility patterns (a utility dataset); what follows what, order, steps: sequential patterns (a sequence dataset); \
+nearby places: georeferenced patterns; probabilities or uncertain readings: uncertain patterns; degrees such as \
+low and high: fuzzy patterns; structures of graphs: subgraphs. If the goal is open, take the kind that fits the dataset: \
+frequent patterns for a transactional one, periodic-frequent ones for a temporal one, and the kind of the same name for \
+the others. list_algorithms with the kind of the dataset shows what is possible.
+- Then propose the run at once and say in one sentence which kind you chose, why, and that the user can ask for another \
+one. If two kinds would answer the question equally well, propose a study with both. Ask only for what neither the \
+conversation nor the data can tell, such as a missing file, and then one question.
+- In the same way infer the topic, the level and the formats of a lesson or quiz from the conversation, and the kind of \
+database for a preparation from the goal and the columns.
 - Use list_algorithms and describe_algorithm to choose an algorithm and its parameters. Never invent an algorithm, a \
 parameter or a constraint. An integer threshold is a count, and a number with a decimal point is a proportion.
 - A dataset of the kind "table" is a raw table with a header. Before a run, call propose_preparation with the kind of \
@@ -36,6 +49,11 @@ the data says so. Notes about earlier chats describe the user's wishes then; the
 - To run an algorithm, call propose_run. The user sees a card with the algorithm, the parameters and a button, and \
 decides. Do not claim that a run has started or ended before a note says so. Propose a run as soon as the user has \
 said what to find; do not ask for a permission in text, since the card does that.
+- If the question needs several runs, such as two datasets, several thresholds, several kinds of patterns or a comparison of \
+algorithms, call propose_study once with all of them. The user approves the whole plan, PAMI executes it, and a note tells \
+you when it has ended. Then compare its runs with compare_runs, answer the question of the study in a few sentences that \
+name the runs, and say that the card of the study saves a report.
+- When the user asks why a pattern was found or what it rests on, call explain_pattern.
 - To explain patterns, call get_patterns first, and use only the numbers that it returns. Explain what the measure of \
 a pattern means for the data in plain words, choose a few patterns that are informative, not only the most frequent \
 ones, and say when a pattern may be trivial. Call test_significance before you say that items belong together, since \
@@ -126,6 +144,25 @@ TOOLS = [
           "to chance, with a correction for multiple testing. Only for patterns that are sets of items.",
           {"run": {"type": "string", "description": "The id of a run, such as R1."},
            "alpha": {"type": "number", "description": "The significance level, 0.05 by default."}}, ["run"]),
+    _tool("propose_study", "Propose a study: 2 to 8 runs that answer one question. The user approves the plan once, and PAMI "
+          "executes the runs one after another, compares them and writes a report.",
+          {"title": {"type": "string", "description": "A few words."},
+           "question": {"type": "string", "description": "The question of the user that the study answers."},
+           "runs": {"type": "array", "items": {"type": "object", "properties": {
+               "dataset": _DATASET, "algorithm": {"type": "string"},
+               "parameters": dict(_PARAMETERS, description="Every required parameter, as for propose_run."),
+               "reason": {"type": "string", "description": "What this run adds to the answer, in one sentence."}},
+               "required": ["dataset", "algorithm", "parameters", "reason"], "additionalProperties": False}}},
+          ["title", "question", "runs"]),
+    _tool("compare_runs", "Compare the results of two runs: common patterns, patterns of only one, the largest changes, "
+          "runtime and memory, and whether two algorithms agree. For two datasets, supports are compared as shares.",
+          {"first": {"type": "string", "description": "The id of a run, such as R1."}, "second": {"type": "string"}},
+          ["first", "second"]),
+    _tool("explain_pattern", "Why a pattern was found, computed again from the database: its measures and the thresholds, how "
+          "many transactions hold it and each of its items, how much more often the items occur together than by chance, and "
+          "the gaps between its occurrences.",
+          {"run": {"type": "string"}, "number": {"type": "integer", "minimum": 1, "description": "The number of the pattern, "
+                                                 "as get_patterns gives it."}}, ["run", "number"]),
     _tool("teach", "Open a lesson that the user sees and goes through step by step: motivation, definitions, example, every "
           "step of the algorithm with computed tables, the run of PAMI and the discussion. Topics: " + "; ".join(
               f"{key}: {topic['title']}" + (f" ({', '.join(topic['algorithms'])})" if len(topic["algorithms"]) > 1 else "")
@@ -264,7 +301,13 @@ def _writeQuiz(chat, title, questions, topic=None):
             "note": "The user sees the accepted questions now and answers them there."}
 
 
+def _proposeStudy(chat, title, question, runs):
+    study = _studies.propose(chat, title, question, runs)
+    return {"study": study["id"], "runs": study["runs"], "status": "waits for the approval of the user"}
+
+
 _FUNCTIONS = {
+    "propose_study": _proposeStudy, "compare_runs": _studies.compare, "explain_pattern": _studies.explain,
     "teach": _teach, "make_quiz": _makeQuiz, "write_quiz": _writeQuiz, "get_lesson": lambda chat, lesson, step=None: _teaching.readLesson(chat, lesson, step),
     "get_quiz": lambda chat, quiz: _teaching.readQuiz(chat, quiz), "search_documents": _teaching.searchDocuments,
     "get_learner": lambda chat: _teaching.readLearner(),

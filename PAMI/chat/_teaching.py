@@ -168,6 +168,20 @@ def _level(level):
     return level or _learner.learner()["preferences"].get("level", LEVELS[0])
 
 
+def topicOfChat(chat):
+    """The topic that the conversation is about: that of its last lesson, quiz or run, or None."""
+    known = [(item["added"], item["topic"]) for kind in ("lessons", "quizzes") for item in items(chat, kind)
+             if item["topic"] in TOPICS]
+    for run in chat.data["runs"]:
+        entry = _mining.resolve(run["algorithm"])
+        topic = "closed" if entry["family"] == "frequentPattern" and entry["output"] in ("closed", "maximal") else {
+            "frequentPattern": "frequent", "periodicFrequentPattern": "periodic", "highUtilityPattern": "utility",
+            "sequentialPattern": "sequential"}.get(entry["family"])
+        if topic:
+            known.append((run["added"], topic))
+    return max(known, key=lambda item: item[0])[1] if known else None
+
+
 def startLesson(chat, topic, level=None, dataset=None, algorithm=None, thresholds=None):
     """Open a lesson in the chat, on the example of the topic or on a dataset of the user."""
     database, sep = None, "\t"

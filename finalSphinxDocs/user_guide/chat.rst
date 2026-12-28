@@ -56,6 +56,37 @@ An algorithm can also be run without a language model, with *Run an algorithm* i
    A language model can be wrong. The patterns and their measures are computed by PAMI, whereas the advice and the
    explanations are text of the model, which the user should compare with the table.
 
+Studies, comparisons and reasons
+--------------------------------
+
+**The kind of pattern.** You need not name it. The model infers it from the conversation and the statistics of the dataset
+and says which kind it chose; a kind that you name prevails.
+
+**Studies.** For a question that needs several runs, such as two datasets or several thresholds, the model proposes a study
+of two to eight runs. You approve the plan once with *Execute all runs* or ``/study S1``, PAMI executes the runs one after
+another, and a run that fails does not end the others. *Save as*, or ``/report S1 report.docx``, writes the report: the
+question, the data, the runs, their first patterns, the comparisons, the limits and Python code that repeats the runs.
+
+**Comparisons.** *Compare with* below a result, or ``/compare R1 R2``, lists the patterns that only one run has and the
+largest changes. The supports of two datasets are compared as shares of their transactions. Two algorithms with the same
+question are expected to agree, and PAMI states whether they do. The comparison is not a statistical test.
+
+**Reasons.** *Why was it found?* for one selected pattern, or ``/why R1 3``, computes its measures again from the database by
+the definition of :mod:`PAMI.agent` and shows the thresholds, the support of each item, how many times more often the items
+occur together than independent ones would, and the gaps between the occurrences in temporal data. It covers patterns that
+are sets of items.
+
+**PAMI for other agents.** The Model Context Protocol (MCP) lets another agent call PAMI:
+
+.. code-block:: console
+
+   $ python -m PAMI.agent --accept-terms
+   $ claude mcp add pami -- python -m PAMI.agent --mcp --data ~/shop
+
+The agent can add only files of the folders named with ``--data`` and never sees the rows of a dataset. The statistics and
+patterns that it reads go to its own language model. A call of ``run_algorithm`` starts a run without a question of PAMI,
+since the program of the other agent asks for the permission of a call.
+
 .. _chat-teaching:
 
 Learning and teaching

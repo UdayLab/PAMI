@@ -5,7 +5,7 @@ import queue
 import threading
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
-from PAMI.chat import _mining, _teaching, _tools
+from PAMI.chat import _mining, _studies, _teaching, _tools
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import newId, notes as remembered, now
 
@@ -160,8 +160,9 @@ def answer(chat, models, text):
     """Answer a message of the user and yield the events that the interface shows.
 
     The events are those of :meth:`ChatProvider.stream`, and ``tool`` (a tool is called), ``run`` (a run was
-    proposed), ``preparation`` (the preparation of a dataset was proposed), ``lesson`` and ``quiz`` (one was opened), ``check`` (the numbers of the answer were
-    compared with PAMI's output) and ``error``. If the model fails, the turn is taken back, so that the user can send
+    proposed), ``preparation`` (the preparation of a dataset was proposed), ``study`` (a study was
+    proposed), ``lesson`` and ``quiz`` (one was opened), ``check`` (the numbers of the answer were compared with PAMI's
+    output) and ``error``. If the model fails, the turn is taken back, so that the user can send
     the message again.
 
     Raises
@@ -287,8 +288,8 @@ def _turn(chat, provider, model, text, allowed):
                     yield {"type": "run", "run": proposed[0]["id"]}
                 elif call["name"] == "propose_preparation" and not failed:
                     yield {"type": "preparation", "dataset": json.loads(result)["dataset"]}
-                elif call["name"] in ("teach", "make_quiz", "write_quiz") and not failed:
-                    kind = "lesson" if call["name"] == "teach" else "quiz"
+                elif call["name"] in ("propose_study", "teach", "make_quiz", "write_quiz") and not failed:
+                    kind = {"propose_study": "study", "teach": "lesson"}.get(call["name"], "quiz")
                     yield {"type": kind, kind: json.loads(result)[kind]}
             if chat.stopped():
                 break
@@ -334,4 +335,5 @@ def _takeBack(chat, start, notes):
             chat.data["runs"] = [item for item in chat.data["runs"] if item["id"] != run
                                  or item["status"] != "proposed"]
         _teaching.takeBack(chat, start)
+        _studies.takeBack(chat, start)
         chat.save()

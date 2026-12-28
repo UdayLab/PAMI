@@ -24,6 +24,8 @@ PAMI (A).
 | A local LLM assistant grounded in the docstrings, with an LLM benchmark | `PAMI.assistant` |
 | Semi-autonomous mining with validation, preparation of raw tables, significance tests and memory | `PAMI.agent` |
 | Pattern mining in a conversation, in the terminal and in the browser | `PAMI.chat`, `PAMI.gui` |
+| Studies of several runs with a report, comparison of results, reasons of patterns | `PAMI.chat`, `PAMI.gui` |
+| PAMI as a tool of other agents (Model Context Protocol) | `python -m PAMI.agent --mcp` |
 | Lessons, quizzes and questions on your own documents | `PAMI.agent.teach`, `PAMI.agent.quiz`, `PAMI.chat`, `PAMI.gui` |
 | Validity constraints of every parameter | `PAMI.constraints` |
 
@@ -42,8 +44,8 @@ PAMI (A).
 
 | # | Feature | Group | Status | Notes |
 |---|---|---|---|---|
-| 7 | Pattern explanation | D, R | planned (this branch) | For one pattern: its supporting transactions, its timestamps and gaps for temporal data, and how each threshold of the run is satisfied, all computed from the database. Locations and co-occurring conditions (weather) need the neighbourhood file and side data: open. |
-| 8 | Pattern evolution and drift | D | planned (this branch, first part) | First part: compare two pattern sets (two windows, two runs): appeared, disappeared, increased, decreased, with the change of each measure. Open: change of periodicity and of geographical distribution, and drift tests with statistical significance. |
+| 7 | Pattern explanation | D, R | done in the chat | For one pattern: its supporting transactions, its timestamps and gaps for temporal data, and how each threshold of the run is satisfied, all computed from the database. Locations and co-occurring conditions (weather) need the neighbourhood file and side data: open. |
+| 8 | Pattern evolution and drift | D | first part done in the chat | First part: compare two pattern sets (two windows, two runs): appeared, disappeared, increased, decreased, with the change of each measure. Open: change of periodicity and of geographical distribution, and drift tests with statistical significance. |
 | 9 | Constraint-based mining | R | open | Pushing constraints (must contain an item, minimum length, excluded items, regions) into the search needs per-algorithm work and a proof that each constraint is anti-monotone, monotone or succinct, otherwise patterns are lost. A post-filter is easy but is not what is proposed. Research contribution. |
 | 10 | Incremental pattern maintenance and streaming API (`StreamMiner.update(batch)`) | A | open | Needs update semantics per algorithm (sliding window, landmark, damped). PAMI has stream algorithms in `highUtilityPatternsInStreams`; a common interface must be designed first. |
 | 11 | Interestingness beyond frequency (novelty, unexpectedness, redundancy, overlap) | R | open | Measures need agreed definitions; redundancy can build on closed and maximal patterns. |

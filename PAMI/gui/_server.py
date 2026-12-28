@@ -24,7 +24,7 @@ from PAMI.assistant._discover import findModels
 from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
                                      plan, plans)
 from PAMI.assistant.find import machineLines, modelLine
-from PAMI.chat import _mining, _teaching, _tools
+from PAMI.chat import _mining, _studies, _teaching, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import Store, addNote, deleteNote, notes
@@ -333,8 +333,8 @@ class _Handler(BaseHTTPRequestHandler):
                     item.update(text=message.get("shown", message["content"]), check=message.get("check"))
                 messages.append(item)
             view = {key: data[key] for key in ("id", "title", "created", "updated", "model", "datasets", "runs")}
-            view.update({kind: _teaching.items(chat, kind) for kind in ("documents", "lessons")},
-                        quizzes=[_teaching.publicQuiz(item) for item in _teaching.items(chat, "quizzes")])
+            view.update({kind: _teaching.items(chat, kind) for kind in ("documents", "lessons", "studies")},
+                        topic=_teaching.topicOfChat(chat), quizzes=[_teaching.publicQuiz(item) for item in _teaching.items(chat, "quizzes")])
             return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))
 
     def _chat(self, chat, rest, method, query):
@@ -362,6 +362,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._upload(chat, query)
         if rest[0] == "datasets":
             return self._datasets(chat, rest[1:], method, query)
+        if rest[0] == "studies" and len(rest) == 3:
+            return self._studies(chat, _studies.find(chat, rest[1]), rest[2], method, query)
         if rest[0] in ("documents", "lessons", "quizzes"):
             return self._teaching(chat, rest[0], rest[1:], method, query)
         if rest[0] == "runs":
@@ -425,6 +427,17 @@ class _Handler(BaseHTTPRequestHandler):
             raise KeyError(self.path)
         return self._view(chat)
 
+    def _studies(self, chat, study, action, method, query):
+        if action == "export" and method == "GET":
+            name, data, contentType = _studies.export(chat, study["id"], query.get("format", "docx"))
+            self._send(200, data, contentType, [("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}")])
+            return None
+        if method != "POST" or action not in ("start", "cancel"):
+            raise KeyError(self.path)
+        self._body()
+        (_studies.start if action == "start" else _studies.stop)(chat, study)
+        return self._view(chat)
+
     def _datasets(self, chat, rest, method, query):
         if not rest and method == "POST":
             size, self._unread = self._unread, 0
@@ -478,6 +491,10 @@ class _Handler(BaseHTTPRequestHandler):
         if rest[1] == "significance" and method == "POST":
             _mining.significance(chat, run, self._body().get("alpha", 0.05))
             return self._view(chat)
+        if rest[1] == "why" and method == "GET":
+            return {"text": _studies.explanationText(_studies.explain(chat, run["id"], int(query.get("number") or 0), True))}
+        if rest[1] == "compare" and method == "GET":
+            return {"text": _studies.comparisonText(_studies.compare(chat, run["id"], query.get("other")))}
         if rest[1] in ("patterns", "export") and method == "GET":
             numbers = [int(number) for number in query.get("numbers", "").split(",") if number]
             names, rows = _mining.patterns(chat, run, query.get("search", ""), int(query.get("minLength") or 1),
