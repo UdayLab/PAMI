@@ -230,19 +230,8 @@ jobs:
         run: |
           python -m venv /tmp/clean
           /tmp/clean/bin/pip install dist/*.whl
-          cd /tmp
-          /tmp/clean/bin/python - <<'EOF'
-          import importlib, importlib.metadata, pkgutil, PAMI
-          families = [m.name for m in pkgutil.iter_modules(PAMI.__path__) if m.ispkg and m.name not in ("extras", "benchmark")]
-          for name in families:
-              importlib.import_module("PAMI." + name)
-          from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
-          import pandas as pd
-          miner = FPGrowth(pd.DataFrame({"Transactions": [["a", "b"], ["a", "c"], ["a", "b"]]}), minSup=2)
-          miner.mine()
-          assert miner.getPatterns() == {("a",): 3, ("b",): 2, ("a", "b"): 2}, miner.getPatterns()
-          print(f"PAMI {importlib.metadata.version('pami')}: {len(families)} families import; FPGrowth mines")
-          EOF
+          cp tools/ci/smoke_package.py /tmp && cd /tmp
+          /tmp/clean/bin/python smoke_package.py
 
   datasets:
     name: benchmark databases

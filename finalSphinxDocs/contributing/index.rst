@@ -15,3 +15,4 @@ PAMI welcomes new algorithms, fixes and documentation. A contribution that adds 
 
    docstrings
    documentation
+   releases
