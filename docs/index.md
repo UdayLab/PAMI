@@ -22,7 +22,7 @@ PAMI is a free Python library with 159 algorithms that find what occurs together
     1.  **Install.** You need [Python 3.10 or later](start/install.md).
 
         ```bash
-        python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip
+        python -m pip install --upgrade pami
         ```
 
     2.  **Open.** A page opens in your browser. It comes from your own computer.

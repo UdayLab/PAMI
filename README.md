@@ -55,7 +55,7 @@ python -m PAMI.agent --database purchases.txt --family frequentPattern
 
 The agent examines the database, advises `minSup`, compares algorithms on a sample, asks for your approval, runs the best one, checks the result and writes a report. For 34 of the 47 pattern families, the check is exact: it proves that no pattern is wrong or missing, or names those that are, and the agent then tries another algorithm. It needs no language model when you name the family; with one, you can write the task in your own words. See the [guide to the agent](finalSphinxDocs/user_guide/agent.rst).
 
-> **Which version do I need?** The agent and the chats come with PAMI 2026.12.26.1 or later; `pip show pami` prints yours. If pip still installs an older version, get the newest code with `pip install git+https://github.com/UdayLab/PAMI.git`. The package is called `pami`, as before.
+> **Which version do I need?** The agent and the chats come with PAMI 2026.12.26.1 or later; `pip show pami` prints yours. If it is older, type `pip install --upgrade pami`. The package is called `pami`, as before.
 
 ![Overview: five ways to work, 159 algorithms for nine kinds of data and tasks, the results, and the optional language model](images/pamiOverview.jpg)
 
