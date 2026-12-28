@@ -52,7 +52,7 @@ Which kind of data?
 
 .. figure:: ../images/learn/generators.jpg
    :width: 100%
-   :alt: Eight kinds of synthetic data and the class that generates each
+   :alt: Eleven kinds of synthetic data and the class that generates each
 
 .. tab-set::
 
@@ -122,6 +122,59 @@ Which kind of data?
          >>> from PAMI.extras.syntheticDataGenerator.certainGraphTransactions import certainGraphTransactions
          >>> generator = certainGraphTransactions(numGraphs=100, avgNumVertices=8, avgNumEdges=10,
          ...                                      numVertexLabels=4, numEdgeLabels=2, outputFileName="graphs.txt")
+
+Fuzzy data
+----------
+
+In fuzzy data an item belongs to a transaction to a degree, a number above 0 and up to 1. There are four generators,
+because the data may have times, places, both or neither:
+
+.. figure:: ../images/learn/fuzzyGenerators.gif
+   :width: 100%
+   :alt: Animation: the same six transactions get degrees, then times, then places, and at last the neighbours of the places
+
+==================  =============  =======================================================  =====================================
+Items               Time           Generator                                                Patterns, for example
+==================  =============  =======================================================  =====================================
+names               no             ``FuzzyDatabase``                                        ``FFIMiner``, ``FCPGrowth``
+names               yes            ``FuzzyTemporalDatabase``                                ``FPFPMiner``, ``FPPFPMiner``
+places              no             ``FuzzyGeoReferentialTransactionalDatabase``             ``FFSPMiner``
+places              yes            ``FuzzyGeoReferentialTemporalDatabase``                  ``FGPFPMiner``
+==================  =============  =======================================================  =====================================
+
+With the same ``seed``, all four make the same transactions with the same degrees, so that you can see what the times or
+the places change:
+
+.. code-block:: python
+
+   >>> from PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTemporalDatabase import FuzzyGeoReferentialTemporalDatabase
+   >>> generator = FuzzyGeoReferentialTemporalDatabase(databaseSize=6, numItems=4, maxItemsPerTransaction=3,
+   ...                                                 x1=0, y1=0, x2=5, y2=5, seed=105)
+   >>> database = generator.create()
+   >>> generator.save("fuzzyPlacesInTime.txt")
+   >>> print(open("fuzzyPlacesInTime.txt").read().splitlines()[0].replace("\t", " "))
+   1 (2, 1) (3, 3) (3, 0):0.975 0.003 0.32
+
+The line says: at time 1, the place (2, 1) had the degree 0.975, the place (3, 3) the degree 0.003, and so on. The miners of
+places also need to know which places are close to each other. The generator writes this second file, too:
+
+.. code-block:: python
+
+   >>> generator.saveNeighbours("neighbours.txt", maxDist=3)
+   >>> print(open("neighbours.txt").read().splitlines()[0].replace("\t", " "))
+   (3, 0) (2, 1) (3, 3)
+
+Both files together are the input of a miner:
+
+.. code-block:: python
+
+   >>> from PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner import FGPFPMiner
+   >>> miner = FGPFPMiner("fuzzyPlacesInTime.txt", "neighbours.txt", minSup=0.1, maxPer=3)
+   >>> miner.mine()
+   >>> [pattern.split("\t") for pattern in miner.getPatterns() if "\t" in pattern]          # pairs of places
+   [['(3, 3)', '(2, 1)'], ['(3, 0)', '(2, 1)']]
+
+``FPPFPMiner`` allows only one transaction at a time: give ``occurrenceProbabilityOfSameTimestamp=0`` for it.
 
 Data with time
 --------------

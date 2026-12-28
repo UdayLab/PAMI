@@ -90,3 +90,43 @@ def chooseItemPoints(points, numItems):
         raise ValueError(f"only {len(distinct)} distinct points for {numItems} items")
     chosen = np.random.choice(len(distinct), numItems, replace=False)
     return {item: distinct[index] for item, index in enumerate(chosen, start=1)}
+
+
+def checkProbabilities(**probabilities):
+    """Raise ValueError if a probability, given by the name of its parameter, does not lie in [0, 1]."""
+    for name, value in probabilities.items():
+        if not 0 <= value <= 1:
+            raise ValueError(f"{name} must be between 0 and 1")
+
+
+def drawTimestamps(rng, databaseSize, sameTimestamp, skipTimestamp):
+    """Draw the timestamps of the transactions of a temporal database.
+
+    The first timestamp is 1. Every later transaction keeps the timestamp of the previous one with the probability
+    ``sameTimestamp``; otherwise the timestamp increases by 2 with the probability ``skipTimestamp``, and by 1 if not.
+
+    Parameters
+    ----------
+    rng : random.Random
+        Source of the random numbers.
+    databaseSize : int
+        Number of transactions.
+    sameTimestamp : float
+        Probability that a transaction keeps the timestamp of the previous one.
+    skipTimestamp : float
+        Probability that a new timestamp skips one value.
+
+    Returns
+    -------
+    list of int
+        The timestamps, in non-decreasing order.
+    """
+    timestamps = []
+    for number in range(databaseSize):
+        if number == 0:
+            timestamps.append(1)
+        elif rng.random() < sameTimestamp:
+            timestamps.append(timestamps[-1])
+        else:
+            timestamps.append(timestamps[-1] + (2 if rng.random() < skipTimestamp else 1))
+    return timestamps

@@ -2,7 +2,7 @@
 
 * ideas: ``searchspace.gif``, ``minsup.gif``, ``condensed.gif``;
 * algorithms: ``utility.gif``, ``sequences.gif``, ``fuzzy.gif``, ``uncertain.gif``, ``neighbours.gif``;
-* synthetic data: ``generator.gif``, ``timestamps.gif``, ``generators.jpg``, ``randomReal.jpg``;
+* synthetic data: ``generator.gif``, ``timestamps.gif``, ``fuzzyGenerators.gif``, ``generators.jpg``, ``randomReal.jpg``;
 * statistics: ``statistics.gif``, ``longtail.gif``.
 
 Every number is computed by PAMI, or computed here and compared with the result of PAMI.
@@ -506,17 +506,64 @@ def timestamps():
     yield page(title, "Several rows at one time and gaps in time are common in real data. A good test database has both.", content(size)), 5
 
 
+def fuzzyGenerators():
+    from PAMI.extras.syntheticDataGenerator.fuzzyDatabase import FuzzyDatabase
+    from PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTemporalDatabase import FuzzyGeoReferentialTemporalDatabase
+
+    title, size, distance = "Synthetic <span>fuzzy data</span>", 6, 3
+    plain = FuzzyDatabase(size, 4, 3, seed=105).create()
+    maker = FuzzyGeoReferentialTemporalDatabase(size, 4, 3, 0, 0, 5, 5, seed=105)
+    full, points = maker.create(), maker.itemPoint
+    same([[str(points[item]) for item in row] for row in plain["Transactions"]], full["Transactions"].tolist(), "fuzzyGenerators")
+    same(plain["fuzzyValues"].tolist(), full["fuzzyValues"].tolist(), "fuzzyGenerators")
+    near = {frozenset((item, other)) for item, row in maker.createNeighbours(distance).itertuples(index=False) for other in row}
+    colors = dict(zip(points, ("#6fe9ff", "#ffd894", "#ff9bf0", "#bdf3d4")))
+
+    def content(degrees=False, times=False, places=False, chosen=None, links=False):
+        rows = ""
+        for number, (items, values, time) in enumerate(zip(plain["Transactions"], plain["fuzzyValues"], full["TS"])):
+            y = 46 + 58 * number
+            rows += (box(52, y, f"time {time}", "now" if chosen == time else "", 90) if times else f'<text class="soft" x="52" y="{y + 6}">row {number + 1}</text>')
+            for k, (item, value) in enumerate(zip(items, values)):
+                x = 170 + 142 * k
+                name = str(points[item]) if places else f"item {item}"
+                rows += (f'<rect x="{x - 66}" y="{y - 24}" width="132" height="48" rx="12" fill="{colors[item]}"/>'
+                         f'<text x="{x}" y="{y - 1 if degrees else y + 6}">{name}</text>' + (f'<text x="{x}" y="{y + 18}" style="font-size:15px;font-weight:400">{value:g}</text>' if degrees else ""))
+        if places:
+            def at(p):
+                return 600 + 62 * p[0], 306 - 60 * p[1]
+            rows += '<rect x="560" y="14" width="330" height="340" rx="18" fill="#ffffff14"/>'
+            rows += "".join('<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="#fff" stroke-width="4"/>'.format(*at(p), *at(q))
+                            for (a, p), (b, q) in combinations(points.items(), 2) if links and frozenset((str(p), str(q))) in near)
+            rows += "".join(f'<circle cx="{at(p)[0]}" cy="{at(p)[1]}" r="17" fill="{colors[a]}"/><text class="light" x="{at(p)[0]}" y="{at(p)[1] + (-26 if p[1] > 2 else 36)}" style="font-size:15px">{p}</text>' for a, p in points.items())
+        return svg(370, rows)
+
+    yield page(title, "Six rows of random items: this is an ordinary transactional database.", content()), 4
+    yield page(title, "Every item gets a degree above 0 and up to 1. This is what <code>FuzzyDatabase</code> makes.", content(True)), 5
+    steps = [b - a for a, b in zip(full["TS"], full["TS"][1:])]
+    if set(steps) != {0, 1, 2}:
+        raise SystemExit("choose a seed that shows all three cases")
+    yield page(title, "Every row gets a time: <code>FuzzyTemporalDatabase</code>.", content(True, True)), 4.5
+    yield page(title, f"One time, {full['TS'][steps.index(2)] + 1}, is skipped, and two rows share the time {full['TS'][steps.index(0)]}, as in real data.", content(True, True, chosen=full["TS"][steps.index(0)])), 4.5
+    yield page(title, "The items become places on a map: <code>FuzzyGeoReferentialTransactionalDatabase</code>.", content(True, False, True)), 5.5
+    yield page(title, "Times and places together: <code>FuzzyGeoReferentialTemporalDatabase</code>.", content(True, True, True)), 5
+    yield page(title, f"<code>saveNeighbours</code> writes which places are at most maxDist = {distance} apart. The miners of places need this file.", content(True, True, True, links=True)), 6
+
+
 def generators():
     entries = [("blue", "basket", "Transactions", "Sets of items", "TransactionalDatabase(\n  1000, 10, 100)"),
                ("teal", "clock", "With time", "Repeated times and gaps", "TemporalDatabase(\n  1000, 10, 100)"),
                ("orange", "coin", "With values", "Quantities and prices", "UtilityDatabase(\n  1000, 100, 10,\n  1, 9, 1, 50)"),
                ("violet", "flask", "Fuzzy", "Degrees from 0 to 1", "FuzzyDatabase(\n  1000, 100, 10)"),
+               ("violet", "clock", "Fuzzy with time", "Degrees and times", "FuzzyTemporal...(\n  1000, 100, 10)"),
+               ("violet", "target", "Fuzzy places", "Degrees at points on a map", "FuzzyGeoReferential\n  Transactional...(\n  1000, 100, 10,\n  0, 0, 50, 50)"),
+               ("violet", "link", "Fuzzy places with time", "Degrees, points and times", "FuzzyGeoReferential\n  Temporal...(\n  1000, 100, 10,\n  0, 0, 50, 50)"),
                ("pink", "shield", "Uncertain", "Items with probabilities", "Uncertain...Database(\n  1000, 10, 100)"),
                ("green", "target", "Places", "Points on a map", "geoReferential...(\n  1000, 10, 100,\n  0, 0, 50, 50)"),
                ("blue", "play", "Sequences", "Sets of items in order", "SequentialDatabase(\n  1000, 100, 2, 5)"),
                ("teal", "branch", "Graphs", "Vertices and edges", 'certainGraph...(\n  100, 8, 10, 4, 2,\n  "graphs.txt")')]
     return cards("Which <span>synthetic data</span> do you need?", [(c, icon, "", *rest) for c, icon, *rest in entries], columns=4,
-                 note="Every generator is a class of PAMI.extras.syntheticDataGenerator; three long names are shortened here.")
+                 note="Every generator is a class of PAMI.extras.syntheticDataGenerator; long names are shortened here.")
 
 
 def frequencies(database):
@@ -649,7 +696,7 @@ def longtail():
 STILLS = {"generators": generators, "randomReal": randomReal}
 ANIMATIONS = {"searchspace": (searchspace, 480), "minsup": (minsup, 570), "condensed": (condensed, 480), "utility": (utility, 450),
               "sequences": (sequences, 450), "fuzzy": (fuzzy, 440), "uncertain": (uncertain, 400), "neighbours": (neighbours, 460),
-              "generator": (generator, 420), "timestamps": (timestamps, 420), "statistics": (statistics, 480), "longtail": (longtail, 510)}
+              "generator": (generator, 420), "timestamps": (timestamps, 420), "fuzzyGenerators": (fuzzyGenerators, 540), "statistics": (statistics, 480), "longtail": (longtail, 510)}
 
 
 def main():

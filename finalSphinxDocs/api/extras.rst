@@ -177,6 +177,9 @@ syntheticDataGenerator
    PAMI.extras.syntheticDataGenerator.createSyntheticUncertainTransactions
    PAMI.extras.syntheticDataGenerator.createSyntheticUtility
    PAMI.extras.syntheticDataGenerator.fuzzyDatabase
+   PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTemporalDatabase
+   PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTransactionalDatabase
+   PAMI.extras.syntheticDataGenerator.fuzzyTemporalDatabase
    PAMI.extras.syntheticDataGenerator.generateSpatioTemporal
    PAMI.extras.syntheticDataGenerator.generateSpatioTransactional
    PAMI.extras.syntheticDataGenerator.generateTemporal

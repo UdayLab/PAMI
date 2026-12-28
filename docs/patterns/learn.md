@@ -54,4 +54,4 @@ Each animation explains one idea. All numbers in them were computed by PAMI.
 
 ![Animation: the expected support is computed from probabilities](../img/learn/uncertain.gif)
 
-More on synthetic data and statistics is in [Learn in pictures](https://pami-1.readthedocs.io/en/latest/learn/index.html) of the documentation.
+How to make your own test data is on [Make synthetic data](../data/synthetic.md). More on synthetic data and statistics is in [Learn in pictures](https://pami-1.readthedocs.io/en/latest/learn/index.html) of the documentation.

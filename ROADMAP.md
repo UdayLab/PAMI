@@ -17,7 +17,7 @@ PAMI (A).
 | Candidate counts, runtime, memory (RSS and USS) and energy of every run | `getNumberOfCandidates()`, `getRuntime()`, `getMemoryRSS()`, `getEnergyConsumed()` |
 | Time and memory limits of a run | `timeout`, `memoryLimitMB`, `python -m PAMI` |
 | Database statistics and plots | `PAMI.extras.dbStats` |
-| Synthetic database generators (transactional, temporal, utility, uncertain, fuzzy, georeferenced, sequential, graph) | `PAMI.extras.syntheticDataGenerator` |
+| Synthetic database generators (transactional, temporal, utility, uncertain, fuzzy, georeferenced, fuzzy temporal, fuzzy georeferenced, sequential, graph) | `PAMI.extras.syntheticDataGenerator` |
 | Conversion from data frames, CSV and Parquet | `PAMI.extras.convert` |
 | 112 benchmark databases by name | `PAMI.datasets` |
 | A correctness benchmark against brute force | `PAMI.benchmark`, CI workflow `correctness-benchmark.yml` |

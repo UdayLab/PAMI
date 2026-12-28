@@ -57,3 +57,4 @@ You need not convert it yourself. PAMI proposes the steps, and you approve or re
 
 - [baskets.csv](../files/baskets.csv) and [sales.csv](../files/sales.csv): the small shop of these pages
 - [Datasets](datasets.md): well-known research databases, downloaded by name
+- [Make synthetic data](synthetic.md): a database of any size, also with times, places and degrees

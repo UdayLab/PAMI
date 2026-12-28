@@ -35,6 +35,11 @@ class FuzzyDatabase:
 
     See Also
     --------
+    PAMI.extras.syntheticDataGenerator.fuzzyTemporalDatabase.FuzzyTemporalDatabase : With timestamps.
+    PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTransactionalDatabase.FuzzyGeoReferentialTransactionalDatabase :
+        With places as items.
+    PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTemporalDatabase.FuzzyGeoReferentialTemporalDatabase : With
+        timestamps, and places as items.
     PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : Crisp transactional databases.
     PAMI.extras.fuzzyTransformation.transactionalToFuzzy.transactionalToFuzzy : Fuzzy database from quantities.
 
@@ -80,7 +85,11 @@ class FuzzyDatabase:
         pandas.DataFrame
             Columns ``Transactions`` (list of str, the items) and ``fuzzyValues`` (list of float, the memberships in the same order).
         """
-        rng = Random(self.seed)
+        self._transactions = self._generate(Random(self.seed))
+        return self._transactions
+
+    def _generate(self, rng):
+        """The database as a data frame, drawn with the generator ``rng``; a subclass adds its columns here."""
         item_ids = range(1, self.numItems + 1)
         rows = []
         for _ in range(self.databaseSize):
@@ -88,8 +97,9 @@ class FuzzyDatabase:
             items = [str(item) for item in rng.sample(item_ids, size)]
             memberships = [rng.randint(1, 1000) / 1000 for _ in items]
             rows.append((items, memberships))
-        self._transactions = pd.DataFrame(rows, columns=['Transactions', 'fuzzyValues'])
-        return self._transactions
+        # subclasses draw the places and the timestamps from sources of their own, so that neither changes the other
+        self._placeSeed, self._timeSeed = rng.getrandbits(64), rng.getrandbits(64)
+        return pd.DataFrame(rows, columns=['Transactions', 'fuzzyValues'])
 
     def save(self, filename):
         """Write the generated transactions to a file in the PAMI fuzzy format.
@@ -108,7 +118,7 @@ class FuzzyDatabase:
         if self._transactions is None:
             raise ValueError("Call create() before save()")
         with open(filename, 'w', encoding='utf-8') as output:
-            for items, memberships in self._transactions.itertuples(index=False, name=None):
-                labels = '\t'.join(items)
+            for *timestamp, items, memberships in self._transactions.itertuples(index=False, name=None):
+                labels = '\t'.join([*map(str, timestamp), *items])       # only temporal databases have a timestamp
                 values = '\t'.join(map(str, memberships))
                 output.write(f'{labels}:{values}\n')
