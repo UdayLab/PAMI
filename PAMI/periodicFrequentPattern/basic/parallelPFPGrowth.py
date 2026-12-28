@@ -27,6 +27,7 @@ import pandas as pd
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
+from PAMI._thresholds import proportion as _proportion
 
 # from PAMI.periodicFrequentPattern.basic
 #import abstract as _ab
@@ -665,11 +666,11 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (size * value)
+            value = _proportion(value, size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (size * value)
+                value = _proportion(value, size)
             else:
                 value = int(value)
         return value

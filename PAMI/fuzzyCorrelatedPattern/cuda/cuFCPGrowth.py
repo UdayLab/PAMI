@@ -24,6 +24,7 @@ from PAMI.fuzzyCorrelatedPattern.cuda import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._thresholds import proportion as _proportion
 # import abstract as _ab
 
 
@@ -363,11 +364,11 @@ class cuFCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbLen * value)
+            value = _proportion(value, self._dbLen)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbLen * value)
+                value = _proportion(value, self._dbLen)
             else:
                 value = int(value)
         return value

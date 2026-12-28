@@ -27,6 +27,7 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 def _convert(value, size):
@@ -41,7 +42,7 @@ def _convert(value, size):
     if isinstance(value, str):
         value = float(value) if '.' in value else int(value)
     if isinstance(value, float):
-        return size * value
+        return _proportion(value, size)
     return value
 
 

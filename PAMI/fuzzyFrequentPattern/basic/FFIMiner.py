@@ -27,6 +27,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 
 class FFIMiner(_ab._fuzzyFrequentPatterns):
@@ -312,11 +313,11 @@ class FFIMiner(_ab._fuzzyFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbLen * value)
+            value = _proportion(value, self._dbLen)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbLen * value)
+                value = _proportion(value, self._dbLen)
             else:
                 value = int(value)
         return value

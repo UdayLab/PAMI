@@ -24,6 +24,7 @@ from PAMI.weightedFrequentPattern.basic import abstract as _fp
 from typing import List, Dict, Tuple, Union, Generator
 import pandas as pd
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 _fp._sys.setrecursionlimit(20000)
@@ -507,11 +508,11 @@ class WFIM(_fp._weightedFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self.__Database) * value)
+            value = _proportion(value, len(self.__Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self.__Database) * value)
+                value = _proportion(value, len(self.__Database))
             else:
                 value = int(value)
         return value

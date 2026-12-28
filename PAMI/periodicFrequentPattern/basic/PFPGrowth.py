@@ -27,6 +27,7 @@ from typing import Dict, Tuple
 import pandas as pd
 import numpy as np
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 class _Node(object):
@@ -327,11 +328,11 @@ class PFPGrowth(_ab._periodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (size * value)
+            value = _proportion(value, size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (size * value)
+                value = _proportion(value, size)
             else:
                 value = int(value)
         return value

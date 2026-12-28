@@ -27,6 +27,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
+from PAMI._thresholds import proportion as _proportion
 
 
 def _baseItem(label: str) -> str:
@@ -365,10 +366,10 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbLen * value)
+            value = _proportion(value, self._dbLen)
         if type(value) is str:
             if '.' in value:
-                value = (self._dbLen * float(value))
+                value = _proportion(float(value), self._dbLen)
             else:
                 value = int(value)
         return value

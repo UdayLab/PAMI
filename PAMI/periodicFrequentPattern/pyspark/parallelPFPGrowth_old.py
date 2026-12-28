@@ -55,6 +55,7 @@ from pyspark import SparkContext, SparkConf
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
+from PAMI._thresholds import proportion as _proportion
 
 _maxPer = float()
 _minSup = float()
@@ -615,11 +616,11 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self.__Database) * value)
+            value = _proportion(value, len(self.__Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self.__Database) * value)
+                value = _proportion(value, len(self.__Database))
             else:
                 value = int(value)
         return value

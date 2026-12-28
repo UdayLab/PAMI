@@ -31,6 +31,7 @@ from PAMI.periodicFrequentPattern.topk.kPFPMiner import abstract as _ab
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(lno='_lno')
@@ -386,11 +387,11 @@ class kPFPMiner(_ab._periodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = _proportion(value, len(self._Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = ((len(self._Database)) * value)
+                value = _proportion(value, len(self._Database))
             else:
                 value = int(value)
         return value

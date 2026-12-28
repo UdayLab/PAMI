@@ -26,6 +26,7 @@ from PAMI.fuzzyFrequentPattern.cuda import abstract as _ab
 
 from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
+from PAMI._thresholds import proportion as _proportion
 
 
 class cuMFFIMiner(_ab._fuzzyFrequentPatterns):
@@ -306,7 +307,7 @@ class cuMFFIMiner(_ab._fuzzyFrequentPatterns):
         if isinstance(value, float):
             if value > 1:
                 raise ValueError('A float minSup must be a proportion no greater than 1')
-            return value * self._dbLen
+            return _proportion(value, self._dbLen)
         return value
 
     def _baseItem(self, label):

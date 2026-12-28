@@ -26,6 +26,7 @@ from PAMI.recurringPattern.basic import abstract as _ab
 import pandas as pd
 from PAMI.recurringPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
@@ -649,11 +650,11 @@ class RPGrowth(_ab._recurringPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = _proportion(value, len(self._Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = _proportion(value, len(self._Database))
             else:
                 value = int(value)
         return value

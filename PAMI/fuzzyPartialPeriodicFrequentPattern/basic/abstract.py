@@ -66,6 +66,7 @@ from PAMI import _databaseIO as _dbIO
 from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
+from PAMI._thresholds import proportion as _proportion
 
 
 class _FuzzyList:
@@ -236,7 +237,7 @@ class _fuzzyPartialPeriodicFrequentPatterns(_TabularPatternMiner):
         if isinstance(value, str):
             value = float(value) if '.' in value else int(value)
         if isinstance(value, float):
-            return value * total
+            return _proportion(value, total)
         return value
 
     # ------------------------------------------------------- term selection

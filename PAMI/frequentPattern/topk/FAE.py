@@ -28,6 +28,7 @@ from typing import Dict, List, Sequence, Tuple
 
 from PAMI.frequentPattern import _tidsets
 from PAMI.frequentPattern._miner import EncodedDatabase, FrequentPatternMiner, Pattern, TextSaveMixin
+from PAMI._thresholds import proportion as _proportion
 
 
 class _ItemDatabase(EncodedDatabase):
@@ -256,9 +257,9 @@ class FAE(TextSaveMixin, FrequentPatternMiner):
         Only a value of type exactly int, float or str is converted, as FAE has always done.
         """
         if type(value) is float:
-            value = numberOfTransactions * value
+            value = _proportion(value, numberOfTransactions)
         elif type(value) is str:
-            value = numberOfTransactions * float(value) if '.' in value else int(value)
+            value = _proportion(float(value), numberOfTransactions) if '.' in value else int(value)
         self._k = value
         return value
 

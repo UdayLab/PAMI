@@ -32,6 +32,7 @@ import pandas as pd
 import numpy as np
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 class _Node(object):
     """
@@ -333,11 +334,11 @@ class PPPGrowth(_abstract._partialPeriodicPatterns):
             value = int(value)
         # a float is a fraction of the number of transactions (rows), not of the last timestamp
         if type(value) is float:
-            value = (size * value)
+            value = _proportion(value, size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (size * value)
+                value = _proportion(value, size)
             else:
                 value = int(value)
         return value
