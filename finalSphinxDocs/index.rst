@@ -33,36 +33,48 @@ PAMI: Pattern Mining in Python
    miner.mine()
    patterns = miner.getPatternsAsDataFrame()          # one row per pattern, with its support
 
-.. grid:: 1 2 2 2
+.. grid:: 1 2 2 3
    :gutter: 3
 
    .. grid-item-card:: Getting started
       :link: getting_started/index
       :link-type: doc
+      :class-card: pami-blue
 
       Install PAMI and mine your first patterns in five minutes, or follow the tutorial for your group.
+
+   .. grid-item-card:: Learn in pictures
+      :link: learn/index
+      :link-type: doc
+      :class-card: pami-violet
+
+      New to pattern mining? Animations explain the ideas, the algorithms, synthetic data and statistics.
 
    .. grid-item-card:: User guide
       :link: user_guide/index
       :link-type: doc
+      :class-card: pami-green
 
       The pattern models, the formats of the databases, and how to choose an algorithm.
 
    .. grid-item-card:: Patterns in pictures
       :link: user_guide/patterns
       :link-type: doc
+      :class-card: pami-orange
 
       One picture for every pattern type: the data, the algorithm and the result.
 
    .. grid-item-card:: API reference
       :link: api/index
       :link-type: doc
+      :class-card: pami-teal
 
       Every algorithm, with an interactive picture, its parameters, definitions, references and a runnable example.
 
    .. grid-item-card:: Contributing
       :link: contributing/index
       :link-type: doc
+      :class-card: pami-pink
 
       Add an algorithm, and document it with the PAMI docstring template.
 
@@ -86,6 +98,7 @@ If PAMI helps your research, please cite:
    :maxdepth: 2
 
    getting_started/index
+   learn/index
    user_guide/index
    api/index
    contributing/index

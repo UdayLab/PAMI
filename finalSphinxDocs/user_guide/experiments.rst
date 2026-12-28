@@ -68,6 +68,8 @@ transaction, the item and the value.
 Statistics of a database
 ------------------------
 
+(:doc:`../learn/statistics` explains the numbers with animations.)
+
 The thresholds depend on the size and the density of the database and on the supports of its items. The classes of
 ``PAMI.extras.dbStats`` report them for transactional, temporal, utility, fuzzy, uncertain, sequential and
 geo-referenced databases:
@@ -87,6 +89,8 @@ the lengths of the transactions.
 
 Synthetic databases
 -------------------
+
+(:doc:`../learn/synthetic` shows all kinds of synthetic data with animations.)
 
 ``PAMI.extras.syntheticDataGenerator`` generates databases of a chosen size, for example to study how the runtime of an
 algorithm grows. The database below has 1,000 transactions with 10 of 100 items on average:

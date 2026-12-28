@@ -23,6 +23,7 @@ Not sure? Begin one group lower. Every page ends with the point at which you can
 |---|---|
 | [Setup](setup.md) | install, start and update PAMI, step by step; no installation with Google Colab |
 | [Beginner](beginner.md), [Intermediate](intermediate.md), [Master](master.md), [Expert](expert.md) | the four tutorials |
+| [Learn in pictures](https://pami-1.readthedocs.io/en/latest/learn/index.html) | animations of the ideas, the algorithms, synthetic data and statistics |
 | [Pattern gallery](patterns.md) | one picture for every pattern type |
 | [Exercises](exercises.md) | ten questions with solutions, for self-study or for a class |
 | [Help](help.md) | error messages and their remedies, and a small dictionary |

@@ -13,3 +13,5 @@ Getting started
 
    install
    quickstart
+
+Is pattern mining new to you? Begin with :doc:`../learn/index`.

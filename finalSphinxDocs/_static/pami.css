@@ -1,7 +1,9 @@
 /* PAMI documentation: small adjustments to the PyData Sphinx theme. */
-:root {
+html[data-theme="light"], :root {
   --pst-color-primary: #1f5fbf;
-  --pst-color-secondary: #1f5fbf;
+  --pst-color-secondary: #6a2be0;
+  --pst-color-link: #1f5fbf;
+  --pst-color-link-hover: #6a2be0;
 }
 html[data-theme="dark"] {
   --pst-color-primary: #7fa8e8;
@@ -50,3 +52,29 @@ html[data-theme="dark"] .pami-picture { --ink: #eef1ff; --soft: #b9c1ec; --card:
 .pami-graphs { display: flex; flex-wrap: wrap; gap: .4rem; } .pami-graphs figure { margin: 0; width: 8.5rem; text-align: center; } .pami-graphs figcaption { font-size: .72rem; color: var(--soft); }
 .pami-graphs line { stroke: var(--soft); stroke-width: 2; } .pami-graphs circle { fill: var(--on); } .pami-graphs text { fill: var(--ink); font-size: 11px; text-anchor: middle; } .pami-graphs .vertex { fill: #fff; font-weight: 700; }
 @media (max-width: 760px) { .pami-picture { grid-template-columns: minmax(0, 1fr); } .pami-picture .pami-data::after, .pami-picture .pami-call::after { right: 48%; top: auto; bottom: -1.25rem; border: .6rem solid transparent; border-top-color: #fff; border-bottom: 0; } }
+
+/* coloured cards: the landing page and the chapter "Learn in pictures" */
+.pami-hero h1 { background: linear-gradient(95deg, #1557e6, #6a2be0 55%, #d42a92); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html[data-theme="dark"] .pami-hero h1 { background-image: linear-gradient(95deg, #6fe9ff, #9db4ff 45%, #ff9bf0); }
+[class*="pami-"].sd-card { border: 0; border-top: 7px solid; border-image: var(--band) 1; background-image: linear-gradient(170deg, var(--tint), transparent 80%) !important; box-shadow: 0 4px 14px #1b147026; transition: transform .15s; }
+[class*="pami-"].sd-card .sd-card-body { background: none !important; }
+[class*="pami-"].sd-card:hover { transform: translateY(-3px); }
+@media (prefers-reduced-motion: reduce) { [class*="pami-"].sd-card { transition: none; } }
+.pami-blue.sd-card { --tint: rgba(34, 130, 255, .20); --band: linear-gradient(90deg, #22a7ff, #1557e6); }
+.pami-violet.sd-card { --tint: rgba(140, 80, 255, .20); --band: linear-gradient(90deg, #a26bff, #6a2be0); }
+.pami-green.sd-card { --tint: rgba(30, 180, 100, .20); --band: linear-gradient(90deg, #25c46f, #0a8a4a); }
+.pami-orange.sd-card { --tint: rgba(255, 160, 40, .20); --band: linear-gradient(90deg, #ffb13d, #ef7a11); }
+.pami-pink.sd-card { --tint: rgba(255, 80, 170, .20); --band: linear-gradient(90deg, #ff6fc0, #d42a92); }
+.pami-teal.sd-card { --tint: rgba(20, 190, 185, .20); --band: linear-gradient(90deg, #1fcfc4, #07898f); }
+.bd-article figure img { border-radius: 14px; }
+/* the exercise on minSup (learn/ideas, pami-try.js) */
+.pami-try { margin: 1rem 0 1.5rem; padding: 1.1rem; border-radius: 16px; color: #f6f7ff; background: linear-gradient(120deg, #0a3f9e, #2b1e8a 55%, #7a22c2); }
+.pami-try .parts { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.2rem; }
+.pami-try .receipt { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-bottom: .4rem; }
+.pami-try .receipt b { width: 1rem; font-size: .9rem; }
+.pami-try button { padding: .1rem .5rem; border: 1px solid #aebcff; border-radius: 1rem; background: none; color: #dfe5ff; font-size: .8rem; cursor: pointer; }
+.pami-try button[aria-pressed="true"] { background: #fff; border-color: #fff; color: #17145e; font-weight: 700; }
+.pami-try label { display: block; margin-bottom: .7rem; font-weight: 700; } .pami-try input { width: 100%; accent-color: #ff9bf0; }
+.pami-try li { display: flex; justify-content: space-between; margin: 0 0 .25rem; padding: .1rem .7rem; border-radius: 8px; background: #fff; color: #17145e; font-size: .88rem; }
+.pami-try ul { margin: 0; padding: 0; list-style: none; max-height: 21rem; overflow-y: auto; } .pami-try p { margin: 0 0 .4rem; }
+@media (max-width: 760px) { .pami-try .parts { grid-template-columns: minmax(0, 1fr); } }
