@@ -1,0 +1,26 @@
+:root, [data-md-color-scheme="default"] { --md-primary-fg-color: #1b1e8a; --md-primary-fg-color--light: #3b46c4; --md-primary-fg-color--dark: #0f1258;
+  --md-primary-bg-color: #fff; --md-accent-fg-color: #6a2be0; --md-typeset-a-color: #1f5fbf; }
+[data-md-color-scheme="slate"] { --md-hue: 235; --md-primary-fg-color: #171d66; --md-primary-bg-color: #fff; --md-accent-fg-color: #b9a0ff; --md-typeset-a-color: #8fb4ff; }
+.md-header, .md-tabs { background: linear-gradient(95deg, #0a3f9e, #2b1e8a 55%, #7a22c2); }
+.md-typeset { font-size: .82rem; }
+.md-typeset img { border-radius: 12px; }
+.md-typeset .grid { grid-gap: .7rem; }
+.md-typeset .grid.cards > ul > li { border-radius: 14px; border-width: 1.5px; }
+.md-typeset .grid.cards > ul > li:hover { border-color: var(--md-accent-fg-color); }
+.pami-hero { padding: 1.6rem 1.5rem 1.4rem; border-radius: 18px; color: #fff; background: radial-gradient(420px 260px at 100% 100%, #b832ff 0, transparent 72%),
+  radial-gradient(420px 260px at 0 100%, #0a8fe0 0, transparent 70%), linear-gradient(120deg, #0a1550, #1b1470 55%, #41128a); }
+.md-typeset .pami-hero h1 { margin: 0 0 .5rem; color: #fff; font-weight: 800; font-size: 1.75rem; line-height: 1.2; }
+.pami-hero p { margin: .4rem 0; font-size: .92rem; }
+.md-typeset .pami-hero .md-button { margin: .5rem .4rem 0 0; color: #fff; border-color: #ffffffa0; border-radius: 24px; }
+.md-typeset .pami-hero .md-button--primary { color: #1b1470; background: #fff; border-color: #fff; }
+.md-typeset .headerlink { font-size: .7em; }
+.md-typeset figcaption { max-width: none; font-size: .72rem; }
+.md-header, .md-tabs, .md-header .md-source, .md-header__title, .md-header__button, .md-header .md-search__button, .md-tabs__link { color: #fff; }
+.md-tabs__link { opacity: .82; } .md-tabs__item--active .md-tabs__link, .md-tabs__link:hover { color: #fff; opacity: 1; }
+.md-header .md-search__button { background: #ffffff26; } .md-tabs__item--active { border-color: #fff; }
+.md-typeset .pami-hero .md-button { border: 1.5px solid #ffffffa0; }
+.pami-wide { text-align: center; } .md-typeset .pami-wide img { max-width: min(100%, 44rem); }
+.md-grid { max-width: 76rem; }
+.md-typeset pre > code { font-size: .72rem; }
+@media (min-width: 45rem) { .md-typeset .grid.cards { grid-template-columns: repeat(2, 1fr) !important; } }
+.md-content:has(.pami-hero) .md-content__button { display: none; }

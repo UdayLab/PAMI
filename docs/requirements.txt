@@ -1,0 +1,2 @@
+# The generator of the website, see tools/docs/build_site.py. It needs Python 3.11 or later.
+zensical==0.1.8
