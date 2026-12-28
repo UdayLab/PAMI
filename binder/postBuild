@@ -1,0 +1,5 @@
+#!/bin/bash
+# Binder runs this from the root of the repository, to install PAMI with the dependencies that setup.py declares.
+# There is no requirements.txt here: Dependabot cannot read a list that contains the repository itself.
+set -e
+pip install --no-cache-dir .
