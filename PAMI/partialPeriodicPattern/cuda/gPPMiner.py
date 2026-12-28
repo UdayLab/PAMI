@@ -70,6 +70,7 @@ from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(Patterns='_patterns', bitsToGen='_bitsToGen', bvnb='_bvnb', filePath='_filePath',
@@ -308,7 +309,7 @@ class gPPMiner(_PatternMiner):
         if type(value) is str:
             value = float(value) if '.' in value else int(value)
         if type(value) is float:
-            value = base * value
+            value = _proportion(value, base)
         return value
 
     def __getPeriodicSupport(self, array):

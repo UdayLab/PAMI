@@ -2,6 +2,9 @@
 
 The changes of each release of PAMI, the newest first.
 
+- **Unreleased**
+  - **Lost patterns at a proportional threshold.** A threshold given as a proportion, such as `minSup=0.07` of 100 transactions, became 7.000000000000001 through the rounding of floating point, so that the miners lost every pattern whose support was exactly 7. The product is now exact wherever it is a whole number (`PAMI._thresholds.proportion`), in 100 modules of the miners and in the definitions of `PAMI.agent`.
+
 - **Version 2026.12.26.1**
   - **README.** The library with its agent and chats is presented as PAMI Agent-AI, with a new banner and its robot, recorded runs of the agent, the quick start and the browser chat, and pictures of the main ideas, all rendered by `tools/docs/readme_images.py`. The package is still called `pami`.
   - **Tutorial.** The new folder [`tutorial`](tutorial/README.md) has a setup guide and one page for each of four groups (beginners, intermediate users, masters and experts), with animations, practice data, notebooks for Google Colab, a gallery of all 47 pattern types, exercises with solutions, help and a cheat sheet. A test runs every example.

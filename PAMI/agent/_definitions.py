@@ -22,6 +22,7 @@ import time
 from fractions import Fraction
 
 from PAMI import constraints
+from PAMI._thresholds import proportion
 from PAMI.agent._execute import canonicalParameters
 from PAMI.agent._profile import blankLinesAreTransactions
 
@@ -485,10 +486,10 @@ class Model:
         if isinstance(value, float) and name != "relativePS":
             kind = constraints.rule(self.entry["id"], name).kind
             if kind == "countOrFraction":
-                return value * self.size
+                return proportion(value, self.size)
             if kind == "duration":
-                return value * (self.size if constraints.durationBase(self.entry["id"], name) == "transactions"
-                                else self.last)
+                return proportion(value, self.size if constraints.durationBase(self.entry["id"], name) ==
+                                  "transactions" else self.last)
         return value
 
     def canonical(self, pattern):
@@ -575,7 +576,7 @@ class ItemModel(Model):
         files = self.parameters
         self.weights = _pairsOfFile(files["wFile"], self.sep) if "wFile" in files else {}
         if "MIS" in files:
-            self.MIS = {item: value * self.size if isinstance(value, float) else value
+            self.MIS = {item: proportion(value, self.size) if isinstance(value, float) else value
                         for item, value in _pairsOfFile(files["MIS"], self.sep).items()}
             self.columns = {item: column for item, column in self.columns.items() if item in self.MIS}
         self.neighbours = None

@@ -27,6 +27,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.localPeriodicPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 def _rowsOfBits(bits: int) -> List[int]:
     """
@@ -419,7 +420,7 @@ class LPPGrowth(_ab._localPeriodicPatterns):
         if type(value) is str:
             value = float(value) if '.' in value else int(value)
         if type(value) is float:
-            value = len(self.__times) * value
+            value = _proportion(value, len(self.__times))
         return value
 
     def __createTimeline(self) -> Dict[str, List[int]]:

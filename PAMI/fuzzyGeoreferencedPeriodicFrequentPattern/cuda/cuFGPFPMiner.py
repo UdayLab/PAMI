@@ -29,6 +29,7 @@ from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
+from PAMI._thresholds import proportion as _proportion
 
 
 class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
@@ -426,11 +427,11 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbLen * value)
+            value = _proportion(value, self._dbLen)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbLen * value)
+                value = _proportion(value, self._dbLen)
             else:
                 value = int(value)
         return value

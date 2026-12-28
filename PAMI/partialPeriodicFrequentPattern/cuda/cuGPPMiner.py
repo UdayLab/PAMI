@@ -37,6 +37,7 @@ from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(arraySize='_arraySize', supportAndPeriod='_supportAndPeriod')
@@ -309,11 +310,11 @@ class cuGPPMiner(partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbSize * value)
+            value = _proportion(value, self._dbSize)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbSize * value)
+                value = _proportion(value, self._dbSize)
             else:
                 value = int(value)
         return value

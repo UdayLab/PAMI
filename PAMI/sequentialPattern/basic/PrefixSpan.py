@@ -30,6 +30,7 @@ import re
 _ab._sys.setrecursionlimit(10000)
 
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 class PrefixSpan(_ab._sequentialPatterns):
@@ -263,11 +264,11 @@ class PrefixSpan(_ab._sequentialPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = _proportion(value, len(self._Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = _proportion(value, len(self._Database))
             else:
                 value = int(value)
         return value

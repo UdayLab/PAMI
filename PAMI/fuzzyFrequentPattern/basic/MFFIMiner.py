@@ -23,6 +23,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 import math
 from PAMI.fuzzyFrequentPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 class _FuzzyList:
@@ -290,7 +291,7 @@ class MFFIMiner(_ab._fuzzyFrequentPatterns):
         if isinstance(value, float):
             if value > 1:
                 raise ValueError('A float minSup must be a proportion no greater than 1')
-            return value * self._dbLen
+            return _proportion(value, self._dbLen)
         return value
 
     def _baseItem(self, label):

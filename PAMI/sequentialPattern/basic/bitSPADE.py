@@ -30,6 +30,7 @@ from PAMI.sequentialPattern.basic import abstract as _ab
 _ab._sys.setrecursionlimit(10000)
 
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
+from PAMI._thresholds import proportion as _proportion
 
 
 class bitSPADE(_ab._sequentialPatterns):
@@ -258,11 +259,11 @@ class bitSPADE(_ab._sequentialPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = _proportion(value, len(self._Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = _proportion(value, len(self._Database))
             else:
                 value = int(value)
         return value

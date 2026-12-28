@@ -7,6 +7,7 @@ from PAMI.subgraphMining.basic import abstract as _ab
 
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(current_edge_label='_currentEdgeLabel', current_label='_currentLabel',
@@ -313,7 +314,7 @@ class GSpan(_ab._gSpan):
         if isinstance(value, str):
             value = float(value) if '.' in value else int(value)
         if isinstance(value, float):
-            return _ab.math.ceil(value * size)
+            return _ab.math.ceil(_proportion(value, size))
         return value
 
     def _subgraphLines(self, subgraph):

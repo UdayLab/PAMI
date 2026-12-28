@@ -12,6 +12,7 @@ import functools
 import inspect
 import math
 import re
+from fractions import Fraction
 
 from PAMI import _databaseIO as _dbIO
 from PAMI.constraints import InvalidParameterError
@@ -216,3 +217,24 @@ def checkingThresholds(init, names=None):
 
     checked._checksThresholds = True
     return checked
+
+
+def proportion(value, size):
+    """The product of a threshold given as a proportion and the size it refers to, such as a number of transactions.
+
+    The threshold means the decimal number that the user has written. In floating point, ``0.07 * 100`` is
+    7.000000000000001, so that a pattern with the support 7 would be lost. If the exact product is a whole number,
+    it is therefore returned without a rounding error, as a float; otherwise the result is ``value * size``.
+
+    Examples
+    --------
+    >>> from PAMI._thresholds import proportion
+    >>> 0.07 * 100, proportion(0.07, 100), proportion(0.5, 5)
+    (7.000000000000001, 7.0, 2.5)
+    """
+    product = value * size
+    if isinstance(value, float) and math.isfinite(product):
+        exact = Fraction(repr(value)) * Fraction(size)
+        if exact.denominator == 1:
+            return float(exact.numerator)
+    return product
