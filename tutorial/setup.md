@@ -43,7 +43,7 @@ Copy these lines one by one. The first two make a private folder for PAMI, so th
 ```bat
 py -m venv pami-env
 pami-env\Scripts\activate
-python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip
+python -m pip install pami
 ```
 
 **macOS and Linux**
@@ -51,7 +51,7 @@ python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zi
 ```bash
 python3 -m venv pami-env
 source pami-env/bin/activate
-python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip
+python -m pip install pami
 ```
 
 ![Animation: the three commands are typed in a terminal, and PAMI answers that it is ready](images/setup.gif)
@@ -60,7 +60,7 @@ python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zi
 
 The last command downloads several packages and can take some minutes. After the second command, `(pami-env)` stands at the beginning of the line: this shows that the private folder is in use.
 
-> **Why this long address?** It installs the newest PAMI, with the chat and the agent that the beginner and master tutorials use. From version 2026.12.26.1 on, `python -m pip install pami` will do the same; until that version is on [PyPI](https://pypi.org/project/pami/), it installs an older PAMI without them.
+> **Did you install PAMI before?** The agent and the chat come with version 2026.12.26.1 or later. `python -m pip install --upgrade pami` gets the newest version from [PyPI](https://pypi.org/project/pami/).
 
 ## Step 4: check and start
 
@@ -95,7 +95,7 @@ Open a terminal and type only the second line of step 3 (`pami-env\Scripts\activ
 | You want to | Type |
 |---|---|
 | see your version | `python -m pip show pami` |
-| get the newest version | `python -m pip install --upgrade --force-reinstall --no-deps https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip` |
+| get the newest version | `python -m pip install --upgrade pami` |
 | remove PAMI | delete the folder `pami-env` |
 
 ## Optional extras
