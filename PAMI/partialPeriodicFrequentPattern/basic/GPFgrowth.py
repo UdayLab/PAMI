@@ -86,6 +86,7 @@ class _Node(object):
 
 
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(oFile='_oFile', runTime='_runTime')
@@ -304,11 +305,11 @@ class GPFgrowth(partialPeriodicPatterns):
             value = int(value)
         # a float is a fraction of the number of transactions (rows), for minSup and maxPer alike
         if type(value) is float:
-            value = (len(self.__Database) * value)
+            value = _proportion(value, len(self.__Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self.__Database) * value)
+                value = _proportion(value, len(self.__Database))
             else:
                 value = int(value)
         return value

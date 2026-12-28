@@ -31,6 +31,7 @@ from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(arraySize='_arraySize', supportAndPeriod='_supportAndPeriod')
@@ -293,7 +294,7 @@ class gdscuGPPMiner(_ab._partialPeriodicPatterns):
         if type(value) is str:
             value = float(value) if '.' in value else int(value)
         if type(value) is float:
-            value = base * value
+            value = _proportion(value, base)
         return value
 
     @staticmethod

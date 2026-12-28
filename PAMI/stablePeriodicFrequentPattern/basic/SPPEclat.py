@@ -27,6 +27,7 @@ from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
 
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 
 class SPPEclat(_ab._stablePeriodicFrequentPatterns):
@@ -284,11 +285,11 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = _proportion(value, len(self._Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = _proportion(value, len(self._Database))
             else:
                 value = int(value)
         return value

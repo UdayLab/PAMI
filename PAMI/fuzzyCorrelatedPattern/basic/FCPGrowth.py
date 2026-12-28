@@ -8,6 +8,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
+from PAMI._thresholds import proportion as _proportion
 
 
 class _FFList:
@@ -426,11 +427,11 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._transactions) * value)
+            value = _proportion(value, len(self._transactions))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._transactions) * value)
+                value = _proportion(value, len(self._transactions))
             else:
                 value = int(value)
         return value

@@ -53,6 +53,7 @@ from operator import add as _add
 from PAMI.frequentPattern import _tidsets
 from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _sparkStorage as _storage
+from PAMI._thresholds import proportion as _proportion
 
 try:
     from pyspark.accumulators import AccumulatorParam as _AccumulatorParam
@@ -1389,9 +1390,9 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
         if type(value) is int:
             return value
         if type(value) is float:
-            return self._dbSize * value
+            return _proportion(value, self._dbSize)
         if type(value) is str:
-            return self._dbSize * float(value) if '.' in value else int(value)
+            return _proportion(float(value), self._dbSize) if '.' in value else int(value)
         raise TypeError("minSup must be int, float or str")
 
     def _readTransactions(self, sc):

@@ -26,6 +26,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilityFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 class _Transaction:
@@ -559,11 +560,11 @@ class HUFIM(_ab._utilityPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._dataset.getTransactions()) * value)
+            value = (_proportion(value, len(self._dataset.getTransactions())))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._dataset.getTransactions()) * value)
+                value = (_proportion(value, len(self._dataset.getTransactions())))
             else:
                 value = int(value)
         return value

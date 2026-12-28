@@ -206,7 +206,11 @@ def test_validation_detects_wrong_result(tmp_path, database):
     entry = __import__("PAMI.agent._registry", fromlist=["registry"]).registry()[result.algorithm]
     execute = lambda a, d, p, o: _execute.run(a, d, p, o, "\t", 60, 4096)
     check = _validate.validate(entry, bad, database, {"minSup": 0.2}, tmp_path, execute)
-    assert check["status"] == "failed"
+    assert check["status"] == "failed" and check["certificate"] == "refuted"
+    proof = next(c for c in check["checks"] if c["check"] == "certificate")
+    assert proof["faults"] == {"missing": 1, "extra": 0, "different": 1}
+    check = _validate.validate(entry, bad, database, {"minSup": 0.2}, tmp_path, execute, certifySeconds=0)
+    assert check["status"] == "failed" and check["certificate"] == "none"
     # completeness reruns the algorithm, which is correct, so only the checks of the reported patterns fail
     assert {c["check"] for c in check["checks"] if not c["passed"]} >= {"measures", "neighbours"}
 
@@ -664,7 +668,7 @@ def test_manual_mode_gates_the_validation_runs(tmp_path, database):
     assert "for the validation?" in asked[2]
     # refused: only the checks that run no algorithm, and the status is partial with the reason
     asked = []
-    agent = PAMIAgent(policy=Policy(autonomy="manual", trialSeconds=60), folder=tmp_path / "refused",
+    agent = PAMIAgent(policy=Policy(autonomy="manual", trialSeconds=60, certifySeconds=0), folder=tmp_path / "refused",
                       approve=_approveExceptValidation(asked))
     result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
     assert result.state == "COMPLETED" and len(asked) == 3
@@ -750,7 +754,7 @@ def test_terminal_help_names_every_gated_step(capsys):
 
 @pytest.mark.parametrize("minSup", [401, 10 ** 12])
 def test_a_minsup_above_the_number_of_transactions_is_validated(tmp_path, database, minSup):
-    agent, _ = _agent(tmp_path, autonomy="full")
+    agent, _ = _agent(tmp_path, autonomy="full", certifySeconds=0)
     result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": minSup}})
     assert result.state == "COMPLETED" and result.run["patterns"] == 0, result.reason
     assert result.validation["status"] == "validated"

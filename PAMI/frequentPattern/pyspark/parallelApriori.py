@@ -25,6 +25,7 @@ from PAMI.frequentPattern.pyspark import abstract as _ab
 
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
+from PAMI._thresholds import proportion as _proportion
 
 
 class parallelApriori(_ab._frequentPatterns):
@@ -388,11 +389,11 @@ class parallelApriori(_ab._frequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._lno * value)
+            value = _proportion(value, self._lno)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._lno * value)
+                value = _proportion(value, self._lno)
             else:
                 value = int(value)
         return value
