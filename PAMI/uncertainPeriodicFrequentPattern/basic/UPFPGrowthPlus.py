@@ -159,12 +159,9 @@ class _Tree(object):
         :type tid : list
         """
         currentNode = self.root
-        k = 0
         for i in range(len(transaction)):
-            k += 1
             if transaction[i].item not in currentNode.children:
                 newNode = _Node(transaction[i].item, {})
-                newNode.k = k
                 newNode.secondProbability = transaction[i].probability
                 l1 = i - 1
                 temp = []
@@ -184,7 +181,6 @@ class _Tree(object):
             else:
                 currentNode = currentNode.children[transaction[i].item]
                 currentNode.secondProbability = max(transaction[i].probability, currentNode.secondProbability)
-                currentNode.k = k
                 l1 = i - 1
                 temp = []
                 while l1 >= 0:
@@ -197,68 +193,59 @@ class _Tree(object):
                     currentNode.probability += nn
         currentNode.TimeStamps = currentNode.TimeStamps + tid
 
-    def addConditionalPatterns(self, transaction, tid, sup, probability):
+    def addConditionalPatterns(self, path, timeStamps, cap):
         """
-        Constructing conditional tree from prefixPaths
+        Inserts one path of a conditional pattern base into the conditional tree
 
-        :param transaction : it represents the one transaction in database
-        :type transaction : list
-        :param tid : timestamps of a pattern or transaction in tree
-        :param tid : list
-        :param sup : support of prefixPath taken at last child of the path
-        :type sup : int
-        :para probability : highest existential probability value among all periodic-frequent items
-        :type probability : list
+        :param path : the items of the path with their largest probabilities, in the order of the tree
+        :type path : list of (item, probability)
+        :param timeStamps : timestamps of the transactions of the path
+        :type timeStamps : list
+        :param cap : the bound of the path (see conditionalPatterns)
+        :type cap : float
         """
         currentNode = self.root
-        k = 0
-        for i in range(len(transaction)):
-            k += 1
-            if transaction[i] not in currentNode.children:
-                newNode = _Node(transaction[i], {})
-                newNode.k = k
-                newNode.probability = sup
+        for item, probability in path:
+            if item not in currentNode.children:
+                newNode = _Node(item, {})
+                newNode.probability = cap
                 newNode.secondProbability = probability
                 currentNode.addChild(newNode)
-                if transaction[i] in self.summaries:
-                    self.summaries[transaction[i]].append(newNode)
-                else:
-                    self.summaries[transaction[i]] = [newNode]
+                self.summaries.setdefault(item, []).append(newNode)
                 currentNode = newNode
             else:
-                currentNode = currentNode.children[transaction[i]]
-                currentNode.k = k
-                currentNode.probability += sup
+                currentNode = currentNode.children[item]
+                currentNode.probability += cap
                 currentNode.secondProbability = max(probability, currentNode.secondProbability)
-        currentNode.TimeStamps = currentNode.TimeStamps + tid
+        currentNode.TimeStamps = currentNode.TimeStamps + timeStamps
 
-    def conditionalPatterns(self, alpha):
+    def conditionalPatterns(self, alpha, length):
         """
-        Generates all the conditional patterns of respective node
+        Generates the conditional pattern base of an item
 
-        :param alpha : it represents the Node in tree
-        :type alpha : Node
+        The cutoff expected support (CES) of a k-pattern multiplies the prefixed item cap of its last item by the
+        probabilities of k - 2 of its other items. The cap stands for the last item and one further item of the
+        pattern, for which the second item of the suffix is taken; hence the probability of alpha enters the bound
+        only if alpha is the third or a later item of the suffix.
+
+        :param alpha : the item
+        :type alpha : str
+        :param length : the number of items of the pattern that ends with alpha, i.e., of the new suffix
+        :type length : int
         """
-        finalPatterns = []
-        finalSets = []
-        sup = []
-        prob = []
-        for i in self.summaries[alpha]:
-            set1 = i.TimeStamps
-            s = i.probability
-            p = i.secondProbability
-            set2 = []
-            while i.parent.item is not None:
-                set2.append(i.parent.item)
-                i = i.parent
-            if len(set2) > 0:
-                set2.reverse()
-                finalPatterns.append(set2)
-                finalSets.append(set1)
-                sup.append(s)
-                prob.append(p)
-        finalPatterns, finalSets, support, prob, info = self.conditionalTransactions(finalPatterns, finalSets, sup, prob)
-        return finalPatterns, finalSets, support, prob, info
+        paths, timeStamps, caps = [], [], []
+        for node in self.summaries[alpha]:
+            cap = node.probability * node.secondProbability if length >= 3 else node.probability
+            path, parent = [], node.parent
+            while parent.item is not None:
+                path.append((parent.item, parent.secondProbability))
+                parent = parent.parent
+            if path:
+                path.reverse()
+                paths.append(path)
+                timeStamps.append(node.TimeStamps)
+                caps.append(cap)
+        return self.conditionalTransactions(paths, timeStamps, caps, length)
 
     def removeNode(self, nodeValue):
         """
@@ -292,49 +279,45 @@ class _Tree(object):
         per = max(per, _lno - cur)
         return [sup, per]
 
-    def conditionalTransactions(self, conditionalPatterns, conditionalTimeStamps, support, probability):
+    def conditionalTransactions(self, paths, timeStamps, caps, length):
         """
-        It generates the conditional patterns with frequent items
+        Keeps the items of a conditional pattern base whose extension of the suffix can be periodic-frequent
 
-        :param conditionalPatterns : conditional patterns generated from conditionalPatterns() method for respective node
-        :type conditionalPatterns : list
-        :param conditionalTimeStamps : timestamps of respective conditional timestamps
-        :type conditionalTimeStamps : list
-        :param support : the support of conditional pattern in tree
-        :type support : list
-        :para probability : highest existential probability value among all periodic-frequent items
-        :type probability : list
+        :param paths : the paths of the base, each a list of (item, largest probability)
+        :type paths : list
+        :param timeStamps : the timestamps of each path
+        :type timeStamps : list
+        :param caps : the bound of each path
+        :type caps : list
+        :param length : the number of items of the suffix
+        :type length : int
         """
         _minSup, _maxPer = self.minSup, self.maxPer
-        pat = []
-        TimeStamps = []
-        sup = []
-        prob = []
-        data1 = {}
-        count = {}
-        for i in range(len(conditionalPatterns)):
-            for j in conditionalPatterns[i]:
-                if j in data1:
-                    data1[j] = data1[j] + conditionalTimeStamps[i]
-                    count[j] += support[i]
+        stamps, bound = {}, {}
+        for path, stamp, cap in zip(paths, timeStamps, caps):
+            for item, probability in path:
+                # the CES of the extension with this item; an extension to two items has no further factor
+                ces = cap * probability if length >= 2 else cap
+                if item in bound:
+                    stamps[item] = stamps[item] + stamp
+                    bound[item] += ces
                 else:
-                    data1[j] = conditionalTimeStamps[i]
-                    count[j] = support[i]
-        updatedDict = {}
-        for m in data1:
-            updatedDict[m] = self.getPeriodAndSupport(count[m], data1[m])
-        updatedDict = {k: v for k, v in updatedDict.items() if v[0] >= _minSup and v[1] <= _maxPer}
-        count = 0
-        for p in conditionalPatterns:
-            p1 = [v for v in p if v in updatedDict]
-            trans = sorted(p1, key=lambda x: (-updatedDict.get(x)[0], self.rank[x]))
-            if len(trans) > 0:
-                pat.append(trans)
-                TimeStamps.append(conditionalTimeStamps[count])
-                sup.append(support[count])
-                prob.append(probability[count])
-            count += 1
-        return pat, TimeStamps, sup, prob, updatedDict
+                    stamps[item] = stamp
+                    bound[item] = ces
+        info = {}
+        for item in bound:
+            if bound[item] >= _minSup:
+                measures = self.getPeriodAndSupport(bound[item], stamps[item])
+                if measures[1] <= _maxPer:
+                    info[item] = measures
+        keptPaths, keptStamps, keptCaps = [], [], []
+        for path, stamp, cap in zip(paths, timeStamps, caps):
+            kept = sorted((x for x in path if x[0] in info), key=lambda x: (-info[x[0]][0], self.rank[x[0]]))
+            if kept:
+                keptPaths.append(kept)
+                keptStamps.append(stamp)
+                keptCaps.append(cap)
+        return keptPaths, keptStamps, keptCaps, info
 
     def generatePatterns(self, prefix, periodic):
         """
@@ -345,29 +328,21 @@ class _Tree(object):
         :para periodic : occurring at intervals
         :type periodic : list
         """
-        _minSup = self.minSup
         # the items are taken from the leaves up, so that the timestamps of a removed node reach its parent
         # before the parent is taken
         for i in sorted(self.summaries, key=lambda x: self.rank[x], reverse=True):
-            pattern = prefix[:]
-            pattern.append(i)
-            # the sum of the caps of the nodes bounds the expected support of every extension of the pattern; the
-            # product of a cap with a power of the largest probability of the item, taken at a node deeper than two,
-            # is not such a bound (it is smaller than the expected support of some 2-item extensions), so it is not
-            # used for pruning
-            s = 0
-            for x in self.summaries[i]:
-                s += x.probability
+            pattern = prefix + [i]
             periodic[tuple(pattern)] = self.info[i]
-            if s >= _minSup:
-                patterns, TimeStamps, support, probability, info = self.conditionalPatterns(i)
-                conditionalTree = _Tree(self.minSup, self.maxPer, self.lno)
-                conditionalTree.info = info.copy()
-                order = sorted(info, key=lambda x: (-info[x][0], self.rank[x]))
-                conditionalTree.rank = {item: index for index, item in enumerate(order)}
-                for pat in range(len(patterns)):
-                    conditionalTree.addConditionalPatterns(patterns[pat], TimeStamps[pat], support[pat], probability[pat])
-                if len(patterns) > 0:
+            # the sum of the caps of the nodes bounds the expected support of every extension of the pattern
+            if sum(node.probability for node in self.summaries[i]) >= self.minSup:
+                paths, timeStamps, caps, info = self.conditionalPatterns(i, len(pattern))
+                if paths:
+                    conditionalTree = _Tree(self.minSup, self.maxPer, self.lno)
+                    conditionalTree.info = info
+                    order = sorted(info, key=lambda x: (-info[x][0], self.rank[x]))
+                    conditionalTree.rank = {item: index for index, item in enumerate(order)}
+                    for path, stamp, cap in zip(paths, timeStamps, caps):
+                        conditionalTree.addConditionalPatterns(path, stamp, cap)
                     conditionalTree.generatePatterns(pattern, periodic)
             self.removeNode(i)
 
@@ -376,8 +351,8 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining in uncertain temporal databases with the UPFP-growth++ algorithm.
 
     UPFP-growth++ [1]_ discovers the periodic-frequent patterns of an uncertain temporal database with the
-    search of UPFP-growth, but bounds the expected support of patterns of three or more items more tightly, so
-    that fewer candidates are generated and verified.
+    search of UPFP-growth, but bounds the expected support of patterns of three or more items more tightly, by the
+    cutoff expected support (CES), so that it never verifies more candidates than UPFP-growth and often fewer.
 
     Parameters
     ----------
@@ -466,10 +441,12 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
     ------------
     UPFP-growth++ grows the patterns from a prefix-capped tree whose nodes store an upper bound of the expected support and the
     timestamps of the transactions that end at them, so that the periodicity is computed exactly during the search and
-    only the expected support needs a final verification. The implementation deviates from [1]_: every node at depth :math:`k \geq 3` records the largest probability of its
-    item, but the product of the cap with the :math:`(k - 2)`-th power of that probability, which an earlier version of
-    the code used to prune, is smaller than the expected support of some extensions and missed patterns. The search
-    therefore prunes with the sum of the caps, as :class:`UPFPGrowth` does, and generates the same candidates.
+    only the expected support needs a final verification. The bound is the cutoff expected support of [1]_: for a pattern
+    :math:`X = \{i_1, \ldots, i_k\}` with the last item :math:`i_k` in rank order,
+    :math:`ces(X) = \sum_{X \subseteq Y_j} cap(i_k, t_j) \prod_{q} p(i_q, t_j)`, where the product runs over
+    :math:`k - 2` of the other items of :math:`X` and :math:`cap(i_k, t_j)` is the probability of :math:`i_k` multiplied
+    by the largest probability of an item before it in the transaction. The factors depend on the items of the
+    pattern and not on the depth of a node in the tree.
     The algorithm has the following steps.
 
     1. *Items.* One scan of the database computes, for every item, its expected support and its periodicity, the
@@ -479,23 +456,29 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
        descending order of expected support.
     2. *Construction of the tree.* Every transaction, reduced to its remaining items in rank order, is inserted as a
        path from the root. A node adds the cap :math:`p(i_m, t_k) \cdot \max_{l < m} p(i_l, t_k)` of its item (the
-       first node of a path adds :math:`p(i_1, t_k)`), and the last node of the path stores the timestamp of
+       first node of a path adds :math:`p(i_1, t_k)`) and keeps the largest probability of its item, and the last node of the path stores the timestamp of
        :math:`t_k`.
     3. *Pattern growth.* The items of a (conditional) tree of a suffix :math:`S` are visited from the lowest rank.
        For each item :math:`x`, the pattern :math:`\{x\} \cup S` is recorded as a candidate with its bound and
        periodicity, and, if the sum of the caps of the nodes of :math:`x` reaches minSup, the prefix paths of these
-       nodes form the conditional pattern base of :math:`x`, each with the cap of its node and the timestamps below it.
-       For every item :math:`y` of the base, the summed cap and the periodicity of the collected timestamps are
-       computed; :math:`y` is kept only if the summed cap reaches minSup and the periodicity does not exceed maxPer, and
-       the kept items form the conditional tree of :math:`\{x\} \cup S`, which is mined recursively. The nodes of
-       :math:`x` are then removed, and their timestamps are passed to their parents.
+       nodes form the conditional pattern base of :math:`x`, each with the cap of its node and the timestamps below it;
+       if :math:`\{x\} \cup S` has three or more items, the cap is multiplied by the largest probability of
+       :math:`x` in the node. For every item :math:`y` of the base, the bound of :math:`\{y, x\} \cup S` is the sum of
+       the caps of the paths with :math:`y`, each multiplied by the largest probability of :math:`y` in its node if
+       :math:`S` is not empty. The item :math:`y` is kept only if the bound reaches minSup and the periodicity of the
+       collected timestamps does not exceed maxPer, and the kept items form the conditional tree of
+       :math:`\{x\} \cup S`, which is mined recursively. The nodes of :math:`x` are then removed, and their timestamps
+       are passed to their parents.
     4. *Verification.* A final scan of the database computes the exact expected support of every candidate with two
        or more items, and the candidates whose expected support reaches minSup are output with their periodicity.
 
-    *Pruning.* The summed cap of :math:`y` is an upper bound of :math:`expSup(\{y, x\} \cup S)`, since the probability
-    of a pattern of two or more items in :math:`t_k` is at most the cap of its last item. The periodicity is
-    anti-monotone: a superset occurs in a subset of the transactions, so that its gaps can only grow. Hence neither
-    condition removes a periodic-frequent pattern.
+    *Pruning.* The bound is never below :math:`expSup(X)`: in every transaction, the cap is at least the product of the
+    probabilities of the last item and of the one item left out of the product, and the largest probability in a node
+    is at least the probability in each of its transactions. As a superset has at most the expected support of
+    :math:`X`, no periodic-frequent superset is lost if :math:`ces(X) < minSup`. The periodicity is anti-monotone: a
+    superset occurs in a subset of the transactions, so that its gaps can only grow. Hence neither condition removes
+    a periodic-frequent pattern. The saving depends on the data: it is small if many transactions share a node, whose
+    largest probability is then close to 1.
 
     *Invariant.* After the nodes below a node have been removed, the timestamps of the node are those of all the
     transactions of the conditional database whose prefix is the path to the node, so that the periodicity computed
@@ -503,7 +486,7 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
 
     *Running example* (the database of the Examples, minSup = 1, maxPer = 6). The first scan gives a (4.3, 2),
     b (4.1, 2) and c (3.0, 2). The conditional pattern base of c yields a with the summed cap 1.89 and b with 1.98, both
-    with periodicity 2; within it, the base of (c, a) yields b with the summed cap 1.26 and the timestamps 1 and 3, so
+    with periodicity 2; within it, the base of (c, a) yields b with the bound 1.26 x 0.9 = 1.134 and the timestamps 1 and 3, so
     that the candidate (c, a, b) has the periodicity 3. The base of b yields (b, a) with 2.77 and periodicity 3. The
     seven candidates a, b, c, (c, a), (c, b), (b, a) and (c, a, b) are verified, so :meth:`getNumberOfCandidates`
     returns 7; the exact expected support of (c, a, b), 0.936, is below minSup, and six patterns are output.
