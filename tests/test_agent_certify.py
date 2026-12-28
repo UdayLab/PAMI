@@ -297,8 +297,8 @@ def test_negative_timestamps_are_declined(tmp_path):
     # the periodicity of a is 11 and that of {a, b} is 2: the condition is not anti-monotone
     database = _rows(tmp_path / "d.txt", ["-10\ta", "1\ta\tb", "2\ta\tb", "3\ta\tb", "4\tb", "5\tb"])
     with pytest.raises(_definitions.Unsupported, match="timestamps"):
-        _certify.certifyResult({("b",): [5, 1]}, "PAMI.periodicFrequentPattern.basic.PFPGrowthPlus.PFPGrowthPlus", database,
-                      {"minSup": 3, "maxPer": 5})
+        _certify.certifyResult({("b",): [5, 1]}, "PAMI.periodicFrequentPattern.basic.PFPGrowthPlus.PFPGrowthPlus",
+                               database, {"minSup": 3, "maxPer": 5})
 
 
 def test_a_proportion_is_the_count_it_stands_for(tmp_path):

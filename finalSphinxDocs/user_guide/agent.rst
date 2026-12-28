@@ -134,7 +134,7 @@ A run consists of the following steps.
    ``Policy(validate=False)`` the experiment ends ``COMPLETED`` with the reason "not validated", which the summary
    and the report repeat.
    For 34 of the 47 families, namely those whose patterns are sets of items that hold in a transaction with all their
-   items, an exact check comes first: ``certificate``. A small checker, which shares no code with the mining algorithms,
+   items, an exact check comes first: ``certificate``. A small checker, which shares no mining code with the algorithms,
    finds the patterns of the definition on the full database by itself, and either proves that the result is sound and
    complete or names every pattern that is missing, extra or has another value. The checks (ii) to (v) are then not needed. It stops after ``Policy(certifySeconds=60)`` with a partial certificate, and the other checks follow. If the
    certificate refutes the result, the agent runs up to two other algorithms of the ranking and takes the first certified

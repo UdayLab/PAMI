@@ -3,7 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
-  - **Exact certificates.** For 34 of the 47 pattern families, `PAMI.agent` checks the result on the full database with a small checker that shares no code with the mining algorithms. The certificate states that the result is sound and complete, or names every missing, extra and different pattern. The check ends after 60 s (`Policy(certifySeconds=...)`, `--certify-seconds`) with a partial certificate; the previous checks then follow.
+  - **Exact certificates.** For 34 of the 47 pattern families, `PAMI.agent` checks the result on the full database with a small checker that shares no mining code with the algorithms. The certificate states that the result is sound and complete, or names every missing, extra and different pattern. The check ends after 60 s (`Policy(certifySeconds=...)`, `--certify-seconds`) with a partial certificate; the previous checks then follow.
   - **Repair.** If the certificate refutes a result, the agent runs up to two other algorithms and takes the first certified result. If there is none, the experiment fails, and its folder holds the patterns that the checker has found.
   - **`PAMI.agent.certifyResult`** checks a result of any origin, such as the output of another library.
   - **Lost patterns at a proportional threshold.** A threshold given as a proportion, such as `minSup=0.07` of 100 transactions, became 7.000000000000001 through the rounding of floating point, so that the miners lost every pattern whose support was exactly 7. The product is now exact wherever it is a whole number (`PAMI._thresholds.proportion`), in 100 modules of the miners and in the definitions of `PAMI.agent`.
