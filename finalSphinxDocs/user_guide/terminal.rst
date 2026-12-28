@@ -129,10 +129,10 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                                [--spark] [--min-patterns MIN_PATTERNS] [--max-patterns MAX_PATTERNS]
                                [--min-length MIN_LENGTH] [--prepare NAME=VALUE] [--significant]
                                [--alpha ALPHA] [--max-rounds MAX_ROUNDS]
-                               [--budget-seconds BUDGET_SECONDS] [--folder FOLDER] [--local]
-                               [--url URL] [--model MODEL] [--anthropic] [--again [ID]] [--history]
-                               [--forget ID] [--constraints ALGORITHM] [--accept-terms]
-                               [--allow-remote]
+                               [--budget-seconds BUDGET_SECONDS] [--certify-seconds CERTIFY_SECONDS]
+                               [--folder FOLDER] [--local] [--url URL] [--model MODEL] [--anthropic]
+                               [--again [ID]] [--history] [--forget ID] [--constraints ALGORITHM]
+                               [--accept-terms] [--allow-remote]
                                [request]
 
    Terminal interface of PAMI.agent.
@@ -167,7 +167,8 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
      --sep SEP             the separator of the items
      --autonomy {semi,full,manual}
      --yes                 approve every gated step: the plan, the trial and validation runs of
-                           --autonomy manual, and the GPU or Spark algorithms
+                           --autonomy manual, the GPU or Spark algorithms, and the download of
+                           --local
      --max-seconds MAX_SECONDS
      --max-memory MAX_MEMORY
                            MB
@@ -192,12 +193,17 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                            with a goal, at most so many full runs
      --budget-seconds BUDGET_SECONDS
                            with a goal, the time of all full runs
+     --certify-seconds CERTIFY_SECONDS
+                           time limit of the exact check of the result; 0 leaves it out
      --folder FOLDER       where to store the experiment
-     --local               use the local open-weight model of PAMI.assistant
+     --local               use an open-weight model of PAMI.assistant on this computer: one that is
+                           already downloaded, or else the largest that fits in the memory, whose
+                           download must be approved
      --url URL             an OpenAI-compatible chat server
      --model MODEL         with --url, the model name sent to the server ('default' lets a server
                            that serves one model choose it); with --anthropic, the Claude model
-                           (default: claude-opus-5-6); ignored with --local
+                           (default: claude-opus-5-6); with --local, a model of PAMI.assistant, such
+                           as Qwen3.5-4B
      --anthropic           use Claude through the anthropic package
      --again [ID]          repeat the last experiment, or the one with this id, with the thresholds
                            that you give; without --database on the same file

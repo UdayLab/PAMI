@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 
 from PAMI.assistant import _tools
 from PAMI.assistant._download import llamaServer, modelFiles
-from PAMI.assistant._hardware import chooseQuantization, detect
+from PAMI.assistant._hardware import detect
+from PAMI.assistant._install import chooseModel, chooseVersion
 from PAMI.assistant._knowledge import index
 from PAMI.assistant._registry import DEFAULT_MODEL, MODELS
 from PAMI.assistant._server import ChatServer, LlamaServer
@@ -66,13 +67,14 @@ class Assistant:
     Parameters
     ----------
     model : str or None, default=None
-        Name of a model of :data:`PAMI.assistant.MODELS`. None takes the best model that the benchmark
-        (:mod:`PAMI.assistant.benchmark`) recorded for this hardware, and :data:`PAMI.assistant.DEFAULT_MODEL`
-        (Qwen4-35B-A3B) if the benchmark has not been run.
+        Name of a model of :data:`PAMI.assistant.MODELS`. None takes a model that is already downloaded and fits in
+        the memory, or else one that fits; among several, the best one that the benchmark
+        (:mod:`PAMI.assistant.benchmark`) recorded for this hardware, and then the largest.
     device : str, default='auto'
         ``'cpu'``, ``'gpu'`` or ``'auto'``, which uses an NVIDIA GPU when the model fits in its memory.
     quantization : str or None, default=None
-        A quantization of the model, such as ``'UD-Q4_K_M'``; None takes the largest one that fits in the memory.
+        A quantization of the model, such as ``'UD-Q4_K_M'``; None takes the largest one that is downloaded and
+        fits in the memory, or else the largest one that fits.
     url : str or None, default=None
         Use the OpenAI-compatible server at this URL instead of starting one; ``model`` is then the server's name of
         the model, and ``device`` and ``quantization`` are ignored.
@@ -114,10 +116,9 @@ class Assistant:
             if url is not None and server is None:
                 self._server = ChatServer(url, model=self.modelName, apiKey=apiKey)
             return
+        hardware = detect()
         if model is None:
-            from PAMI.assistant.benchmark import bestModel
-            recorded = bestModel()
-            model = recorded if recorded in MODELS else DEFAULT_MODEL
+            model = chooseModel(hardware, device) if quantization is None else DEFAULT_MODEL
         name = model
         if name not in MODELS:
             raise ValueError(f"Unknown model {name!r}; choose from {', '.join(MODELS)}, or pass url=... for a model "
@@ -125,14 +126,14 @@ class Assistant:
         self.model = MODELS[name]
         self.modelName = name
         if quantization is None:
-            self.device, self.quantization = chooseQuantization(self.model, detect(), device)
+            self.device, self.quantization = chooseVersion(name, hardware, device)
         else:
             if quantization not in self.model.quantizations:
                 raise ValueError(f"{name} has no quantization {quantization!r}; choose from "
                                  f"{', '.join(self.model.quantizations)}.")
             if device not in ("auto", "cpu", "gpu"):
                 raise ValueError(f"device must be 'auto', 'cpu' or 'gpu', not {device!r}.")
-            self.device = "gpu" if device == "gpu" or (device == "auto" and detect().gpus) else "cpu"
+            self.device = "gpu" if device == "gpu" or (device == "auto" and hardware.gpus) else "cpu"
             self.quantization = quantization
 
     def download(self):

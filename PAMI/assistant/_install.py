@@ -10,7 +10,7 @@ import importlib
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.util import find_spec
 
 from PAMI.assistant._download import (archiveFile, buildFor, cacheFolder, llamaServer, modelFiles, modelFolder,
@@ -226,6 +226,51 @@ def downloaded(model):
     folder = modelFolder(model) / "blobs"
     return [name for name, files in model.quantizations.items() if all((folder / sha256).exists()
                                                                        for _, _, sha256 in files)]
+
+
+def chooseVersion(name, hardware, device="auto"):
+    """The device and the version (quantization) of a model for this machine: the largest version that is already
+    downloaded and fits in the memory, or else the largest one that fits, as
+    :func:`PAMI.assistant._hardware.chooseQuantization` returns it."""
+    model = MODELS[name]
+    present = {version: model.quantizations[version] for version in downloaded(model)}
+    if present:
+        try:
+            return chooseQuantization(replace(model, quantizations=present), hardware, device)
+        except ValueError:
+            pass                                                       # what is there does not fit in the free memory
+    return chooseQuantization(model, hardware, device)
+
+
+def chooseModel(hardware, device="auto"):
+    """The model to use when the user names none.
+
+    A model that is already downloaded and fits in the memory comes first, so that nothing is downloaded without need;
+    otherwise it is one that fits. Among several, the one that the benchmark of PAMI.assistant recorded as the best
+    for this hardware is preferred, and then the largest.
+
+    Raises
+    ------
+    ValueError
+        If ``device`` is invalid, or no model fits in the memory.
+    """
+    from PAMI.assistant.benchmark import bestModel
+
+    recorded = bestModel()
+    names = sorted(MODELS, key=lambda name: name != recorded)          # stable: the others stay the largest first
+    fitting, problem = [], None
+    for name in names:
+        try:
+            version = chooseVersion(name, hardware, device)[1]
+        except ValueError as error:
+            problem = error                                            # that of the smallest model remains
+            continue
+        if version in downloaded(MODELS[name]):
+            return name
+        fitting.append(name)
+    if not fitting:
+        raise problem
+    return fitting[0]
 
 
 def missingPackage(package):

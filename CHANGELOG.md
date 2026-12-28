@@ -3,6 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **`--local` uses the model that is there.** `python -m PAMI.agent --local` always chose Qwen4-35B-A3B and downloaded at least 22 GiB without a question, even if a smaller model was on the computer, or stopped if it did not fit. Now a downloaded model that fits in the memory comes first, and otherwise the largest one that fits; a download is described and must be approved (in advance with `--yes`), and `--model` names another model of PAMI. `LocalProvider()`, `Assistant()` and `python -m PAMI.assistant` choose in the same way.
   - **Exact certificates.** For 34 of the 47 pattern families, `PAMI.agent` checks the result on the full database with a small checker that shares no mining code with the algorithms. The certificate states that the result is sound and complete, or names every missing, extra and different pattern. The check ends after 60 s (`Policy(certifySeconds=...)`, `--certify-seconds`) with a partial certificate; the previous checks then follow.
   - **Repair.** If the certificate refutes a result, the agent runs up to two other algorithms and takes the first certified result. If there is none, the experiment fails, and its folder holds the patterns that the checker has found.
   - **`PAMI.agent.certifyResult`** checks a result of any origin, such as the output of another library.
