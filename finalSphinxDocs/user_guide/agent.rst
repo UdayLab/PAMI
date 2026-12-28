@@ -368,6 +368,7 @@ and ends with the following lines, in which the experiment folder ``exp/<id>`` l
    Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The exact check of the result on the full database follows; if it does not decide, the validation runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration, and if the exact check refutes the result, up to 2 other algorithms on the full database.
    Approved by --yes.
    Experiment 20261227T001724-49176c: COMPLETED
+   Understood as: all patterns of the family frequentPattern, with minSup = 4
    Algorithm: PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset
    Patterns: 7 in 0.021 s, peak memory 102.5 MB
    Validation: validated, certificate: certified

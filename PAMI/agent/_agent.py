@@ -230,6 +230,11 @@ class Result:
     def summary(self):
         """A few lines on what happened."""
         lines = [f"Experiment {self.experiment.id}: {self.state}" + (f" ({self.reason})" if self.reason else "")]
+        if self.spec:
+            stated = ", ".join(f"{name} = {value}" for name, value in specParameters(
+                self.spec.get("parameters") or {}).items())
+            lines.append(f"Understood as: {self.spec.get('output', 'all')} patterns of the family "
+                         f"{self.spec['family']}, with " + (stated or "no threshold given"))
         if self.algorithm:
             lines.append(f"Algorithm: {self.algorithm}")
         if self.run and self.run.get("status") == "ok":
@@ -486,6 +491,14 @@ class PAMIAgent:
         elif profileOf.get("recalled"):
             raise ValueError("no database was given, and the request does not refer to the last experiment")
         found["primary"] = found.get("primary") or "runtime"
+        length = found["parameters"].get("minLength")
+        if length in (0, 1) and not any("minLength" in entry["thresholds"] for entry in registry().values()
+                                        if entry["family"] == found["family"]):
+            # every pattern has an item, so that this bound, which models like to add, excludes nothing
+            del found["parameters"]["minLength"]
+            experiment.ledger.record("orchestrator", "ignored", {"minLength": length}, {
+                "reason": f"a minimum length of {length} excludes no pattern, and no algorithm of {found['family']} "
+                          "has this parameter"})
         if overrides:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
