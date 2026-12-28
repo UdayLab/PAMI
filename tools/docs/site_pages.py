@@ -4,6 +4,7 @@
   directly after it shows its output.
 * The programs of the pages in SEQUENTIAL are run one after another, as in the tutorial, and their outputs renewed.
 * ``docs/patterns/index.md`` shows one picture for every pattern type, and ``docs/agent/agent.ipynb`` holds the scripts.
+* The notebook ``fuzzyDatabases.ipynb`` holds the programs of ``docs/data/synthetic.md`` with their explanations.
 
 An output in a block ````` ```text varies````` is not compared, since it depends on the computer.
 
@@ -20,7 +21,8 @@ from tutorial import PART, ROOT, _environment, _workplace, outputs
 
 DOCS = ROOT / "docs"
 SCRIPTS = DOCS / "agent/scripts"
-SEQUENTIAL = ("start/python.md", "code/algorithm.md")
+FUZZY = ROOT / "notebooks/extras/syntheticDataGenerators/fuzzyDatabases.ipynb"
+SEQUENTIAL = ("start/python.md", "code/algorithm.md", "data/synthetic.md")
 NEEDS_MODEL = {"ask_a_model.py"}
 SHOWN = re.compile(r'```python title="(?P<name>\w+\.py)"\n.*?```\n(?:\n```text(?P<varies> varies)?\n(?P<output>.*?)```\n)?', re.S)
 
@@ -87,9 +89,34 @@ def notebook():
             continue
         doc, code = re.match(r'"""(.*?)"""\n(.*)', path.read_text(encoding="utf-8"), re.S).groups()
         cells += [("markdown", f"## {path.stem.replace('_', ' ').capitalize()}\n\n{doc}"), ("code", code.strip("\n"))]
+    return _notebook("agent", cells)
+
+
+def fuzzyNotebook():
+    """The programs of the page on synthetic data as a notebook for Google Colab."""
+    site, github = "https://udaylab.github.io/PAMI/", "UdayLab/PAMI"
+    page = (DOCS / "data/synthetic.md").read_text(encoding="utf-8")
+    cells = [("markdown", f'<a href="https://colab.research.google.com/github/{github}/blob/main/{FUZZY.relative_to(ROOT)}" target="_parent">'
+                          '<img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/></a>\n\n'
+                          "# Synthetic fuzzy databases\n\nIn fuzzy data every item has a degree, a number above 0 and up to 1. This notebook "
+                          "makes fuzzy databases of four kinds: without and with times, and with names or places as items. Run the cells one "
+                          f"after another. More explanations are on [the website]({site}data/synthetic.html).\n\n"
+                          "![Six rows get degrees, then times, then places, and at last the neighbours of the places]"
+                          f"(https://raw.githubusercontent.com/{github}/main/finalSphinxDocs/images/learn/fuzzyGenerators.gif)"),
+             ("code", f"%pip install -q https://github.com/{github}/archive/refs/heads/main.zip")]
+    text, start = page[:page.index("## How large")], page.index("## 1.")
+    for part in PART.finditer(text, start):
+        cells += [("markdown", text[start:part.start()].strip()), ("code", part["code"].rstrip("\n"))]
+        start = part.end()
+    cells = [(kind, re.sub(r"\]\(\.\./([\w/]+)\.md\)", rf"]({site}\1.html)", source)) for kind, source in [*cells, ("markdown", text[start:].strip())]]
+    return _notebook("fuzzy", [cell for cell in cells if cell[1]])
+
+
+def _notebook(name, cells):
+    """The text of a notebook with the cells (kind, source)."""
     done = []
     for number, (kind, source) in enumerate(cells):
-        cell = {"cell_type": kind, "id": f"agent-{number}", "metadata": {}, "source": source.splitlines(keepends=True)}
+        cell = {"cell_type": kind, "id": f"{name}-{number}", "metadata": {}, "source": source.splitlines(keepends=True)}
         done.append(cell if kind == "markdown" else dict(cell, execution_count=None, outputs=[]))
     return json.dumps({"cells": done, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                                                    "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5},
@@ -98,7 +125,7 @@ def notebook():
 
 def files():
     """{path: text} of every page and file that this program renews."""
-    result = {DOCS / "patterns/index.md": gallery(), DOCS / "agent/agent.ipynb": notebook()}
+    result = {DOCS / "patterns/index.md": gallery(), DOCS / "agent/agent.ipynb": notebook(), FUZZY: fuzzyNotebook()}
     for path in sorted([*DOCS.glob("*/*.md"), *DOCS.glob("*.md")]):
         name, text = path.relative_to(DOCS).as_posix(), path.read_text(encoding="utf-8")
         if name in SEQUENTIAL:

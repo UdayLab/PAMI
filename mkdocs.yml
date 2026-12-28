@@ -54,6 +54,7 @@ nav:
       - First patterns in Python: start/python.md
       - Your data: data/index.md
       - Datasets to download: data/datasets.md
+      - Make synthetic data: data/synthetic.md
       - About PAMI: about.md
   - PAMI Agent-AI:
       - agent/index.md

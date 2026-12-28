@@ -128,6 +128,9 @@ most ``maxDist``, in the unit of the coordinates. For longitudes and latitudes, 
    >>> print(open("neighbours.txt").read().splitlines()[0].split("\t"))
    ['Point(0 0)', 'Point(0 1)']
 
+It reads databases without memberships. The generators of fuzzy geo-referenced databases write the neighbourhood file
+themselves, with ``saveNeighbours``; see :doc:`../learn/synthetic`.
+
 Comparing algorithms
 --------------------
 
