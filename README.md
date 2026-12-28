@@ -9,12 +9,14 @@
 | | |
 |---|---|
 | **Package** | [![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![Wheel](https://img.shields.io/pypi/wheel/PAMI)](https://pypi.org/project/pami/#files) [![Status](https://img.shields.io/pypi/status/PAMI)](https://pypi.org/project/pami/) [![Python implementation](https://img.shields.io/pypi/implementation/PAMI)](https://pypi.org/project/pami/) [![GitHub license](https://img.shields.io/github/license/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/blob/main/LICENSE) [![License: AGPL v3 or later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](https://github.com/UdayLab/PAMI/blob/main/LICENSE) |
-| **Quality** | [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml) [![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql) [![Tested with pytest](https://img.shields.io/badge/tested%20with-pytest-0A9EDC?logo=pytest&logoColor=white)](https://github.com/UdayLab/PAMI/tree/main/tests) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest) [![Website deployment](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment) [![Dependabot updates](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates) |
+| **Quality** | [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml) [![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql) [![Tested with pytest](https://img.shields.io/badge/tested%20with-pytest-0A9EDC?logo=pytest&logoColor=white)](https://github.com/UdayLab/PAMI/tree/main/tests) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest) [![Website](https://github.com/UdayLab/PAMI/actions/workflows/website.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/website.yml) [![Dependabot updates](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates) |
 | **Features** | [![Algorithms: 159](https://img.shields.io/badge/algorithms-159-6A5ACD)](#installation) [![GPU: CUDA](https://img.shields.io/badge/GPU-CUDA-76B900?logo=nvidia&logoColor=white)](#installation) [![Apache Spark](https://img.shields.io/badge/distributed-Apache%20Spark-E25A1C?logo=apachespark&logoColor=white)](#installation) [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/UdayLab/PAMI/) |
 | **Community** | [![Downloads](https://static.pepy.tech/badge/pami)](https://pepy.tech/project/pami) [![Downloads per month](https://static.pepy.tech/badge/pami/month)](https://pepy.tech/project/pami) [![Downloads per week](https://static.pepy.tech/badge/pami/week)](https://pepy.tech/project/pami) [![GitHub stars](https://img.shields.io/github/stars/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/stargazers) [![GitHub forks](https://img.shields.io/github/forks/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/network) [![Contributors](https://img.shields.io/github/contributors/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/graphs/contributors) [![Last commit](https://img.shields.io/github/last-commit/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/commits/main) [![Issues](https://img.shields.io/github/issues/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/issues) [![Open pull requests](https://img.shields.io/github/issues-pr/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/pulls) [![Pull requests welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/UdayLab/PAMI/blob/main/CONTRIBUTING.md) |
 | **Paper** | [![JMLR](https://img.shields.io/badge/JMLR-25%28209%29%3A1--6%2C%202024-blue)](https://jmlr.org/papers/v25/22-1026.html) |
 
-[**Quick start**](#quick-start) · [**Meet the agent**](#meet-the-agent) · [**Chat with your data**](#chat-with-your-data) · [Which pattern do I need?](#which-pattern-do-i-need) · [**Tutorial**](tutorial/README.md) · [Documentation](https://pami-1.readthedocs.io) · [Get help](#getting-help)
+[![Start](https://img.shields.io/badge/🚀%20Start-0a3f9e?style=for-the-badge)](https://udaylab.github.io/PAMI/index.html#start) [![Use it](https://img.shields.io/badge/💬%20Use%20it-1f3a9a?style=for-the-badge)](https://udaylab.github.io/PAMI/index.html#use-it) [![Agent-AI](https://img.shields.io/badge/🤖%20Agent--AI-2b1e8a?style=for-the-badge)](https://udaylab.github.io/PAMI/index.html#agent-ai) [![Find my pattern](https://img.shields.io/badge/🔍%20Find%20my%20pattern-4a1f9c?style=for-the-badge)](https://udaylab.github.io/PAMI/index.html#find-my-pattern) [![Help](https://img.shields.io/badge/❓%20Help-6421ae?style=for-the-badge)](https://udaylab.github.io/PAMI/index.html#help) [![Cite](https://img.shields.io/badge/📖%20Cite-7a22c2?style=for-the-badge)](https://udaylab.github.io/PAMI/index.html#cite)
+
+*Each button opens a tab of the [website](https://udaylab.github.io/PAMI/).* On this page: [**Quick start**](#quick-start) · [**Meet the agent**](#meet-the-agent) · [**Chat with your data**](#chat-with-your-data) · [Which pattern do I need?](#which-pattern-do-i-need) · [**Tutorial**](tutorial/README.md) · [Documentation](https://pami-1.readthedocs.io) · [Get help](#getting-help)
 
 </div>
 
@@ -53,11 +55,12 @@ python -m PAMI.agent --database purchases.txt --family frequentPattern
 
 The agent examines the database, advises `minSup`, compares algorithms on a sample, asks for your approval, runs the best one, checks the result and writes a report. For 34 of the 47 pattern families, the check is exact: it proves that no pattern is wrong or missing, or names those that are, and the agent then tries another algorithm. It needs no language model when you name the family; with one, you can write the task in your own words. See the [guide to the agent](finalSphinxDocs/user_guide/agent.rst).
 
-> **Which version do I need?** The agent and the chats come with PAMI 2026.12.26.1 or later; `pip show pami` prints yours. If pip still installs an older version, get the newest code with `pip install git+https://github.com/UdayLab/PAMI.git`. The package is called `pami`, as before.
+> **Which version do I need?** The agent and the chats come with PAMI 2026.12.26.1 or later; `pip show pami` prints yours. If it is older, type `pip install --upgrade pami`. The package is called `pami`, as before.
 
 ![Overview: five ways to work, 159 algorithms for nine kinds of data and tasks, the results, and the optional language model](images/pamiOverview.jpg)
 
-## Contents
+<details>
+<summary><b>All sections of this page</b></summary>
 
 - [Start here](#start-here)
 - [Meet the agent](#meet-the-agent)
@@ -73,6 +76,8 @@ The agent examines the database, advises `minSup`, compares algorithms on a samp
 - [Getting help](#getting-help)
 - [Contributing](#contributing)
 - [License](#license)
+
+</details>
 
 ## What is pattern mining?
 
@@ -172,7 +177,10 @@ python -m PAMI.chat purchases.csv      # in the terminal
 
 *The browser chat, recorded without a language model: with "Run an algorithm" you choose everything yourself. With a model, you ask in your own words.*
 
-Both work on your own computer and share the same chats. They need a language model, and PAMI helps you to get one:
+Both work on your own computer and share the same chats. A conversation needs a language model, and PAMI helps you to get one.
+
+<details>
+<summary><b>Get a language model</b>: free on your computer, or from a service</summary>
 
 ```shell
 python -m PAMI.assistant.find          # shows your computer and the language models on it
@@ -190,6 +198,8 @@ python -m PAMI.assistant.setup         # leads you to a model, step by step
 | Plugin | depends on the plugin | a package that adds its own model |
 
 A download starts only after you have seen its name, licence, size and folder and said yes. It can be continued after an interruption, it is verified, and it needs no administrator rights. Ollama and LM Studio are installed from their own pages, [ollama.com](https://ollama.com/download) and [lmstudio.ai](https://lmstudio.ai/download). In a script, write `python -m PAMI.assistant.setup --model Qwen3.5-4B --yes`. We have not yet measured how well the two smaller models answer questions about PAMI.
+
+</details>
 
 **Claude, GPT and Gemini cannot be downloaded.** These frontier models run at their provider. You use them through an API with your own account and key, and the provider bills you.
 
@@ -276,15 +286,40 @@ prints the valid values of every parameter. Invalid values raise an error that s
 
 ## Common questions
 
-**I get no patterns.** The threshold is too high, or the separator is wrong. Lower `minSup`, and check `sep`: if a whole line is read as one item, the separator does not match the file.
+<details>
+<summary><b>I get no patterns.</b></summary>
 
-**I get far too many patterns, or the run does not end.** Raise `minSup`, or choose maximal, closed or top-k patterns.
+The threshold is too high, or the separator is wrong. Lower `minSup`, and check `sep`: if a whole line is read as one item, the separator does not match the file.
 
-**`FileNotFoundError`?** Python looks for the file in the folder in which it was started. Give the full path of the file.
+</details>
 
-**Does a pattern prove a cause?** No. It shows that items occur together, not that one causes the other, and in small data a pattern may be due to chance.
+<details>
+<summary><b>I get far too many patterns, or the run does not end.</b></summary>
 
-**May I use PAMI at work?** Yes, under the conditions of its [license](#license).
+Raise `minSup`, or choose maximal, closed or top-k patterns.
+
+</details>
+
+<details>
+<summary><b><code>FileNotFoundError</code>?</b></summary>
+
+Python looks for the file in the folder in which it was started. Give the full path of the file.
+
+</details>
+
+<details>
+<summary><b>Does a pattern prove a cause?</b></summary>
+
+No. It shows that items occur together, not that one causes the other, and in small data a pattern may be due to chance.
+
+</details>
+
+<details>
+<summary><b>May I use PAMI at work?</b></summary>
+
+Yes, under the conditions of its [license](#license).
+
+</details>
 
 ## Learn more
 
