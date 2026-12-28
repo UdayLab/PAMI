@@ -3,7 +3,6 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
-  - **Automatic releases.** A change of the package on the main branch is published on TestPyPI and, if it can be installed from there and works, on PyPI and as a release on GitHub, once all tests have passed (`.github/workflows/release.yml`). The version is the date in Japan and a running number.
   - **Exact certificates.** For 34 of the 47 pattern families, `PAMI.agent` checks the result on the full database with a small checker that shares no mining code with the algorithms. The certificate states that the result is sound and complete, or names every missing, extra and different pattern. The check ends after 60 s (`Policy(certifySeconds=...)`, `--certify-seconds`) with a partial certificate; the previous checks then follow.
   - **Repair.** If the certificate refutes a result, the agent runs up to two other algorithms and takes the first certified result. If there is none, the experiment fails, and its folder holds the patterns that the checker has found.
   - **`PAMI.agent.certifyResult`** checks a result of any origin, such as the output of another library.
@@ -12,6 +11,7 @@ The changes of each release of PAMI, the newest first.
   - **Finding and setting up a language model.** `python -m PAMI.assistant.find` shows the operating system, the hardware and the language models on the computer (Ollama, LM Studio, llama.cpp, vLLM, GPT4All, Jan, Hugging Face, PAMI); `python -m PAMI.assistant.setup` leads to one of them, to the verified download of a free model with llama.cpp, or to an API or a plugin. PAMI.chat and PAMI.gui offer the same choice. Nothing is downloaded, installed or sent before a yes.
   - Two smaller open-weight models, Qwen3.5-9B and Qwen3.5-4B, for computers with 16 and 8 GB of memory, and llama.cpp for Windows, Linux on ARM and Macs with Apple silicon.
   - **Changes in behaviour.** (i) The form of the local model in the chats has no option for a download any more; the setup shows what is downloaded and asks. (ii) A *cloud* model of Ollama, which runs on the servers of Ollama, is treated as a remote model and needs the user's permission.
+  - **Automatic releases.** A change of the package on the main branch is published on TestPyPI and, if it can be installed from there and works, on PyPI and as a release on GitHub, once all tests have passed (`.github/workflows/release.yml`). The version is the date in Japan and a running number.
 - **Version 2026.12.26.1**
   - **README.** The library with its agent and chats is presented as PAMI Agent-AI, with a new banner and its robot, recorded runs of the agent, the quick start and the browser chat, and pictures of the main ideas, all rendered by `tools/docs/readme_images.py`. The package is still called `pami`.
   - **Tutorial.** The new folder [`tutorial`](tutorial/README.md) has a setup guide and one page for each of four groups (beginners, intermediate users, masters and experts), with animations, practice data, notebooks for Google Colab, a gallery of all 47 pattern types, exercises with solutions, help and a cheat sheet. A test runs every example.
