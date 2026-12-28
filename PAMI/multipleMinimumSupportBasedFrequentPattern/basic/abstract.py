@@ -41,6 +41,7 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 import functools as _functools
 from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
+from PAMI._thresholds import proportion as _proportion
 
 
 def _convertMIS(value, dbSize):
@@ -53,7 +54,7 @@ def _convertMIS(value, dbSize):
         value = value.strip()
         value = float(value) if '.' in value else int(value)
     if isinstance(value, float):
-        return dbSize * value
+        return _proportion(value, dbSize)
     return int(value)
 
 

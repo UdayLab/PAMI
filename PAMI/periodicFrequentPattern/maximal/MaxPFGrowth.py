@@ -29,6 +29,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
@@ -701,11 +702,11 @@ class MaxPFGrowth(_ab._periodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (size * value)
+            value = _proportion(value, size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (size * value)
+                value = _proportion(value, size)
             else:
                 value = int(value)
         return value

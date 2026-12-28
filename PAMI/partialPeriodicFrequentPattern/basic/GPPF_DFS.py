@@ -33,6 +33,7 @@ import validators
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import partialPeriodicPatterns
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(oFile='_oFile')
@@ -266,7 +267,7 @@ class GPPF_DFS(partialPeriodicPatterns):
         if isinstance(value, str):
             value = float(value) if '.' in value else int(value)
         if isinstance(value, float):
-            value = total * value
+            value = _proportion(value, total)
         return value
 
     # ------------------------------------------------------------- measures

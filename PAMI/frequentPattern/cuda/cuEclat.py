@@ -68,6 +68,7 @@ def _makeBatchedIntersectKernel():
     ''', 'batchedIntersectCount')
 
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 class cuEclat(_ab._frequentPatterns):
@@ -315,11 +316,11 @@ class cuEclat(_ab._frequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = _proportion(value, len(self._Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = _proportion(value, len(self._Database))
             else:
                 value = int(value)
         return value

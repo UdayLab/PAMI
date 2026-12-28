@@ -26,6 +26,7 @@ from PAMI.georeferencedFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 
 class _FPNode:
@@ -450,10 +451,10 @@ class FSPGrowth(_ab._spatialFrequentPatterns):
         if type(value) is int:
             return int(value)
         if type(value) is float:
-            return self._lno * value
+            return _proportion(value, self._lno)
         if type(value) is str:
             if "." in value:
-                return self._lno * float(value)
+                return _proportion(float(value), self._lno)
             return int(value)
         return value
 

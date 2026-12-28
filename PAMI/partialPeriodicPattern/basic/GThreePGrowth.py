@@ -31,6 +31,7 @@ from urllib.request import urlopen as _urlopen
 import sys as _sys
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 
 class _Node(object):
@@ -610,12 +611,12 @@ class GThreePGrowth(_abstract._partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (size * value)
+            value = _proportion(value, size)
         if type(value) is str:
             if value.endswith('%'):
-                value = (size * float(value[:-1]) / 100)
+                value = _proportion(float(value[:-1]), size) / 100
             elif '.' in value:
-                value = (size * float(value))
+                value = _proportion(float(value), size)
             else:
                 value = int(value)
         return value

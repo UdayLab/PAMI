@@ -54,6 +54,7 @@ __copyright__ = """
 from abc import ABC
 
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import *
+from PAMI._thresholds import proportion as _proportion
 #import deprecated
 
 
@@ -300,11 +301,11 @@ class PPF_DFS(partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self.__Database) * value)
+            value = _proportion(value, len(self.__Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self.__Database) * value)
+                value = _proportion(value, len(self.__Database))
             else:
                 value = int(value)
         return value

@@ -28,6 +28,7 @@ import pandas as pd
 
 
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 def _rowsOfBits(bits: int) -> List[int]:
@@ -351,7 +352,7 @@ class LPPMDepth(_ab._localPeriodicPatterns):
         if type(value) is str:
             value = float(value) if '.' in value else int(value)
         if type(value) is float:
-            value = len(self.__times) * value
+            value = _proportion(value, len(self.__times))
         return value
 
     def __createTimeline(self) -> Dict[str, List[int]]:

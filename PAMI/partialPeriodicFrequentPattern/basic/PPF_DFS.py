@@ -32,6 +32,7 @@ import pandas as pd
 
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import proportion as _proportion
 
 
 @_deprecatedAttributes(oFile='_oFile')
@@ -276,11 +277,11 @@ class PPF_DFS(partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbSize * value)
+            value = _proportion(value, self._dbSize)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbSize * value)
+                value = _proportion(value, self._dbSize)
             else:
                 value = int(value)
         return value
