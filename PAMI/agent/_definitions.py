@@ -27,6 +27,7 @@ from PAMI.agent._execute import canonicalParameters
 from PAMI.agent._profile import blankLinesAreTransactions
 
 EPSILON = 1e-9
+WHOLE = 2 ** 53                                    # sums of whole numbers below it are exact in floating point
 WINDOW = "window "                                 # the last element of a pattern of a data stream names its window
 
 
@@ -40,19 +41,32 @@ class TooLarge(RuntimeError):
 
 class Verdict:
     """The measures of a pattern, whether it satisfies the conditions (``ok``), whether a larger pattern may satisfy
-    them (``grow``), and whether a condition holds only up to rounding errors (``border``)."""
+    them (``grow``), and whether that it satisfies them depends on rounding errors or on a tie (``border``). A pattern
+    that clearly violates one condition is not a border case, whatever the other conditions say."""
 
-    __slots__ = ("values", "ok", "grow", "border")
+    __slots__ = ("values", "ok", "grow", "_border")
 
     def __init__(self):
-        self.values, self.ok, self.grow, self.border = [], True, True, False
+        self.values, self.ok, self.grow, self._border = [], True, True, False
+
+    @property
+    def border(self):
+        return self._border and self.ok
+
+    @border.setter
+    def border(self, border):
+        self._border = border
 
     def atLeast(self, value, bound, prune=True, tie=False):
         """Require ``value >= bound``; with ``prune``, no larger pattern can satisfy it if this one does not. A
         ``tie`` (the last value of a top-k result) makes equality a border case."""
         margin = value - bound
-        if abs(margin) <= EPSILON * max(1, abs(bound)):
-            self.border = self.border or tie or not (isinstance(value, int) and float(bound).is_integer())
+        if isinstance(value, int) and float(bound).is_integer():                          # exact
+            self._border = self._border or tie and not margin
+            if margin < 0:
+                self.reject(prune)
+        elif abs(margin) <= EPSILON * abs(bound):
+            self._border = True
         elif margin < 0:
             self.reject(prune)
 
@@ -205,6 +219,13 @@ def localIntervals(stamps, last, maxPer, maxSoPer, minDur):
     return found
 
 
+def total(values):
+    """The sum of values; an int, and then exact, if all of them are whole numbers."""
+    values = list(values)
+    found = math.fsum(values)
+    return int(found) if abs(found) < WHOLE and all(float(value).is_integer() for value in values) else found
+
+
 # ---- the conditions of the families of itemsets: function(model, items, rows, verdict)
 
 def _frequent(m, items, rows, v):
@@ -353,18 +374,26 @@ def _weightedRegular(m, items, rows, v):
 
 def _sum(m, items, rows):
     """The values (utilities or weights) of the items, summed over the transactions that contain all of them."""
-    return math.fsum(m.columns[item][row] for item in items for row in rows)
+    if getattr(rows, "aggregate", None) is not None:                 # computed by the scan of PAMI.agent._certify
+        return rows.aggregate
+    return total(m.columns[item][row] for item in items for row in rows)
+
+
+def _weightOf(m, rows):
+    """The sum of the totals of the transactions, which no pattern in all of them can exceed."""
+    weight = getattr(rows, "weight", None)
+    return total(m.totals[row] for row in rows) if weight is None else weight
 
 
 def _weightedSum(m, items, rows, v):
     v.values.append(_sum(m, items, rows))
-    v.atLeast(math.fsum(m.totals[row] for row in rows), m.t["minWS"])
+    v.atLeast(_weightOf(m, rows), m.t["minWS"])
     v.atLeast(v.values[0], m.t["minWS"], prune=False)
 
 
 def _utility(m, items, rows, v):
     v.values.append(_sum(m, items, rows))
-    v.atLeast(math.fsum(m.totals[row] for row in rows), m.t["minUtil"])      # the transaction-weighted utility
+    v.atLeast(_weightOf(m, rows), m.t["minUtil"])                            # the transaction-weighted utility
     v.atLeast(v.values[0], m.t["minUtil"], prune=False, tie=m.top)
 
 
@@ -382,7 +411,9 @@ def _relativeUtility(m, items, rows, v):
 
 
 def _fuzzy(m, items, rows, v):
-    v.values.append(math.fsum(min(m.columns[item][row] for item in items) for row in rows))
+    aggregate = getattr(rows, "aggregate", None)
+    v.values.append(total(min(m.columns[item][row] for item in items) for row in rows) if aggregate is None
+                    else aggregate)
     v.atLeast(v.values[0], m.t["minSup"])
     if len({base(item) for item in items}) < len(items):
         v.reject()
@@ -408,7 +439,9 @@ def _fuzzyPartial(m, items, rows, v):
 
 
 def _expected(m, items, rows):
-    return math.fsum(math.prod(m.columns[item][row] for item in items) for row in rows)
+    if getattr(rows, "aggregate", None) is not None:
+        return rows.aggregate
+    return total(math.prod(m.columns[item][row] for item in items) for row in rows)
 
 
 def _uncertain(m, items, rows, v):
@@ -545,15 +578,20 @@ class ItemModel(Model):
             self._topThreshold()
 
     def _topThreshold(self):
-        """The k-th value of the reported patterns, as the threshold that the top-k algorithm has found."""
-        values = [found[0] for found in (self.reported or {}).values()]
+        """The k-th value of the reported patterns, as the threshold that the top-k algorithm has found. The values
+        are computed again, since the algorithm may have rounded them; a wrong value is found by the comparison."""
+        largest = self.condition is _mostPeriodic                                       # small periodicities are best
+        name = "maxPer" if largest else {_partialPeriodic: "minPS", _utility: "minUtil"}.get(self.condition, "minSup")
+        self.t[name], values = self.last if largest else 0, []
+        for pattern, found in (self.reported or {}).items():
+            verdict = self.evaluate(pattern) if len(set(pattern)) == len(pattern) else None
+            values.append(verdict.values[0] if verdict else found[0])
+        values.sort(reverse=not largest)
         complete = len(values) >= int(self.k)
-        if self.condition is _mostPeriodic:
-            self.t["maxPer"] = max(values) if complete else self.last
-        else:
-            name = {_partialPeriodic: "minPS", _utility: "minUtil"}.get(self.condition, "minSup")
-            least = EPSILON if self.condition in (_utility, _uncertain) else 1
-            self.t[name] = min(values) if complete else least
+        if complete:
+            self.t[name] = values[int(self.k) - 1]
+        elif not largest:
+            self.t[name] = EPSILON if self.condition in (_utility, _uncertain) else 1
         self.top = complete
 
     def read(self):

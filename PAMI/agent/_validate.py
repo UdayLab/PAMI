@@ -11,7 +11,10 @@ A result is never accepted because a language model, or the algorithm itself, sa
 4. ``completeness``: on a sub-database, the algorithm must return exactly the patterns that plain enumeration finds with
    the definition. A small database is enumerated as a whole and compared with the result itself;
 5. ``agreement``: a second implementation of the same definition must return the same patterns and values on the full
-   database.
+   database;
+6. ``certificate``: the checker of :mod:`PAMI.agent._certify` decides on the full database whether the result is sound
+   and complete, and names every pattern that is wrong or missing. It covers the families whose patterns are sets of items
+   that hold in a transaction with all their items. When it finishes, checks 2 to 4 are not needed and are left out.
 
 Every family of PAMI has a definition. Checks 2 to 4 are skipped for parameters that it does not cover, such as a gap
 constraint of a sequential pattern, and the status is then ``partial``.
@@ -22,7 +25,7 @@ import random
 import time
 from pathlib import Path
 
-from PAMI.agent import _definitions
+from PAMI.agent import _certify, _definitions
 from PAMI.agent._execute import ExecutionError, readPatterns
 
 TOLERANCE = 1e-6
@@ -40,7 +43,7 @@ def _skipped(name, why, **extra):
 
 def _differ(found, expected, tolerance=TOLERANCE):
     """Whether two lists of measures differ; a list with fewer measures is compared on those that it has."""
-    return not found or any(abs(a - b) > tolerance * max(1, abs(b)) for a, b in zip(found, expected)) \
+    return not found or any(not abs(a - b) <= tolerance * max(1, abs(b)) for a, b in zip(found, expected)) \
         or len(found) > len(expected)
 
 
@@ -181,6 +184,43 @@ def completeness(entry, patterns, header, records, parameters, sep, folder, exec
     return _skipped("completeness", f"the enumeration did not finish within {limit} patterns and {seconds} s")
 
 
+def certificate(patterns, model, seconds, folder=None):
+    """The check of :func:`PAMI.agent._certify.certify`; its status is ``none`` if the checker does not cover the family.
+
+    If the result is refuted, the answer that the checker has found is written to ``checker-answer.jsonl`` in ``folder``.
+    """
+    try:
+        found = _certify.certify(patterns, model, seconds)
+    except _definitions.Unsupported as error:
+        return _skipped("certificate", str(error), status="none")
+    status, scope = found["status"], f"{len(patterns)} patterns, {found['scans']} scans, {found['seconds']:.1f} s"
+    if status == "certified":
+        text = f"sound and complete on the full database ({scope})"
+    elif status == "partial":
+        text = (f"not finished within {seconds} s: proven for the patterns whose first item, in the order of "
+                f"increasing support, is one of the first {len(found['finished'])} of {len(found['order'])} items ({scope})")
+    else:
+        text = (f"{len(found['missing'])} patterns are missing, {len(found['extra'])} do not satisfy the definition "
+                f"and {len(found['different'])} have other values ({scope})")
+    more = {}
+    if status == "refuted" and folder is not None and found["answer"] is not None:
+        more["answer"] = str(Path(folder) / "checker-answer.jsonl")
+        with open(more["answer"], "w") as file:
+            file.writelines(json.dumps({"items": list(items), "values": values}) + "\n"
+                            for items, values in sorted(found["answer"].items()))
+    if found["undecided"]:
+        text += f"; {found['undecided']} patterns lie at a threshold up to rounding, or tie with the last of the " \
+                "top-k patterns"
+    if found["omitted"]:
+        text += f"; the result does not hold the last {found['omitted']} measures of the definition"
+    return _check("certificate", status != "refuted", text, status=status, undecided=found["undecided"],
+                  finished=len(found["finished"]), items=len(found["order"]), scans=found["scans"],
+                  seconds=round(found["seconds"], 3),
+                  **{fault: [list(items) for items in sorted(found[fault])[:5]]
+                     for fault in ("missing", "extra", "different")},
+                  faults={fault: len(found[fault]) for fault in ("missing", "extra", "different")}, **more)
+
+
 def agreement(patterns, other, otherName):
     """Compare two results of the same task."""
     if other is None:
@@ -193,16 +233,18 @@ def agreement(patterns, other, otherName):
 
 
 def validate(entry, result, database, parameters, folder, execute, other=None, otherName=None, maxChecked=5000,
-             sep="\t", runsApproved=True):
-    """Validate a result; returns {"status": validated | partial | failed, "checks": [...]}.
+             sep="\t", runsApproved=True, certifySeconds=60):
+    """Validate a result; returns {"status": validated | partial | failed, "certificate": certified | partial | refuted
+    | none, "checks": [...]}.
 
     ``entry`` is the registry entry of the algorithm, ``result`` its execution result, ``other`` the patterns of a
-    second implementation (or None), ``execute`` the function that runs an algorithm (used on the sub-database), and
-    ``sep`` the separator of ``database``. ``runsApproved`` False (the user refused the validation runs in manual
-    mode) skips the checks that run an algorithm, with a note that says so.
+    second implementation, a function that returns these and its name if they are needed, or None, ``execute`` the
+    function that runs an algorithm (used on the sub-database), and ``sep`` the separator of ``database``.
+    ``runsApproved`` False (the user refused the validation runs in manual mode) skips the checks that run an algorithm,
+    with a note that says so. ``certifySeconds`` limits the checker; 0 leaves the certificate out.
     """
     patterns, check = schema(result["output"])
-    checks, note = [check], None
+    checks, note, proof = [check], None, None
     if result.get("patterns") is not None and result["patterns"] != len(patterns):
         checks.append(_check("count", False, f"the run reported {result['patterns']} patterns, the file has "
                                              f"{len(patterns)}"))
@@ -212,24 +254,36 @@ def validate(entry, result, database, parameters, folder, execute, other=None, o
         # a top-k threshold comes from the reported patterns, so that the number of patterns is checked as well
         if entry["output"] == "topk" and len(patterns) > int(model.k):
             checks.append(_check("count", False, f"{len(patterns)} patterns were reported for k={model.k}"))
-        recomputed, checked = measures(patterns, model, maxChecked)
-        checks += [recomputed, neighbours(patterns, model, checked)]
-        checks.append(completeness(entry, patterns, header, records, parameters, sep, folder, execute, model,
-                                   runsApproved=runsApproved))
+        if certifySeconds:
+            proof = certificate(patterns, model, certifySeconds, folder)
+            checks.append(proof)
+        if proof is None or proof["status"] in ("none", "partial"):
+            recomputed, checked = measures(patterns, model, maxChecked)
+            checks += [recomputed, neighbours(patterns, model, checked)]
+            checks.append(completeness(entry, patterns, header, records, parameters, sep, folder, execute, model,
+                                       runsApproved=runsApproved))
     except _definitions.Unsupported as error:
         note = f"the measures were not recomputed: {error}"
-    checks.append(agreement(patterns, other, otherName) if runsApproved
-                  else _skipped("agreement", "the validation runs were not approved"))
+    decided = proof is not None and proof["status"] in ("certified", "refuted")
+    if decided:                                       # a second algorithm could only be wrong itself
+        checks.append(_skipped("agreement", "the certificate has decided"))
+    elif not runsApproved:
+        checks.append(_skipped("agreement", "the validation runs were not approved"))
+    else:
+        if callable(other):
+            other, otherName = other()
+        checks.append(agreement(patterns, other, otherName))
     whole = next((check for check in checks if check["check"] == "completeness"), None)
-    skipped = whole is None or whole.get("skipped")
+    skipped = not decided and (whole is None or whole.get("skipped"))
     status = "failed" if not all(check["passed"] for check in checks) else "partial" if skipped else "validated"
     if whole is not None and skipped and runsApproved:
         note = ("the measures of the reported patterns were recomputed, but completeness was not checked: "
                 + whole["details"].removeprefix("skipped: "))
-    if not runsApproved:
+    if not runsApproved and not decided:
         reason = ("the validation runs (a second implementation on the full database and the algorithm on "
                   "sub-databases) were not approved: only the checks that run no algorithm were made")
         note = reason if note is None else f"{note}; {reason}"
-    return {"status": status, "checks": checks, "note": note,
-            "recomputed": next((c["checked"] for c in checks if c["check"] == "measures"), 0),
+    return {"status": status, "certificate": proof["status"] if proof else "none", "checks": checks, "note": note,
+            "recomputed": len(patterns) if decided else
+            next((c["checked"] for c in checks if c["check"] == "measures"), 0),
             "total": len(patterns)}

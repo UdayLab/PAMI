@@ -11,7 +11,9 @@ A request, in natural language or as a typed specification, becomes a validated 
   runtime and memory;
 - the Execution agent runs only registered algorithms, in a separate process with time and memory limits;
 - the Validation agent recomputes the measures from the database with an independent definition of every pattern
-  family, compares with plain enumeration on a small or sub-database, and with a second implementation;
+  family, compares with plain enumeration on a small or sub-database, and with a second implementation; for 34 families
+  an exact checker proves the result sound and complete, or names every wrong and missing pattern
+  (:func:`certifyResult`), and a refuted algorithm is replaced by the next one;
 - the Reporting agent writes a report in which every number cites the ledger entry it comes from.
 
 The Orchestrator (:class:`PAMIAgent`) asks for approval before the full run in the default semi-autonomous mode.
@@ -29,6 +31,7 @@ From a terminal::
 """
 
 from PAMI.agent._agent import PAMIAgent, Policy, Result, terminalApproval
+from PAMI.agent._certify import certifyResult
 from PAMI.agent._explain import checkExplanation
 from PAMI.agent._memory import Memory
 from PAMI.agent._profile import ProfileError, profile
@@ -38,5 +41,5 @@ from PAMI.agent._registry import compatible, registry
 from PAMI.agent._terms import acceptTerms, allowRemote, termsAccepted
 
 __all__ = ["AnthropicProvider", "LocalProvider", "Memory", "ModelProvider", "OpenAICompatibleProvider", "PAMIAgent",
-           "Policy", "ProfileError", "ProviderError", "Result", "acceptTerms", "allowRemote", "checkExplanation",
-           "compatible", "profile", "registry", "termsAccepted", "terminalApproval"]
+           "Policy", "ProfileError", "ProviderError", "Result", "acceptTerms", "allowRemote", "certifyResult",
+           "checkExplanation", "compatible", "profile", "registry", "termsAccepted", "terminalApproval"]
