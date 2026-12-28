@@ -31,6 +31,10 @@ PAMI is a free Python library with **159 algorithms** that discover **47 familie
 | 🎯 a **master** | choose the right pattern, prepare raw data and trust the result | [Master](tutorial/master.md) |
 | 🔬 an **expert** | scale up, automate, and write your own algorithm | [Expert](tutorial/expert.md) |
 
+[![Animation: whole branches of combinations are crossed out after one count](finalSphinxDocs/images/learn/searchspace.gif)](https://pami-1.readthedocs.io/en/latest/learn/ideas.html)
+
+**Learn in pictures.** Short animations explain [the ideas](https://pami-1.readthedocs.io/en/latest/learn/ideas.html), [how the algorithms work](https://pami-1.readthedocs.io/en/latest/learn/algorithms.html), [how to make synthetic data](https://pami-1.readthedocs.io/en/latest/learn/synthetic.html) and [how to read the statistics of a database](https://pami-1.readthedocs.io/en/latest/learn/statistics.html).
+
 New here? Follow the [setup for Windows, macOS and Linux](tutorial/setup.md) first. There are also a [gallery of all pattern types](tutorial/patterns.md), [exercises with solutions](tutorial/exercises.md), a [cheat sheet to print](tutorial/cheatsheet.pdf) and [help](tutorial/help.md).
 
 ## Meet the agent

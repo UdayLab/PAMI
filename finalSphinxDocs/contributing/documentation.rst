@@ -9,6 +9,7 @@ Build
    $ pip install -e ".[docs]"
    $ python tools/docs/make_images.py        # the taxonomy, the lattice and the logo in finalSphinxDocs/images
    $ python tools/docs/docs_images.py        # the other images there: animations, and one picture per pattern type
+   $ python tools/docs/learn_images.py       # the animations of the chapter "Learn in pictures"
    $ python tools/docs/generate_api.py       # the pages in finalSphinxDocs/api
    $ sphinx-build -b html finalSphinxDocs finalSphinxDocs/_build/html
 

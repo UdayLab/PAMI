@@ -88,6 +88,7 @@ html_static_path = ['_static']
 html_css_files = ['pami.css']
 # Visit counts of the documentation site (GoatCounter: no cookies, no personal data).
 html_js_files = [
+    'pami-try.js',                                       # the exercise in learn/ideas
     ('https://gc.zgo.at/count.js', {'async': 'async', 'data-goatcounter': 'https://pami.goatcounter.com/count'}),
 ]
 html_logo = 'images/pamiLogo.png'
