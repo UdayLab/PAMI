@@ -17,17 +17,22 @@ The API reference is generated: ``PAMI/_families.py`` registers every family wit
 and its definition, and ``generate_api.py`` lists the algorithms of each family by parsing the source tree. A new
 family is added to ``_families.py``; a new algorithm in an existing family appears without further changes.
 
-The website https://udaylab.github.io/PAMI/ is built by GitHub Pages from the folder ``docs/`` of the main branch. Its
-worked examples are generated too, since every page shows the patterns that PAMI returns. Edit the texts in
-``tools/docs/generate_samples.py``, not the pages, and run
+The website https://udaylab.github.io/PAMI/ explains PAMI and PAMI Agent-AI to newcomers. Its pages are in ``docs/``, its
+menu is in ``mkdocs.yml``, and `Zensical <https://zensical.org/>`_ turns them into HTML. The workflow
+``.github/workflows/website.yml`` publishes it after every change on the main branch.
 
 .. code-block:: console
 
-   $ python tools/docs/generate_samples.py   # the worked examples in docs/ and the files in docs/samples
-   $ python tools/docs/readme_images.py      # the images of the README, from tools/docs/readme
+   $ pip install -r docs/requirements.txt             # Python 3.11 or later
+   $ python tools/docs/build_site.py --serve          # build the website, check its links and show it
+   $ python tools/docs/generate_samples.py            # the worked examples in docs/examples
+   $ python tools/docs/site_pages.py                  # the programs and outputs on the other pages, and the gallery
+   $ python tools/docs/agent_images.py                # the images in docs/agent/images
+   $ python tools/docs/readme_images.py               # the images of the README, from tools/docs/readme
 
-``tests/test_docs_website.py`` fails when a page is out of date, when its patterns differ from the independent
-definition, or when a link within the repository leads nowhere.
+Edit the texts of the worked examples in ``tools/docs/generate_samples.py`` and the programs in ``docs/agent/scripts``,
+not in the pages. ``tests/test_docs_website.py`` fails when a page is out of date, when its patterns differ from the
+independent definition, or when a link within the repository leads nowhere.
 
 The pictures of the algorithms
 ------------------------------

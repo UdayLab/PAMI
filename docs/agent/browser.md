@@ -1,0 +1,77 @@
+# 🌱 Beginner: a conversation in the browser
+
+**You will** find out what the customers of a shop buy together, by asking.
+**You need** [PAMI and a language model](setup.md), and the practice data [baskets.csv](../files/baskets.csv): 60 receipts of an invented shop.
+
+![Animation: the whole conversation of this page](images/conversation.gif)
+
+*Your model will use other words than this one. The numbers will be the same, since they come from PAMI.*
+
+## Step 1: start PAMI
+
+```bash
+python -m PAMI.gui
+```
+
+A page opens in your browser. It comes from your own computer. Read the notice of the first start, and click **I accept**.
+
+## Step 2: add your data
+
+Click **Add dataset** and choose `baskets.csv`. PAMI recognises what kind of data it is, and shows it above the text field: *D1 baskets.csv (transactional)*.
+
+## Step 3: choose the model and ask
+
+Choose your language model in the list beside **Send**. Then write:
+
+> What do my customers buy together?
+
+The model looks at the *statistics* of your data, such as the number of receipts. It cannot see the receipts themselves.
+
+## Step 4: read the proposal
+
+A card appears. Nothing has been run yet. Read three things:
+
+| On the card | Ask yourself |
+|---|---|
+| **Frequent patterns in D1** | Is this what I meant? |
+| **minSup = 12** | Is "on at least 12 receipts" a sensible limit? You can type another number |
+| **Time limit, memory limit** | You can leave them |
+
+Click **Run** if you agree. If you do not, write what should be different: *"Only products that are on at least 20 receipts, please."*
+
+## Step 5: look at the result
+
+PAMI finds 22 patterns, and says: **The result agrees with the definition.** This line comes from the checker, not from the language model.
+
+You can search the table, sort it, and tick patterns to have them explained.
+
+## Step 6: ask on
+
+> What can I learn about sugar?
+
+The model reads the patterns with sugar and explains them. Below its answer, PAMI states whether every number in it agrees with the result. If it says that a number does not agree, trust the table and not the text.
+
+More questions to try:
+
+- *Which of these patterns could be chance?*
+- *Show me only the largest groups.*
+- *Explain "support" to me as you would to a child.*
+- *Which other kinds of patterns could I look for in this data?*
+
+## Step 7: save
+
+Choose `csv` or `xlsx` beside **Save** and click it. The conversation is kept as well: you find it at the left when you start PAMI again.
+
+!!! info "It also works without a language model"
+
+    Click **Run an algorithm** and fill in the form yourself.
+
+    ![Animation: an example dataset is added, an algorithm is run from a form, and the patterns are searched](../img/readme/pamiChat.gif)
+
+## Check yourself
+
+- [ ] I know what I approve when I click **Run**.
+- [ ] I can say which part comes from the language model and which from PAMI.
+- [ ] I know what to do if the model gives a wrong number.
+
+**Next:** [how to ask](ask.md), or [use your own data](../data/index.md).

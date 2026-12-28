@@ -1,0 +1,63 @@
+# The website https://udaylab.github.io/PAMI/: built for every pull request that changes it, and published from main.
+# The settings of the repository must name "GitHub Actions" as the source of GitHub Pages.
+name: website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'images/**'
+      - 'tutorial/**'
+      - 'finalSphinxDocs/images/**'
+      - 'tools/docs/build_site.py'
+      - '.github/workflows/website.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'images/**'
+      - 'tutorial/**'
+      - 'finalSphinxDocs/images/**'
+      - 'tools/docs/build_site.py'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install -r docs/requirements.txt
+      - name: Build the website and check its links
+        run: python tools/docs/build_site.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/website/site
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

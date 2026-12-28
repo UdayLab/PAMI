@@ -1,0 +1,115 @@
+# The website https://udaylab.github.io/PAMI/, built from docs/ by tools/docs/build_site.py.
+#   pip install -r docs/requirements.txt && python tools/docs/build_site.py --serve
+site_name: PAMI Agent-AI
+site_url: https://udaylab.github.io/PAMI/
+site_description: Pattern mining in Python, by yourself, with an agent, or in a conversation with a language model
+repo_url: https://github.com/UdayLab/PAMI
+repo_name: UdayLab/PAMI
+edit_uri: edit/main/docs/
+copyright: PAMI is free software under the AGPL-3.0-or-later. University of Aizu, Japan.
+use_directory_urls: false          # keep the addresses of the earlier website, such as frequentPatternMining.html
+theme:
+  name: material
+  logo: assets/logo.png
+  favicon: assets/logo.png
+  font: false                      # no fonts from other servers
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-night, name: Dark colours}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-sunny, name: Light colours}
+  features: [navigation.tabs, navigation.sections, navigation.top, navigation.footer, navigation.indexes, search.suggest,
+             search.highlight, content.code.copy, content.action.edit, content.tabs.link, toc.follow]
+plugins:
+  - search
+extra_css: [assets/pami.css]
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight: {anchor_linenums: true}
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed: {alternate_style: true}
+  - pymdownx.tasklist: {custom_checkbox: true}
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+nav:
+  - Home: index.md
+  - Start:
+      - start/index.md
+      - Install PAMI: start/install.md
+      - First patterns in Python: start/python.md
+      - Your data: data/index.md
+      - Datasets to download: data/datasets.md
+      - About PAMI: about.md
+  - PAMI Agent-AI:
+      - agent/index.md
+      - Before you begin:
+          - Language models and agents explained: agent/concepts.md
+          - Install PAMI and get a model: agent/setup.md
+      - Your level:
+          - 🌱 Beginner - in the browser: agent/browser.md
+          - 🚀 Intermediate - in the terminal: agent/terminal.md
+          - 🎯 Master - in Python: agent/python.md
+          - 🔬 Expert - build with it: agent/build.md
+      - For everyone:
+          - How to ask: agent/ask.md
+          - Privacy, cost and trust: agent/trust.md
+          - Help: agent/help.md
+  - Patterns:
+      - patterns/index.md
+      - Learn in pictures: patterns/learn.md
+      - Worked examples:
+        - Transactional databases:
+            - Frequent patterns: examples/frequentPatternMining.md
+            - Relative support: examples/relativeFrequentPatternMining.md
+            - Multiple minimum supports: examples/multipleMinSupFrequentPatternMining.md
+            - Correlated patterns: examples/correlatePatternMining.md
+            - Weighted frequent patterns: examples/weightedFrequentPattern.md
+        - Temporal databases:
+            - Periodic-frequent patterns: examples/periodicFrequentPatternMining.md
+            - Local periodic patterns: examples/localPeriodicPatternMining.md
+            - Partial periodic-frequent patterns: examples/partialPeriodicFrequentPattern.md
+            - Partial periodic patterns: examples/partialPeriodicPatternMining.md
+            - Periodic-correlated patterns: examples/periodicCorrelatedPatternMining.md
+            - Stable periodic-frequent patterns: examples/stablePeriodicPatterns.md
+            - Recurring patterns: examples/RecurringPatterns.md
+            - Weighted frequent regular patterns: examples/weightedFrequentRegularPatterns.md
+            - Air pollution data: examples/airPollution.md
+        - Geo-referenced databases:
+            - Frequent patterns: examples/frequentSpatialPatternMining.md
+            - Periodic-frequent patterns: examples/periodicFrequentSpatial.md
+            - Partial periodic patterns: examples/partialPeriodicSpatialPatternMining.md
+            - Weighted neighbourhood patterns: examples/weightedSpatialFrequentPattern.md
+        - Utility databases:
+            - High utility patterns: examples/highUtilityPatternMining.md
+            - High utility-frequent patterns: examples/highUtiltiyFrequentPatternMining.md
+            - Spatial high utility patterns: examples/highUtilitySpatialPatternMining.md
+        - Fuzzy databases:
+            - Fuzzy frequent patterns: examples/fuzzyFrequentPatternMining.md
+            - Correlated fuzzy patterns: examples/fuzzyCorrelatedPatternMining.md
+            - Geo-referenced fuzzy patterns: examples/fuzzyFrequentSpatialPatternMining.md
+            - Fuzzy periodic-frequent patterns: examples/fuzzyPeriodicFrequentPatternMining.md
+            - Geo-referenced fuzzy periodic patterns: examples/fuzzySpatialPeriodicFrequentPatternMining.md
+        - Uncertain databases:
+            - Frequent patterns: examples/uncertainFrequentPatternMining.md
+            - Periodic-frequent patterns: examples/uncertainPeriodicFrequentPatternMining.md
+            - Weighted frequent patterns: examples/weightedUncertainFrequentPatterns.md
+  - For coders:
+      - code/index.md
+      - Your first algorithm: code/algorithm.md
+      - Contribute: code/contribute.md
+      - Notebooks of the algorithms: code/notebooks.md

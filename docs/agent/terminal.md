@@ -1,0 +1,125 @@
+# 🚀 Intermediate: the agent in the terminal
+
+**You will** use two commands: `PAMI.chat` for a conversation, and `PAMI.agent` for one task from beginning to end.
+**You need** [PAMI](setup.md) and [baskets.csv](../files/baskets.csv) in your folder.
+
+| | `python -m PAMI.chat` | `python -m PAMI.agent` |
+|---|---|---|
+| Is like | talking to an adviser | giving an order |
+| Good for | exploring, asking back | a clear task, repeating it, scripts |
+| Language model | needed for the conversation | only for requests in words |
+
+## One task: the agent
+
+Without a language model, you name the kind of pattern:
+
+```bash
+python -m PAMI.agent --database baskets.csv --family frequentPattern --minSup 12
+```
+
+![Animation: the agent shows its plan, the user approves it, and the result follows](../img/readme/pamiAgent.gif)
+
+*A recorded run on a larger database, with 88,125 receipts. Without a `--minSup`, the agent proposes one.*
+
+### Read the plan
+
+```text
+Plan: run PAMI.frequentPattern.basic.FPGrowth.FPGrowth on baskets.csv
+(60 transactions)
+with {'minSup': 12}, at most 300 s and at most 4096 MB. ...
+Approve? [y/N]
+```
+
+It says which algorithm won the test on your data, with which thresholds it will run, and its limits. Type `y` to start, or press Enter to refuse.
+
+### Read the result
+
+```text
+Experiment 20261228T154840-a00240: COMPLETED
+Algorithm: PAMI.frequentPattern.basic.FPGrowth.FPGrowth
+Patterns: 22 in 0.021 s, peak memory 110.6 MB
+Validation: validated, certificate: certified
+Report: .../report.md
+```
+
+| You read | It means |
+|---|---|
+| `COMPLETED` | the run has ended and no check has failed |
+| `certified` | the checker found the same patterns by itself: none is missing, none is wrong |
+| `validated` without `certified` | the exact check does not cover this pattern or took too long, but all other checks passed |
+| `VALIDATION_FAILED` | do not use this result; the report says what is wrong |
+| `REQUIRES_USER_INPUT` | something is missing, and the message says what |
+
+Open `report.md`: it holds the plan, the comparison of the algorithms, the patterns and the checks.
+
+### In your own words
+
+With a language model, write a sentence instead of the options:
+
+=== "Ollama"
+
+    ```bash
+    python -m PAMI.agent --database baskets.csv "products bought together on at least 12 receipts" --url http://localhost:11434 --model NAME
+    ```
+
+    `ollama list` shows the names of your models.
+
+=== "Claude (paid)"
+
+    ```bash
+    python -m PAMI.agent --database baskets.csv "products bought together on at least 12 receipts" --anthropic
+    ```
+
+=== "Free model of PAMI"
+
+    ```bash
+    python -m PAMI.agent --database baskets.csv "products bought together on at least 12 receipts" --local
+    ```
+
+    !!! warning "`--local` uses the large model"
+
+        It runs Qwen4-35B-A3B, needs about 28 GB of free memory, and downloads at least 22 GB at its first use. If you have downloaded a smaller model, use `PAMI.chat` or [Python](python.md#ask-a-real-language-model).
+
+### Useful options
+
+| Option | Effect |
+|---|---|
+| `--max-patterns 50` | "find a threshold that gives at most 50 patterns" |
+| `--output maximal` | only the largest patterns; also `closed` and `topk` |
+| `--significant` | leave out what chance can explain |
+| `--memory` | prefer the algorithm that needs the least memory |
+| `--again --minSup 20` | the last task once more, with another threshold |
+| `--history` | list your earlier experiments |
+| `--yes` | approve every step, for scripts |
+
+`python -m PAMI.agent --help` shows all of them.
+
+## A conversation: the chat
+
+```bash
+python -m PAMI.chat baskets.csv
+```
+
+At the first start, PAMI helps you to choose a language model. Then write what you want to know. When the model proposes a run, PAMI shows it and asks you.
+
+Lines that begin with `/` are commands for PAMI itself:
+
+| Command | Effect |
+|---|---|
+| `/run D1 FPGrowth minSup=12` | run an algorithm without the language model |
+| `/patterns R1 coffee` | show the patterns with coffee |
+| `/significant R1` | show the patterns that are not due to chance |
+| `/save R1 patterns.csv` | save the result |
+| `/prepare D1 transactional` | turn a table into a database, step by step |
+| `/models` | choose another language model |
+| `/help`, `/quit` | all commands; leave |
+
+A chat that you begin here can be continued in the browser with `python -m PAMI.gui`.
+
+## Check yourself
+
+- [ ] I can say what I approve with `y`.
+- [ ] I know the difference between `certified` and `VALIDATION_FAILED`.
+- [ ] I can repeat an experiment with another threshold.
+
+**Next:** [how to ask](ask.md), or [the agent in Python](python.md).

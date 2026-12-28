@@ -35,6 +35,8 @@ PAMI is a free Python library with **159 algorithms** that discover **47 familie
 
 **Learn in pictures.** Short animations explain [the ideas](https://pami-1.readthedocs.io/en/latest/learn/ideas.html), [how the algorithms work](https://pami-1.readthedocs.io/en/latest/learn/algorithms.html), [how to make synthetic data](https://pami-1.readthedocs.io/en/latest/learn/synthetic.html) and [how to read the statistics of a database](https://pami-1.readthedocs.io/en/latest/learn/statistics.html).
 
+**New to language models and agents?** The [website of PAMI Agent-AI](https://udaylab.github.io/PAMI/agent/index.html) explains them from the beginning, with a path for your level.
+
 New here? Follow the [setup for Windows, macOS and Linux](tutorial/setup.md) first. There are also a [gallery of all pattern types](tutorial/patterns.md), [exercises with solutions](tutorial/exercises.md), a [cheat sheet to print](tutorial/cheatsheet.pdf) and [help](tutorial/help.md).
 
 ## Meet the agent
@@ -212,7 +214,7 @@ The table adds the thresholds that you choose for each of them.
 | What follows what? | sequential | `PrefixSpan` | `minSup` |
 | Which structures recur in networks or molecules? | frequent subgraph | `GSpan` | `minSup` |
 
-All 159 algorithms are listed in the [API reference](https://pami-1.readthedocs.io), many of them with notebooks in the [tutorials](docs/tutorials.md), and by task in the [guide to choosing an algorithm](finalSphinxDocs/user_guide/choosing.rst).
+All 159 algorithms are listed in the [API reference](https://pami-1.readthedocs.io), many of them with notebooks in the [tutorials](docs/code/notebooks.md), and by task in the [guide to choosing an algorithm](finalSphinxDocs/user_guide/choosing.rst).
 
 > **A whole number is a count, a decimal number is a share.** `minSup=3` means three transactions, and `minSup=0.3` means 30% of them. Begin high and lower the value until the number of patterns is useful; a very low value can produce millions of patterns.
 
@@ -226,7 +228,7 @@ In a text file, each line is one transaction, and its items are separated by one
 | Transactions with a time (a whole number first) | `1,bread,milk` |
 | Transactions with values (items : total : value of each item) | `bread,milk:5:2,3` |
 
-Files in xlsx, parquet, feather, json and jsonl format and pandas data frames are read too. The [guide to databases](finalSphinxDocs/user_guide/databases.rst) describes every format, and [ready-made datasets](docs/datasets.md) can be loaded by name.
+Files in xlsx, parquet, feather, json and jsonl format and pandas data frames are read too. The [guide to databases](finalSphinxDocs/user_guide/databases.rst) describes every format, and [ready-made datasets](docs/data/datasets.md) can be loaded by name.
 
 ## Everyday tasks
 
@@ -288,9 +290,9 @@ prints the valid values of every parameter. Invalid values raise an error that s
 
 | | |
 |---|---|
-| **Learn** | [Tutorial for your group](tutorial/README.md) · [Pattern gallery](tutorial/patterns.md) · [Notebooks of the algorithms](docs/tutorials.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [Worked examples](https://udaylab.github.io/PAMI/) · [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html) |
-| **Look up** | [Documentation and API](https://pami-1.readthedocs.io) · [Datasets](docs/datasets.md) · [Comparison of Apriori with other libraries](docs/evaluation.md) |
-| **Develop** | [Coders manual](https://udaylab.github.io/PAMI/codersManual/index.html) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [How an algorithm is added](images/pamiDevelopmentSteps.png) · [Inputs and outputs of an algorithm](images/inputOutputPAMIalgo.png) |
+| **Learn** | [Tutorial for your group](tutorial/README.md) · [Pattern gallery](tutorial/patterns.md) · [Notebooks of the algorithms](docs/code/notebooks.md) · [Video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) · [Worked examples](https://udaylab.github.io/PAMI/patterns/index.html) · [User guide](https://pami-1.readthedocs.io/en/latest/user_guide/index.html) |
+| **Look up** | [Documentation and API](https://pami-1.readthedocs.io) · [Datasets](docs/data/datasets.md) |
+| **Develop** | [For coders](https://udaylab.github.io/PAMI/code/index.html) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [How an algorithm is added](images/pamiDevelopmentSteps.png) · [Inputs and outputs of an algorithm](images/inputOutputPAMIalgo.png) |
 
 A real application: [air pollution analytics](https://colab.research.google.com/github/udayLab/PAMI/blob/main/notebooks/airPollutionAnalytics.ipynb).
 
