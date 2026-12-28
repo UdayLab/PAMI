@@ -21,11 +21,12 @@ _extras = {
     'maps': ['folium', 'geopy'],             # map plots and geodesic neighbourhoods in PAMI.extras
     'notebook': ['ipython'],                 # display helpers in PAMI.extras.graph
     'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
-    'test': ['pytest', 'pyspark', 'openpyxl', 'bitarray'],   # the Spark tests also need Java
+    'test': ['pytest', 'pyspark', 'openpyxl', 'bitarray', 'pypdf'],   # the Spark tests also need Java
     'dev': ['twine', 'setuptools', 'build', 'pyyaml'],   # pyyaml: tools/ci reads the environments
     # PAMI.agent and PAMI.assistant with Claude as the language model (AnthropicProvider); the local open-weight
     # model needs no Python package, since llama-server is downloaded as a binary on first use.
     'agent': ['anthropic'],
+    'documents': ['pypdf'],                  # lets PAMI.chat and PAMI.gui read PDF files; other formats need nothing
 }
 # 'all' installs every optional package that does not need a GPU; GPU users add [gpu] (and [rapids]) explicitly,
 # since cupy, pycuda and cuDF cannot be installed without CUDA.

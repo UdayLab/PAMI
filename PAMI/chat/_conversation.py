@@ -5,7 +5,7 @@ import queue
 import threading
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
-from PAMI.chat import _mining, _tools
+from PAMI.chat import _mining, _teaching, _tools
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import newId, notes as remembered, now
 
@@ -14,11 +14,12 @@ _TITLE = 48
 
 
 class PermissionNeeded(RuntimeError):
-    """The model is remote and the user has not allowed sending the conversation to it."""
+    """The model is remote and the user has not allowed sending the conversation, or the text of ``documents``, to it."""
 
-    def __init__(self, address):
+    def __init__(self, address, documents=()):
         super().__init__(address)
         self.address = address
+        self.documents = list(documents)
 
 
 class Models:
@@ -78,6 +79,7 @@ class Models:
     def remove(self, name):
         try:
             withdrawRemote(self.permission(name))
+            withdrawRemote(self.permission(name, documents=True))
         except ChatError:
             pass                                                       # its plugin is gone, or its values are invalid
         self._store.deleteConnection(name)
@@ -107,17 +109,21 @@ class Models:
             self._store.updateConnection(name, models=found)
         return found
 
-    def permission(self, name):
+    def permission(self, name, documents=False):
         """The name under which the permission is recorded: a change of the address needs a new one. It differs from
-        the permission of PAMI.agent, which sends less."""
+        the permission of PAMI.agent, which sends less, and the text of documents has a permission of its own."""
         provider = self.provider(name)
-        return f"PAMI.chat {provider.vendor} {provider.address}"
+        return f"PAMI.chat{' documents' if documents else ''} {provider.vendor} {provider.address}"
 
-    def allowed(self, name):
-        return not self.provider(name).remote or remoteAllowed(self.permission(name))
+    def allowed(self, name, documents=False):
+        return not self.provider(name).remote or remoteAllowed(self.permission(name)) and (
+            not documents or remoteAllowed(self.permission(name, True)))
 
-    def allow(self, name, allow=True):
+    def allow(self, name, allow=True, documents=False):
+        """Allow the conversation, and with ``documents`` also passages of the user's documents, or withdraw both."""
         (allowRemote if allow else withdrawRemote)(self.permission(name))
+        if documents or not allow:
+            (allowRemote if allow else withdrawRemote)(self.permission(name, True))
 
     def listed(self):
         """The connections for the interface, without any secret."""
@@ -154,7 +160,7 @@ def answer(chat, models, text):
     """Answer a message of the user and yield the events that the interface shows.
 
     The events are those of :meth:`ChatProvider.stream`, and ``tool`` (a tool is called), ``run`` (a run was
-    proposed), ``preparation`` (the preparation of a dataset was proposed), ``check`` (the numbers of the answer were
+    proposed), ``preparation`` (the preparation of a dataset was proposed), ``lesson`` and ``quiz`` (one was opened), ``check`` (the numbers of the answer were
     compared with PAMI's output) and ``error``. If the model fails, the turn is taken back, so that the user can send
     the message again.
 
@@ -167,10 +173,11 @@ def answer(chat, models, text):
     """
     choice = chat.data["model"] or {}
     provider = models.provider(choice.get("connection"))
-    if not models.allowed(choice["connection"]):
-        raise PermissionNeeded(provider.address)
+    documents = _teaching.documentNames(chat)
+    if not models.allowed(choice["connection"], bool(documents)):
+        raise PermissionNeeded(provider.address, documents)
     chat.requireFree()
-    return _answer(chat, provider, choice["model"], text, lambda: models.allowed(choice["connection"]))
+    return _answer(chat, provider, choice["model"], text, lambda: models.allowed(choice["connection"], bool(documents)))
 
 
 def _streamed(chat, stream):
@@ -280,6 +287,9 @@ def _turn(chat, provider, model, text, allowed):
                     yield {"type": "run", "run": proposed[0]["id"]}
                 elif call["name"] == "propose_preparation" and not failed:
                     yield {"type": "preparation", "dataset": json.loads(result)["dataset"]}
+                elif call["name"] in ("teach", "make_quiz", "write_quiz") and not failed:
+                    kind = "lesson" if call["name"] == "teach" else "quiz"
+                    yield {"type": kind, kind: json.loads(result)[kind]}
             if chat.stopped():
                 break
         else:
@@ -323,4 +333,5 @@ def _takeBack(chat, start, notes):
         for run in runs:
             chat.data["runs"] = [item for item in chat.data["runs"] if item["id"] != run
                                  or item["status"] != "proposed"]
+        _teaching.takeBack(chat, start)
         chat.save()

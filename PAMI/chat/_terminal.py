@@ -6,14 +6,19 @@ import time
 from pathlib import Path
 
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
-from PAMI.chat import _mining, _tools
+from PAMI.agent.teaching import _learner
+from PAMI.agent.teaching._documents import MissingPackage
+from PAMI.agent.teaching._questions import KINDS, answerText, asked
+from PAMI.assistant._install import installPackage
+from PAMI.chat import _mining, _teaching, _tools
 from PAMI.chat._choose import ModelChooser, clean
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError
 from PAMI.chat._store import Store, addNote, deleteNote, notes
 
 HELP = """Write what you want to know, or a command:
-  /add FILE               add a dataset (txt, csv, tsv, xlsx, parquet, json, ...)
+  /add FILE               add a dataset (txt, csv, tsv, xlsx, parquet, json, ...) or a document to learn from
+                          (pdf, docx, pptx, odt, epub, html, md, tex, ipynb, ...); /add FILE document forces the latter
   /example                add a small example dataset
   /datasets               the datasets of this chat
   /kind D1 KIND           read a dataset as another kind (transactional, temporal, ...)
@@ -24,6 +29,11 @@ HELP = """Write what you want to know, or a command:
   /patterns R1 [WORDS]    show patterns, those that contain the words
   /significant R1 [FILE.csv]         show (and save) the patterns that are not due to chance
   /save R1 FILE.csv [WORDS]          save patterns (csv, tsv, xlsx, json)
+  /learn [TOPIC] [LEVEL] [D1]        a lesson, step by step: frequent, closed, periodic, utility, sequential
+  /quiz [TOPIC] [NUMBER] [FORMATS]   questions, such as /quiz frequent 5 choice,blank,match; /quiz Q1 continues
+  /documents, /progress   your documents; your results and what to do next
+  /export L1 FILE         save a lesson or a quiz (docx, html, md, ipynb; a quiz also as gift for Moodle);
+                          /export Q1 FILE solutions saves the solutions
   /models                 choose a language model: one found on this computer, a download, an API or a plugin
   /memory, /forget N      show or delete the notes that are kept for later chats; /remember TEXT adds one
   /new, /chats, /open N   start, list and open chats
@@ -78,7 +88,7 @@ class Terminal:
         if question:
             self._guard(self._ask, question)
         elif not self._chat.data["datasets"]:
-            self._write("Add your data with /add FILE, or try /example.")
+            self._write("Add your data with /add FILE, try /example, or learn with /learn.")
         try:
             while True:
                 try:
@@ -132,14 +142,20 @@ class Terminal:
                 self._write(f"\nThis model is not on your computer. Your messages and saved notes, the names, columns "
                             f"and statistics of your datasets, and the patterns that the model asks for, with the "
                             f"names of their items, will be sent to {clean(needed.address)}. The rows of your datasets "
-                            f"are not sent. The terms and the privacy policy of that service apply.")
+                            f"are not sent. The terms and the privacy policy of that service apply."
+                            + (f"\nPassages of your documents ({clean(', '.join(needed.documents))}) that fit your "
+                               "questions are sent as well." if needed.documents else ""))
                 if not self._yes("Send them?"):
                     self._write("Nothing was sent. /models chooses another model.")
                     return
-                self._models.allow(self._chat.data["model"]["connection"])
+                self._models.allow(self._chat.data["model"]["connection"], documents=bool(needed.documents))
         for kind, name in self._show(events):
             if kind == "run":
                 self._decide(self._chat.find("runs", name))
+            elif kind == "lesson":
+                self._lesson(_teaching.find(self._chat, "lessons", name))
+            elif kind == "quiz":
+                self._questions(_teaching.find(self._chat, "quizzes", name))
             else:
                 self._steps(self._dataset(name))
 
@@ -167,6 +183,8 @@ class Terminal:
                 proposed.append(("run", event["run"]))
             elif event["type"] == "preparation":
                 proposed.append(("preparation", event["dataset"]))
+            elif event["type"] in ("lesson", "quiz"):
+                proposed.append((event["type"], event[event["type"]]))
             elif event["type"] == "restart":
                 self._write("\n(the answer starts again)")
             elif event["type"] == "check":
@@ -267,12 +285,14 @@ class Terminal:
             arguments = rest.split()
         else:
             arguments = shlex.split(rest)
-        commands = {"/help": (0, 0, lambda: self._write(HELP)), "/add": (1, 1, self._add),
+        commands = {"/help": (0, 0, lambda: self._write(HELP)), "/add": (1, 2, self._add),
                     "/example": (0, 0, self._example), "/datasets": (0, 0, self._datasets),
                     "/kind": (2, 2, self._kind), "/prepare": (2, 9, self._prepare),
                     "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
                     "/patterns": (1, 99, self._patterns), "/save": (2, 99, self._save),
                     "/significant": (1, 2, self._significant),
+                    "/learn": (0, 3, self._learn), "/quiz": (0, 3, self._quiz), "/export": (2, 3, self._export),
+                    "/documents": (0, 0, self._documents), "/progress": (0, 0, self._progress),
                     "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new),
                     "/memory": (0, 0, self._memory), "/forget": (1, 1, self._forget),
                     "/remember": (1, 999, self._remember),
@@ -280,20 +300,189 @@ class Terminal:
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
-        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant"):
+        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant", "/learn", "/quiz"):
             self._chat.requireFree()
         low, high, function = commands[name]
         if not low <= len(arguments) <= high:
             raise ValueError(f"{name} is not complete; /help shows how it is written")
         function(*arguments)
 
-    def _add(self, path):
+    def _add(self, path, what=None):
         path = Path(path).expanduser()
         if not path.is_file():
             raise ValueError(f"there is no file {path}")
-        with open(path, "rb") as file:
-            dataset = _mining.addDataset(self._chat, path.name, file, path.stat().st_size, 2 ** 40)
-        self._describe(dataset)
+        if what not in (None, "document", "dataset"):
+            raise ValueError("write /add FILE, /add FILE document or /add FILE dataset")
+        while True:
+            try:
+                with open(path, "rb") as file:
+                    kind, item = _teaching.addFile(self._chat, path.name, file, path.stat().st_size, 2 ** 40,
+                                                   None if what is None else what == "document")
+                break
+            except MissingPackage as missing:
+                self._write(f"PAMI needs the free package {missing.package} to read a PDF.")
+                if not self._yes("Install it now with pip?"):
+                    raise
+                installPackage(missing.package)
+        if kind == "datasets":
+            self._describe(item)
+        else:
+            self._describeDocument(item)
+            self._write("Ask about it, or for example: make 5 questions from this document.")
+
+    def _describeDocument(self, item):
+        self._write(f"{item['id']}: {clean(item['name'])}, a document with {item['characters']} characters, from "
+                    f"{clean(item['begins'])} to {clean(item['ends'])}")
+
+    def _documents(self):
+        for item in _teaching.items(self._chat, "documents"):
+            self._describeDocument(item)
+        if not _teaching.items(self._chat, "documents"):
+            self._write("No documents yet: /add FILE, such as a PDF.")
+
+    # ---- lessons and quizzes
+
+    def _learn(self, topic=None, *more):
+        if topic is None:
+            for key, facts in _teaching.TOPICS.items():
+                self._write(f"  /learn {key:<11} {facts['title']}")
+            self._write(f"The levels are {', '.join(_teaching.LEVELS)}. " + " ".join(_learner.advice()))
+            return
+        level = next((word for word in more if word in _teaching.LEVELS), None)
+        others = [word for word in more if word != level]
+        if len(others) > 1:
+            raise ValueError("write /learn TOPIC LEVEL D1; /learn lists the topics and levels")
+        self._lesson(_teaching.startLesson(self._chat, topic, level, *others))
+
+    def _lesson(self, lesson):
+        """Show a lesson step by step. A question in between goes to the model."""
+        last, shown_ = len(lesson["steps"]) - 1, None
+        while True:
+            if lesson["step"] != shown_:
+                shown_ = lesson["step"]
+                step = lesson["steps"][shown_]
+                self._write(f"\n--- {lesson['id']}: {lesson['title']} ({lesson['level']}), step {shown_ + 1} of {last + 1}: "
+                            f"{step['title']}\n\n{clean(self._plain(step['text']))}")
+            text = self._read("\n[Enter] " + ("next" if shown_ < last else "quiz") + ", b back, q leave, or ask a question: "
+                              ).strip()
+            if text.lower() == "q":
+                self._write(f"/export {lesson['id']} lesson.docx saves it.")
+                return
+            if text.lower() == "b":
+                _teaching.moveLesson(self._chat, lesson["id"], max(0, shown_ - 1))
+            elif text:
+                self._ask(text)
+            elif shown_ < last:
+                _teaching.moveLesson(self._chat, lesson["id"], shown_ + 1)
+            else:
+                self._questions(_teaching.startQuiz(self._chat, lesson["topic"], level=lesson["level"]))
+                return
+
+    @staticmethod
+    def _plain(text):
+        """Markdown for a terminal: tables with even columns, without the marks of bold text and code."""
+        lines, rows = [], []
+        for line in [*text.split("\n"), ""]:
+            if line.startswith("|"):
+                rows.append([cell.strip() for cell in line.strip().strip("|").split("|")])
+                continue
+            if rows:
+                rows = [row for row in rows if set("".join(row)) != {"-"}]
+                widths = [min(60, max(len(row[i]) if i < len(row) else 0 for row in rows)) for i in range(len(rows[0]))]
+                shown_ = ["  " + "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows]
+                lines += [shown_[0], "  " + "  ".join("-" * width for width in widths), *shown_[1:]]
+                rows = []
+            if not line.startswith("```"):
+                lines.append(line.replace("**", ""))
+        return "\n".join(lines).rstrip()
+
+    def _quiz(self, topic=None, *more):
+        if topic is None:
+            self._write("Write /quiz TOPIC NUMBER FORMATS. The topics are " + ", ".join(_teaching.TOPICS)
+                        + "; the formats:")
+            for key, (title, _) in KINDS.items():
+                self._write(f"  {key:<10} {title}")
+            return
+        if any(item["id"].lower() == topic.lower() for item in _teaching.items(self._chat, "quizzes")):
+            self._questions(_teaching.find(self._chat, "quizzes", topic))
+            return
+        number = next((int(word) for word in more if word.isdigit()), 5)
+        formats = [part for word in more if not word.isdigit() for part in word.split(",") if part]
+        self._questions(_teaching.startQuiz(self._chat, topic, number, formats))
+
+    def _questions(self, quiz):
+        """Ask the questions one after another, then show the marks."""
+        if quiz["results"] is None:
+            total, answers = len(quiz["questions"]), []
+            self._write(f"\n--- {quiz['id']}: {clean(quiz['title'])}, {total} questions. An empty line leaves one out, q leaves "
+                        "the quiz for later.")
+            for number, question in enumerate(quiz["questions"], 1):
+                self._write(f"\n{number}/{total} ({KINDS[question['kind']][0]})\n{clean(self._plain(asked(question)))}")
+                answer = self._answerOf(question)
+                if answer == "q":
+                    self._write(f"Left. /quiz {quiz['id']} begins it again.")
+                    return
+                answers.append(answer)
+            _teaching.submit(self._chat, quiz["id"], answers)
+        for number, (question, answer, result) in enumerate(zip(quiz["questions"], quiz["answers"], quiz["results"]), 1):
+            if result["points"] is None:
+                self._write(f"\n{number}. You wrote: {clean(answer)}\nA model answer: {clean(answerText(question))}")
+                points = self._read("How well does yours agree? 0, 0.5 or 1 point: ").strip()
+                if points in ("0", "0.5", "1"):
+                    _teaching.judge(self._chat, quiz["id"], number, float(points))
+            else:
+                self._write(f"\n{number}. " + ("Right." if result["right"] else "Partly right." if result["points"] else
+                                               "Not right.") + "\n" + clean(self._plain(result["solution"])))
+        self._write(f"\n{quiz['id']}: {_teaching.summary(quiz)}. " + " ".join(_learner.advice(quiz["topic"])))
+
+    def _answerOf(self, question):
+        """The answer in the form that the marking expects, asked again until it can be read; None if it is left out."""
+        kind = question["kind"]
+        hint = {"choice": "a letter", "choices": "letters, such as a c", "truefalse": "t or f", "number": "a number",
+                "match": "the letters for 1, 2, 3, ... in order, such as b a c", "order": "the letters in the right order",
+                }.get(kind, "your answer")
+        while True:
+            text = self._read(f"{hint}> ").strip()
+            if text in ("", "q"):
+                return text or None
+            if kind in ("blank", "short", "open", "number"):
+                return text
+            if kind == "truefalse":
+                if text.lower() in ("t", "true", "a", "f", "false", "b"):
+                    return text.lower() in ("t", "true", "a")
+            else:
+                letters = [ord(letter) - ord("a") for letter in text.lower() if letter.isalpha()]
+                options = question["right"] if kind == "match" else question["options"]
+                wanted = {"choice": 1, "match": len(question.get("left") or ()), "order": len(options)}.get(kind)
+                if letters and all(index < len(options) for index in letters) and wanted in (None, len(letters)):
+                    return letters[0] if kind == "choice" else letters
+            self._write(f"Write {hint}, or an empty line to leave it out.")
+
+    def _progress(self):
+        found = _teaching.readLearner()
+        for key, value in found["preferences"].items():
+            self._write(f"{key}: {clean(', '.join(value) if isinstance(value, list) else value)}")
+        self._write("\n".join(clean(line) for line in found["advice"]))
+        self._write("This is kept on this computer only.")
+        if (found["preferences"] or found["results"]) and self._yes("Delete it?"):
+            _learner.forget()
+
+    def _export(self, name, path, what=None):
+        path = Path(path).expanduser()
+        if what not in (None, "solutions"):
+            raise ValueError("write /export Q1 FILE, or /export Q1 FILE solutions")
+        form = path.suffix.lstrip(".").lower()
+        if name.upper().startswith("Q") and (what or form == "gift"):
+            quiz = _teaching.find(self._chat, "quizzes", name)
+            if quiz["results"] is None and not quiz.get("revealed"):
+                if not self._yes("You have not answered this quiz. Save its solutions all the same?"):
+                    return
+                _teaching.reveal(self._chat, name)
+        _, data, _ = _teaching.export(self._chat, name, form, what == "solutions")
+        if path.exists() and not self._yes(f"{path} exists. Replace it?"):
+            return
+        path.write_bytes(data)
+        self._write(f"Saved {path.resolve()}")
 
     def _example(self):
         self._describe(_mining.exampleDataset(self._chat))

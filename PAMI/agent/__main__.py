@@ -7,6 +7,8 @@ Examples::
     python -m PAMI.agent --database T10I4D100K.txt "frequent patterns, use little memory" --local
     python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
     python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
+    python -m PAMI.agent --teach periodic --level advanced --save lesson.docx
+    python -m PAMI.agent --quiz frequent --questions 10 --formats choice,blank,match --save quiz.docx
 
 Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``), with the parameter names
 of PAMI (``--minSup``, ``--maxPer``, ``--minPS``, ...); a deprecated name, such as ``--minsup`` or ``--period``, is
@@ -86,6 +88,36 @@ def _downloadApproved(provider, yes):
     return False
 
 
+def _teach(args, parameters):
+    """Print a lesson or a quiz, or write it to a file; a quiz keeps its solutions in a file of their own."""
+    from pathlib import Path
+
+    from PAMI.agent.teaching import TeachingError, quiz, teach
+
+    try:
+        if args.teach:
+            made = teach(args.teach, args.level or "beginner", args.database, args.sep or "\t", **parameters)
+        else:
+            if parameters or args.database:
+                raise TeachingError("a quiz takes no thresholds and no database")
+            made = quiz(args.quiz, args.questions, args.formats.split(",") if args.formats else None,
+                        args.level or "beginner", args.seed)
+        if not args.save:
+            print(made.markdown() if args.teach else made.markdown() + "\n" + made.markdown(solutions=True))
+            return 0
+        path = Path(args.save)
+        paths = [path] if args.teach or path.suffix == ".gift" else [path, path.with_stem(path.stem + "_solutions")]
+        for target in paths:
+            if target.exists() and not args.yes:
+                raise TeachingError(f"{target} exists; replace it with --yes")
+        for number, target in enumerate(paths):
+            print("Saved", made.save(target) if args.teach else made.save(target, solutions=number == 1))
+    except (TeachingError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m PAMI.agent", description=__doc__, allow_abbrev=False,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -137,6 +169,16 @@ def main(argv=None):
     parser.add_argument("--forget", metavar="ID", help="delete the experiment with this id and all its files, or all "
                                                        "experiments (--forget all), after a question")
     parser.add_argument("--constraints", metavar="ALGORITHM", help="print the validity constraints and exit")
+    parser.add_argument("--teach", metavar="TOPIC", help="a lesson: frequent, closed, periodic, utility or sequential; "
+                        "with --database on the first 20 rows of a file")
+    parser.add_argument("--quiz", metavar="TOPIC", help="questions with computed answers on one of these topics")
+    parser.add_argument("--level", choices=["beginner", "intermediate", "advanced"], help="of --teach and --quiz")
+    parser.add_argument("--questions", type=int, default=10, help="the number of questions of --quiz")
+    parser.add_argument("--formats", help="of --quiz, separated by commas: choice, choices, truefalse, blank, match, "
+                        "order, number, short, open")
+    parser.add_argument("--seed", type=int, help="of --quiz: the same number gives the same questions")
+    parser.add_argument("--save", metavar="FILE", help="write the lesson or quiz to a docx, html, md or ipynb file, or a "
+                        "quiz to a gift file for Moodle")
     parser.add_argument("--accept-terms", action="store_true",
                         help="accept the terms of use without the question that the agent asks once")
     parser.add_argument("--allow-remote", action="store_true",
@@ -173,8 +215,10 @@ def main(argv=None):
     if args.accept_terms:
         from PAMI.agent import _terms
         print(f"{_terms.TERMS_SUMMARY}\n\nAccepted; recorded in {_terms.acceptTerms()}.")
-        if not args.database and not args.constraints:
+        if not args.database and not args.constraints and not args.teach and not args.quiz:
             return 0
+    if args.teach or args.quiz:
+        return _teach(args, parameters)
     if args.constraints:
         from PAMI import constraints
         try:

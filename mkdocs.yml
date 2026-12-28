@@ -67,6 +67,7 @@ nav:
           - 🎯 Master - in Python: agent/python.md
           - 🔬 Expert - build with it: agent/build.md
       - For everyone:
+          - 🎓 Learn and teach: agent/learn.md
           - How to ask: agent/ask.md
           - Privacy, cost and trust: agent/trust.md
           - Help: agent/help.md

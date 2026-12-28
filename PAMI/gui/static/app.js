@@ -129,7 +129,10 @@ const TOOLS = {list_algorithms: "Looked at the algorithms", describe_algorithm: 
   search_documentation: "Searched the documentation", get_dataset: "Looked at the statistics of a dataset",
   advise_minimum_support: "Tried values of minSup on a sample", propose_run: "Proposed a run",
   propose_preparation: "Proposed a preparation", test_significance: "Tested the significance of patterns",
-  remember: "Kept a note (see Memory)", get_patterns: "Read patterns"};
+  remember: "Kept a note (see Memory)", get_patterns: "Read patterns", teach: "Opened a lesson",
+  get_lesson: "Read a step of the lesson", make_quiz: "Made a quiz", write_quiz: "Wrote a quiz",
+  get_quiz: "Read your answers", search_documents: "Searched your documents", get_learner: "Looked at your progress",
+  set_learning_preferences: "Kept your preferences (see Progress)"};
 const toolLine = (name, error) => el("div", {className: "note",
   textContent: (TOOLS[name] || name) + (error ? " (not successful)" : "")});
 
@@ -161,7 +164,9 @@ async function newChat() {
 
 function showDatasets() {
   $("datasets").replaceChildren(...chat.datasets.map(item => el("button", {title: item.name,
-    textContent: `${item.id} ${item.name} (${item.profile.kind})`, onclick: guard(() => showDataset(item))})));
+    textContent: `${item.id} ${item.name} (${item.profile.kind})`, onclick: guard(() => showDataset(item))})),
+  ...chat.documents.map(item => el("button", {title: item.name, textContent: `${item.id} ${item.name} (document)`,
+    onclick: guard(() => showDocument(item))})));
 }
 
 // During an answer, the text that is being written must stay: only the datasets are shown again.
@@ -170,18 +175,21 @@ const redraw = () => busy ? showDatasets() : render();
 function render() {
   $("title").textContent = document.title = chat.title;
   showDatasets();
-  const nodes = [], runsAt = index => chat.runs.filter(run => run.position === index).map(card);
+  const nodes = [], cards = [...chat.runs.map(item => [item, card]), ...chat.lessons.map(item => [item, lessonCard]),
+    ...chat.quizzes.map(item => [item, quizCard])].sort((a, b) => a[0].added < b[0].added ? -1 : 1);
+  const at = fits => cards.filter(([item]) => fits(item.position)).map(([item, make]) => make(item));
   chat.messages.forEach((message, index) => {
-    nodes.push(...runsAt(index));
+    nodes.push(...at(position => position === index));
     if (message.role === "user") nodes.push(el("div", {className: "user", textContent: message.text}));
-    else if (message.role === "tool" && (message.error || message.name !== "propose_run"))
+    else if (message.role === "tool" && (message.error || !["propose_run", "teach", "make_quiz", "write_quiz"].includes(
+      message.name)))
       nodes.push(toolLine(message.name, message.error));
     else if (message.role === "assistant" && message.text) nodes.push(el("div",
       {className: "assistant"}, ...markdown(message.text), message.check ? el("p", {
         className: message.check.status === "supported" ? "note good" : "note error",
         textContent: message.check.text}) : null));
   });
-  nodes.push(...chat.runs.filter(run => run.position >= chat.messages.length).map(card));
+  nodes.push(...at(position => position >= chat.messages.length));
   nodes.push(...chat.datasets.filter(item => item.preparation).map(preparationCard));
   if (!nodes.length) nodes.push(welcome());
   if (chat.answering && !busy) nodes.push(el("div", {className: "note", textContent: "The model is answering ..."}));
@@ -205,10 +213,13 @@ async function refresh() {
 }
 
 function welcome() {
-  return el("div", {className: "assistant"}, el("h3", {textContent: "Find patterns in your data"}),
+  return el("div", {className: "assistant"}, el("h3", {textContent: "Find patterns in your data, or learn how it works"}),
     el("p", {textContent: "Add a dataset and say what you want to learn from it. The language model advises you, " +
       "PAMI computes the patterns on this computer, and you can save them to a file."}),
-    el("div", {className: "row"}, el("button", {textContent: "Add dataset", onclick: () => $("file").click()}),
+    el("p", {textContent: "New to pattern mining, or teaching it? Open a lesson, take a quiz, or add a PDF or Word file " +
+      "and ask for questions on it. Lessons and quizzes on the five topics need no language model."}),
+    el("div", {className: "row"}, el("button", {textContent: "Add file", onclick: () => $("file").click()}),
+      el("button", {textContent: "Learn", onclick: guard(learnDialog)}),
       el("button", {textContent: "Try an example dataset", onclick: guard(async () => {
         chat = await api("POST", chatPath("example"), {}); render(); })}),
       el("button", {textContent: "Choose a language model", onclick: guard(manageModels)})));
@@ -222,7 +233,7 @@ async function send(text) {
   clearTimeout(poll);
   render();
   const live = el("div", {className: "assistant"}), status = el("div", {className: "note", textContent: "Waiting ..."});
-  if (!chat.messages.length && !chat.runs.length) $("log").replaceChildren();
+  if (![chat.messages, chat.runs, chat.lessons, chat.quizzes].some(list => list.length)) $("log").replaceChildren();
   $("log").append(el("div", {className: "user", textContent: text}), live, status);
   $("log").scrollTop = $("log").scrollHeight;
   $("send").textContent = "Stop";
@@ -265,14 +276,226 @@ async function send(text) {
     if (await ask("Send this chat to another computer?", `This model does not run on your computer. Your messages ` +
       `and saved notes, the names, columns and statistics of your datasets, and the patterns that the model asks ` +
       `for, with the names of their items, will be sent to ${problem.permission}. The rows of your datasets are not ` +
-      `sent. The terms and the privacy policy of that service apply.`, "Allow and send")) {
-      await api("POST", `connections/${chat.model.connection}/permission`, {allow: true});
+      `sent. The terms and the privacy policy of that service apply.` + (problem.documents.length ? "\n\nPassages of " +
+      `your documents (${problem.documents.join(", ")}) that fit your questions are sent as well. Allow this only if ` +
+      "you may share these documents." : ""), "Allow and send")) {
+      await api("POST", `connections/${chat.model.connection}/permission`,
+        {allow: true, documents: problem.documents.length > 0});
       $("text").value = "";
       return send(text);
     }
     return;
   }
   $("log").scrollTop = $("log").scrollHeight;
+}
+
+// ---- files: datasets and documents
+
+async function addFile(file, as = "") {
+  const send = () => api("POST", chatPath(`files?name=${encodeURIComponent(file.name)}&as=${as}`), file, true);
+  try { return await send(); } catch (error) {
+    if (!error.package) throw error;
+    if (!await ask("Install a package?", `PAMI needs the free Python package ${error.package} to read a PDF. It is ` +
+      "installed with pip from PyPI into the Python of PAMI.", "Install")) throw error;
+    banner(`Installing ${error.package} ...`);
+    await api("POST", `package/${error.package}`, {});
+    return send();
+  }
+}
+
+function showDocument(item) {
+  dialog(`${item.id} ${item.name}`, el("div", {className: "stack"},
+    el("p", {textContent: `${item.characters.toLocaleString()} characters, from ${item.begins} to ${item.ends}.`}),
+    el("p", {className: "note", textContent: "The language model is not trained with it. It searches the document and reads " +
+      "the passages that fit your question, so that it can name the page."}),
+    el("div", {className: "row"},
+      el("button", {textContent: "Make questions from it", className: "primary", onclick: () => { close(); $("text").value =
+        `Make 5 questions of different kinds from ${item.name}.`; $("text").focus(); }}),
+      el("button", {textContent: "Remove", onclick: guard(async () => {
+        chat = await api("DELETE", chatPath(`documents/${item.id}`)); close(); redraw(); })}),
+      el("button", {textContent: "Close", onclick: close}))));
+}
+
+// ---- lessons and quizzes
+
+const choices = (list, value) => el("select", {}, ...list.map(([key, text]) =>
+  el("option", {value: key, textContent: text, selected: key === value})));
+
+async function learnDialog() {
+  const learner = await api("GET", "learner"), {topics, levels, formats} = state.teaching;
+  const topic = choices(Object.entries(topics).map(([key, item]) => [key, item.title]));
+  const level = choices(levels.map(name => [name, name]), learner.preferences.level || levels[0]);
+  const algorithm = el("select"), data = el("select"), number = el("input", {type: "number", min: 1, max: 50, value: 5});
+  const fill = () => {
+    const item = topics[topic.value];
+    algorithm.replaceChildren(...item.algorithms.map(name => el("option", {value: name, textContent: name})));
+    data.replaceChildren(el("option", {value: "", textContent: "The example of the lesson"}), ...chat.datasets.filter(
+      set => [item.database, "transactional or temporal"].includes(set.profile.kind)).map(set => el("option",
+      {value: set.id, textContent: `${set.id} ${set.name} (its first 20 transactions)`})));
+  };
+  topic.onchange = fill;
+  fill();
+  const kinds = Object.entries(formats).map(([key, text]) => [key, el("input", {type: "checkbox",
+    checked: !learner.preferences.formats || learner.preferences.formats.includes(key)}), text]);
+  const open = make => guard(async () => { chat = await make(); close(); render(); await loadState(); showLast(); });
+  dialog("Learn pattern mining", el("div", {className: "stack"},
+    el("div", {className: "fields"}, el("label", {}, "Topic", topic), el("label", {}, "Level", level),
+      el("label", {}, "Algorithm", algorithm), el("label", {}, "Data", data)),
+    el("div", {className: "row"}, el("button", {textContent: "Open the lesson", className: "primary", onclick: open(() =>
+      api("POST", chatPath("lessons"), {topic: topic.value, level: level.value, algorithm: algorithm.value,
+        dataset: data.value}))})),
+    el("h2", {textContent: "Or take a quiz on this topic"}),
+    el("div", {className: "fields"}, el("label", {}, "Questions", number)),
+    el("div", {className: "fields"}, ...kinds.map(([, box, text]) => el("label", {className: "check"}, box, text))),
+    el("div", {className: "row"}, el("button", {textContent: "Open the quiz", onclick: open(() => {
+      const chosen = kinds.filter(([, box]) => box.checked).map(([key]) => key);
+      return api("POST", chatPath("quizzes"), {topic: topic.value, level: level.value, questions: Number(number.value),
+        formats: chosen.length === kinds.length ? null : chosen}); })}),
+    el("button", {textContent: "Close", onclick: close}))));
+}
+
+function showLast() {
+  const cards = $("log").querySelectorAll(".card");
+  if (cards.length) cards[cards.length - 1].scrollIntoView({block: "start"});
+}
+
+async function saveAs(item, format, solutions = false) {
+  const response = await request("GET", chatPath(`${item.id[0] === "L" ? "lessons" : "quizzes"}/${item.id}/export?format=` +
+    `${format}&solutions=${solutions}`));
+  const name = decodeURIComponent((response.headers.get("Content-Disposition") || "").split("''")[1] || `${item.id}.${format}`);
+  const link = el("a", {href: URL.createObjectURL(await response.blob()), download: name});
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function saveMenu(item, options) {
+  const menu = el("select", {"aria-label": "Save as"}, el("option", {value: "", textContent: "Save as ..."}),
+    ...options.map(([value, text]) => el("option", {value, textContent: text})));
+  menu.onchange = guard(async () => {
+    const [format, solutions] = menu.value.split(" ");
+    menu.value = "";
+    if (!format) return;
+    if (item.id[0] === "Q" && !item.results && !item.revealed && (solutions || format === "gift")) {
+      if (!await ask("Save the solutions?", "You have not answered this quiz yet, and the file shows the solutions.",
+        "Save")) return;
+      chat = await api("PATCH", chatPath(`quizzes/${item.id}`), {reveal: true});
+      item.revealed = true;
+    }
+    await saveAs(item, format, solutions === "solutions");
+  });
+  return menu;
+}
+
+function lessonCard(item) {
+  const last = item.steps.length - 1, step = item.steps[item.step];
+  const go = to => guard(async () => { chat = await api("PATCH", chatPath(`lessons/${item.id}`), {step: to}); render();
+    const node = document.querySelector(`[data-item="${item.id}"]`); if (node) node.scrollIntoView({block: "start"}); });
+  return el("div", {className: "card lesson", "data-item": item.id},
+    el("div", {className: "note", textContent: `Lesson ${item.id}, ${item.title}, ${item.level}: step ${item.step + 1} of ` +
+      `${last + 1}`}),
+    el("progress", {max: last + 1, value: item.step + 1, "aria-label": "Progress of the lesson"}),
+    el("h2", {textContent: step.title}), el("div", {}, ...markdown(step.text)),
+    el("div", {className: "row"}, el("button", {textContent: "Back", disabled: item.step === 0, onclick: go(item.step - 1)}),
+      item.step < last ? el("button", {textContent: "Next", className: "primary", onclick: go(item.step + 1)})
+        : el("button", {textContent: "Test yourself", className: "primary", onclick: guard(async () => {
+          chat = await api("POST", chatPath("quizzes"), {topic: item.topic, level: item.level}); render(); showLast(); })}),
+      el("button", {textContent: "Ask about this step", onclick: () => { $("text").value =
+        `About step ${item.step + 1} of ${item.id} (${step.title}): `; $("text").focus(); }}),
+      el("span", {className: "space"}),
+      saveMenu(item, [["docx", "Word handout"], ["html", "Web page, to print"], ["ipynb", "Notebook"], ["md", "Markdown"]])));
+}
+
+const quizAnswers = {};
+
+function quizCard(item) {
+  const key = `${chat.id} ${item.id}`, open = !item.results;
+  const answers = quizAnswers[key] ||= item.questions.map(() => null);
+  const letter = index => String.fromCharCode(97 + index);
+  const field = (question, number) => {
+    const set = value => { answers[number] = value; }, name = `${item.id}-${number}`, now = answers[number];
+    const pick = (type, options, chosen, change) => el("div", {className: "options"}, ...options.map((text, index) =>
+      el("label", {className: "check"}, el("input", {type, name, checked: chosen(index), onchange: event =>
+        change(index, event.target.checked)}), el("span", {}, `${letter(index)}) `, ...inline(text)))));
+    const places = (rows, options, label) => el("div", {className: "options"}, ...rows.map((row, index) => {
+      const select = choices([["", "choose ..."], ...options.map((text, i) => [String(i), `${letter(i)}) ${text}`])],
+        now && now[index] !== null && now[index] !== undefined ? String(now[index]) : "");
+      select.onchange = () => { const list = answers[number] || rows.map(() => null);
+        list[index] = select.value === "" ? null : Number(select.value); set(list); };
+      return el("label", {}, label(row, index), select);
+    }));
+    if (question.kind === "choice") return pick("radio", question.options, index => now === index, index => set(index));
+    if (question.kind === "truefalse") return pick("radio", ["True", "False"], index => now === (index === 0),
+      index => set(index === 0));
+    if (question.kind === "choices") return pick("checkbox", question.options, index => (now || []).includes(index),
+      (index, on) => { const rest = (answers[number] || []).filter(i => i !== index); set(on ? [...rest, index] : rest); });
+    if (question.kind === "match") return places(question.left, question.right, (row, index) => `${index + 1}. ${row}`);
+    if (question.kind === "order") return places(question.options, question.options, (_, index) => `Position ${index + 1}`);
+    return el(question.kind === "open" ? "textarea" : "input", {value: now || "", rows: 3, "aria-label": "Your answer",
+      placeholder: question.kind === "number" ? "A number" : "Your answer", oninput: event => set(event.target.value)});
+  };
+  const given = (question, answer) => answer === null || answer === "" ? "no answer" : question.kind === "truefalse" ?
+    (answer ? "True" : "False") : Array.isArray(answer) ? answer.map((value, index) => (question.kind === "match" ?
+      index + 1 : "") + (value === null ? "?" : letter(value))).join(", ") : question.kind === "choice" ? letter(answer) : answer;
+  const outcome = (question, number) => {
+    const result = item.results[number], open = result.points === null;
+    const text = open ? "Compare with the model answer" : result.right ? "Right" : result.points ? "Partly right" : "Not right";
+    return el("div", {className: "outcome"}, el("p", {className: open ? "note" : result.right ? "good" : "error",
+      textContent: `${text}. Your answer: ${given(question, item.answers[number])}`}), ...markdown(result.solution),
+    open ? el("div", {className: "row"}, "How well does yours agree?", ...[[1, "Well"], [0.5, "Partly"], [0, "Not"]].map(
+      ([points, label]) => el("button", {textContent: label, onclick: guard(async () => { chat = await api("PATCH",
+        chatPath(`quizzes/${item.id}`), {question: number + 1, points}); render(); })}))) : null);
+  };
+  return el("div", {className: "card quiz", "data-item": item.id}, el("h2", {textContent: `${item.id} ${item.title}`}),
+    el("div", {className: "note", textContent: open ? `${item.questions.length} questions` : item.summary}),
+    ...item.questions.map((question, number) => el("div", {className: "question"},
+      el("div", {className: "note", textContent: `Question ${number + 1}: ${state.teaching.formats[question.kind]}` +
+        (question.computed ? "" : " (written by the language model)")}),
+      ...markdown(question.prompt), !open && question.options ? el("div", {}, ...question.options.map((text, index) =>
+        el("div", {}, `${letter(index)}) ${text}`))) : null, !open && question.right ? el("div", {}, ...question.right.map(
+        (text, index) => el("div", {}, `${letter(index)}) ${text}`))) : null,
+      open ? field(question, number) : outcome(question, number))),
+    el("div", {className: "row"},
+      open ? el("button", {textContent: "Check my answers", className: "primary", onclick: guard(async () => {
+        const empty = answers.filter(answer => answer === null || answer === "").length;
+        if (empty && !await ask("Check now?", `${empty} question${empty > 1 ? "s have" : " has"} no answer.`, "Check")) return;
+        chat = await api("POST", chatPath(`quizzes/${item.id}/answers`), {answers});
+        delete quizAnswers[key]; render(); await loadState();
+        document.querySelector(`[data-item="${item.id}"]`).scrollIntoView({block: "start"}); })})
+        : el("button", {textContent: "Discuss it", className: "primary", onclick: guard(() =>
+          send(`Explain what was not right in quiz ${item.id}, and tell me what to practise next.`))}),
+      !open && state.teaching.topics[item.topic] ? el("button", {textContent: "Another quiz", onclick: guard(async () => {
+        chat = await api("POST", chatPath("quizzes"), {topic: item.topic, level: item.level,
+          questions: item.questions.length}); render(); showLast(); })}) : null,
+      el("span", {className: "space"}),
+      saveMenu(item, [["docx", "Word: questions"], ["docx solutions", "Word: solutions"], ["html", "Web page: questions"],
+        ["html solutions", "Web page: solutions"], ["gift", "Moodle (GIFT)"], ["md", "Markdown"]])));
+}
+
+async function showProgress(found) {
+  found = found && found.advice ? found : await api("GET", "learner");
+  const {levels, formats} = state.teaching, wishes = found.preferences;
+  const level = choices(levels.map(name => [name, name]), wishes.level || levels[0]);
+  const language = el("input", {value: wishes.language || "", placeholder: "For example: Japanese"});
+  const style = el("input", {value: wishes.style || "", placeholder: "For example: examples from medicine"});
+  const kinds = Object.entries(formats).map(([key, text]) => [key, el("input", {type: "checkbox",
+    checked: !wishes.formats || wishes.formats.includes(key)}), text]);
+  const rows = Object.entries(found.results).flatMap(([topic, concepts]) => Object.entries(concepts).map(([name, [asked,
+    points]]) => el("tr", {}, el("td", {textContent: (state.teaching.topics[topic] || {title: topic}).title}),
+    el("td", {textContent: name}), el("td", {className: "number", textContent: `${Math.round(points * 100) / 100} of ${asked}`}))));
+  dialog("Progress", el("div", {className: "stack"}, ...found.advice.map(text => el("p", {textContent: text})),
+    rows.length ? el("div", {className: "scroll"}, el("table", {}, el("thead", {}, el("tr", {},
+      ...["Topic", "Concept", "Points"].map(text => el("th", {textContent: text})))), el("tbody", {}, ...rows))) : null,
+    el("h2", {textContent: "How do you want to learn?"}),
+    el("div", {className: "fields"}, el("label", {}, "Level", level), el("label", {}, "Language of the model", language),
+      el("label", {}, "Other wishes", style)),
+    el("div", {className: "fields"}, ...kinds.map(([, box, text]) => el("label", {className: "check"}, box, text))),
+    el("p", {className: "note", textContent: "This is kept on this computer. The language model reads it when it teaches."}),
+    el("div", {className: "row"}, el("button", {textContent: "Save", className: "primary", onclick: guard(async () => {
+      const chosen = kinds.filter(([, box]) => box.checked).map(([key]) => key);
+      await api("PATCH", "learner", {level: level.value, language: language.value, style: style.value,
+        formats: chosen.length === kinds.length ? [] : chosen}); close(); })}),
+    el("button", {textContent: "Delete all", onclick: guard(async () => {
+      await api("DELETE", "learner"); close(); })}), el("button", {textContent: "Close", onclick: close}))));
 }
 
 // ---- datasets
@@ -282,7 +505,7 @@ const upload = guard(async files => {
     if (file.size > state.maxUpload) throw new Error(`${file.name} is larger than the limit of ` +
       `${state.maxUpload / 2 ** 20} MB; start PAMI.gui with a larger --max-upload.`);
     banner(`Reading ${file.name} ...`);
-    chat = await api("POST", chatPath(`datasets?name=${encodeURIComponent(file.name)}`), file, true);
+    chat = await addFile(file);
   }
   banner();
   redraw();
@@ -732,6 +955,8 @@ $("attach").onclick = () => $("file").click();
 $("file").onchange = async () => { const files = [...$("file").files]; $("file").value = ""; await upload(files); };
 $("manual").onclick = guard(manualRun);
 $("memory").onclick = guard(showMemory);
+$("learn").onclick = guard(learnDialog);
+$("progress").onclick = guard(showProgress);
 $("manageModels").onclick = guard(manageModels);
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 $("toggle").onclick = event => { event.stopPropagation(); $("sidebar").classList.toggle("closed"); };

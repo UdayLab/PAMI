@@ -24,6 +24,7 @@ PAMI (A).
 | A local LLM assistant grounded in the docstrings, with an LLM benchmark | `PAMI.assistant` |
 | Semi-autonomous mining with validation, preparation of raw tables, significance tests and memory | `PAMI.agent` |
 | Pattern mining in a conversation, in the terminal and in the browser | `PAMI.chat`, `PAMI.gui` |
+| Lessons, quizzes and questions on your own documents | `PAMI.agent.teach`, `PAMI.agent.quiz`, `PAMI.chat`, `PAMI.gui` |
 | Validity constraints of every parameter | `PAMI.constraints` |
 
 ## 1. Platform features (P0, release 1)

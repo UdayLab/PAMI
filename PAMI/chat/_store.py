@@ -188,10 +188,11 @@ class Chat:
         return found[0] if found else None
 
     def nextId(self, kind):
-        """D1, D2, ... for datasets and R1, R2, ... for runs; the number of a deleted one is not used again."""
+        """D1, D2, ... for datasets, R for runs, B for documents, L for lessons and Q for quizzes; the number of a deleted
+        one is not used again."""
         with self.lock:
-            self.data["counters"][kind] += 1
-            return {"datasets": "D", "runs": "R"}[kind] + str(self.data["counters"][kind])
+            number = self.data["counters"][kind] = self.data["counters"].get(kind, 0) + 1
+            return {"datasets": "D", "runs": "R", "documents": "B", "lessons": "L", "quizzes": "Q"}[kind] + str(number)
 
 
 class Store:

@@ -16,6 +16,9 @@ A request, in natural language or as a typed specification, becomes a validated 
   (:func:`certifyResult`), and a refuted algorithm is replaced by the next one;
 - the Reporting agent writes a report in which every number cites the ledger entry it comes from.
 
+The agent also teaches: :func:`teach` makes a lesson whose steps are computed, :func:`quiz` makes and marks questions, and
+:func:`readDocument` reads the user's own material, such as a PDF (:mod:`PAMI.agent.teaching`).
+
 The Orchestrator (:class:`PAMIAgent`) asks for approval before the full run in the default semi-autonomous mode.
 Language models (:class:`LocalProvider`, :class:`OpenAICompatibleProvider`, :class:`AnthropicProvider`) only read
 requests and never see the rows of a database. Before its first run, the agent asks once
@@ -39,7 +42,9 @@ from PAMI.agent._providers import (AnthropicProvider, LocalProvider, ModelProvid
                                    ProviderError)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._terms import acceptTerms, allowRemote, termsAccepted
+from PAMI.agent.teaching import quiz, readDocument, teach
 
 __all__ = ["AnthropicProvider", "LocalProvider", "Memory", "ModelProvider", "OpenAICompatibleProvider", "PAMIAgent",
            "Policy", "ProfileError", "ProviderError", "Result", "acceptTerms", "allowRemote", "certifyResult",
-           "checkExplanation", "compatible", "profile", "registry", "termsAccepted", "terminalApproval"]
+           "checkExplanation", "compatible", "profile", "quiz", "readDocument", "registry", "teach", "termsAccepted",
+           "terminalApproval"]

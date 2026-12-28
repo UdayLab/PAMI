@@ -17,7 +17,7 @@ A page opens in your browser. It comes from your own computer. Read the notice o
 
 ## Step 2: add your data
 
-Click **Add dataset** and choose `baskets.csv`. PAMI recognises what kind of data it is, and shows it above the text field: *D1 baskets.csv (transactional)*.
+Click **Add file** and choose `baskets.csv`. PAMI recognises what kind of data it is, and shows it above the text field: *D1 baskets.csv (transactional)*.
 
 ## Step 3: choose the model and ask
 

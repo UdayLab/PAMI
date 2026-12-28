@@ -25,7 +25,7 @@ Your browser opens a page. It comes from your own computer, not from the Interne
 
 ![Animation: baskets.csv is added, FPGrowth is chosen with minSup 12, and 22 patterns appear, which are then searched and saved](images/beginner.gif)
 
-1. Click **Add dataset** and choose `baskets.csv`.
+1. Click **Add file** and choose `baskets.csv`.
 2. Click **Run an algorithm**.
 3. Leave *Patterns* at **Frequent patterns** and choose the algorithm **FPGrowth**.
 4. Type `12` into **minSup**. It means "on at least 12 of the 60 receipts".
@@ -65,7 +65,7 @@ Many files have one product per line, such as [`sales.csv`](data/sales.csv) with
 
 ![Animation: sales.csv is added and prepared in two steps that the user approves](images/prepare.gif)
 
-1. Click **Add dataset** and choose `sales.csv`.
+1. Click **Add file** and choose `sales.csv`.
 2. Click the name of the dataset above the text field, and then **Prepare**, twice.
 3. Read each step and click **Approve**.
 

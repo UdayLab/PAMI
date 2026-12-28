@@ -30,7 +30,7 @@ You need not convert it yourself. PAMI proposes the steps, and you approve or re
 
     ![Animation: sales.csv is added and prepared in two steps that the user approves](../img/tutorial/prepare.gif)
 
-    Click **Add dataset**, then the name of the dataset, then **Prepare**, and read each step before you click **Approve**.
+    Click **Add file**, then the name of the dataset, then **Prepare**, and read each step before you click **Approve**.
 
 === "In the terminal"
 

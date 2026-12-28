@@ -29,6 +29,7 @@ dependencies:
   # extras: formats, fast, maps, notebook
   - pyarrow
   - openpyxl
+  - pypdf
   - fastavro
   - numba
   - folium
