@@ -1,0 +1,157 @@
+# Publishes PAMI on TestPyPI and then on PyPI, after every change of the package on the main branch.
+#
+# plan      waits until the tests of the commit (ci.yml and correctness-benchmark.yml) have passed, and chooses the
+#           version: the date in Japan and a running number. Without a change of the package since the last release, such
+#           as after a change of the website, there is no release.
+# build     builds the package once; the same files go to both indexes.
+# testpypi  publishes on TestPyPI, installs the package from there and tests it.
+# pypi      publishes on PyPI, only if that test has passed.
+# github    creates the release on GitHub, whose tag marks the released commit.
+#
+# There is no password or token: PyPI and TestPyPI trust this file ("trusted publisher"; owner UdayLab, repository PAMI,
+# workflow release.yml, environment pypi or testpypi). Renaming the file or an environment ends that trust.
+# See finalSphinxDocs/contributing/releases.rst.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.repository == 'UdayLab/PAMI' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    permissions:
+      contents: read
+      actions: read
+    concurrency:                      # a newer commit contains the change of the older one, and takes its place
+      group: release-plan
+      cancel-in-progress: true
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0              # the tags of the earlier releases
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - id: plan
+        run: python -u tools/ci/release.py plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Build the package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          python tools/ci/release.py stamp "$VERSION"
+          python -m pip install build twine
+          python -m build
+          twine check --strict dist/*
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install --quiet dist/*.whl
+          cp tools/ci/smoke_package.py /tmp && cd /tmp && /tmp/clean/bin/python smoke_package.py "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: dist/
+          if-no-files-found: error
+
+  testpypi:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/pami/${{ needs.plan.outputs.version }}/
+    permissions:
+      id-token: write                 # the proof for the trusted publisher
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true         # a repeated run after a later failure
+
+  test:
+    name: install from TestPyPI
+    needs: [plan, testpypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist/
+      - name: The published package is the one that was built, and works
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # only PAMI comes from TestPyPI, where anybody can take the name of a dependency
+          for attempt in $(seq 20); do
+            pip download --no-deps --no-cache-dir --only-binary :all: --index-url https://test.pypi.org/simple/ \
+              --dest /tmp/test "pami==$VERSION" && break
+            sleep 30
+          done
+          cmp /tmp/test/*.whl dist/*.whl
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install --quiet /tmp/test/*.whl
+          cp tools/ci/smoke_package.py /tmp && cd /tmp && /tmp/clean/bin/python smoke_package.py "$VERSION"
+
+  pypi:
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pami/${{ needs.plan.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  github:
+    needs: [plan, pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist/
+      - name: Create the release on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: >-
+          gh release create "PAMI$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          --title "PAMI$VERSION" --generate-notes
