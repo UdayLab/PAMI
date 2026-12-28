@@ -176,8 +176,8 @@ def test_any_result_can_be_checked(tmp_path):
     path = tmp_path / "d.txt"
     path.write_text("a\tb\na\tb\na\n")
     name = "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"
-    assert certifyResult({"a": 3, "b": 2, ("b", "a"): 2}, name, path, {"minSup": 2})["status"] == "certified"
-    assert certifyResult({"a": 3, "b": 1}, name, path, {"minSup": 2})["missing"] == [("a", "b")]
+    assert _certify.certifyResult({"a": 3, "b": 2, ("b", "a"): 2}, name, path, {"minSup": 2})["status"] == "certified"
+    assert _certify.certifyResult({"a": 3, "b": 1}, name, path, {"minSup": 2})["missing"] == [("a", "b")]
 
 
 def _check(tmp_path, algorithm, text, parameters, patterns):
@@ -185,7 +185,7 @@ def _check(tmp_path, algorithm, text, parameters, patterns):
 
     path = tmp_path / "database.txt"
     path.write_text(text)
-    return certifyResult(patterns, "PAMI." + algorithm, path, parameters)
+    return _certify.certifyResult(patterns, "PAMI." + algorithm, path, parameters)
 
 
 UTILITIES = ("bread\tmilk:5:3\t2\nbread\tbutter\tmilk:13:1\t8\t4\nbread\tbutter:6:2\t4\n"
@@ -276,3 +276,59 @@ def test_refuted_result_is_repaired(tmp_path, monkeypatch, wrong):
         assert result.state == "VALIDATION_FAILED" and result.validation["certificate"] == "refuted"
         answer = _execute.readPatterns(next((tmp_path / "experiments").glob("*/checker-answer.jsonl")))
         assert "checker-answer.jsonl" in result.reason and answer[("bread", "butter", "milk")] == [6]
+
+
+def _rows(path, lines):
+    path.write_text("".join(line + "\n" for line in lines))
+    return str(path)
+
+
+def test_measures_that_the_definition_lacks_are_refuted(tmp_path):
+    database = _rows(tmp_path / "d.txt", ["a\tb", "a\tb", "a"])
+    right = {("a",): [3], ("b",): [2], ("a", "b"): [2]}
+    algorithm = "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"
+    assert _certify.certifyResult(right, algorithm, database, {"minSup": 2})["status"] == "certified"
+    more = {items: [*values, 999] for items, values in right.items()}
+    result = _certify.certifyResult(more, algorithm, database, {"minSup": 2})
+    assert result["status"] == "refuted" and len(result["different"]) == 3 and result["omitted"] == 0
+
+
+def test_negative_timestamps_are_declined(tmp_path):
+    # the periodicity of a is 11 and that of {a, b} is 2: the condition is not anti-monotone
+    database = _rows(tmp_path / "d.txt", ["-10\ta", "1\ta\tb", "2\ta\tb", "3\ta\tb", "4\tb", "5\tb"])
+    with pytest.raises(_definitions.Unsupported, match="timestamps"):
+        _certify.certifyResult({("b",): [5, 1]}, "PAMI.periodicFrequentPattern.basic.PFPGrowthPlus.PFPGrowthPlus", database,
+                      {"minSup": 3, "maxPer": 5})
+
+
+def test_a_proportion_is_the_count_it_stands_for(tmp_path):
+    database = _rows(tmp_path / "d.txt", ["a\tb"] * 7 + ["a"] * 93)              # 0.07 * 100 > 7 in floating point
+    result = _certify.certifyResult({("a",): [100]}, "PAMI.frequentPattern.basic.FPGrowth.FPGrowth", database,
+                           {"minSup": 0.07})
+    assert result["status"] == "refuted" and len(result["missing"]) == 2 and result["undecided"] == 0
+
+
+def test_tolerances_are_relative(tmp_path):
+    database = _rows(tmp_path / "d.txt", ["a\tb\tc:0.005\t0.005\t0.005"])
+    algorithm, parameters = "PAMI.uncertainFrequentPattern.basic.PUFGrowth.PUFGrowth", {"minSup": 1e-8}
+    answer = _certify.certifyResult({}, algorithm, database, parameters)["answer"]
+    assert _certify.certifyResult(answer, algorithm, database, parameters)["status"] == "certified"
+    wrong = {**answer, ("a", "b", "c"): [9e-7]}                                                  # it is 1.25e-7
+    assert _certify.certifyResult(wrong, algorithm, database, parameters)["different"] == [("a", "b", "c")]
+
+
+def test_rounded_values_of_a_topk_result(tmp_path):
+    draw, algorithm = random.Random(5), "PAMI.uncertainFrequentPattern.basic.TUFP.TUFP"
+    for number in range(20):
+        lines = []
+        for _ in range(12):
+            items = [item for item in "abcdef" if draw.random() < 0.7] or ["a"]
+            lines.append("\t".join(items) + ":" + "\t".join(f"{draw.random():.4f}" for _ in items))
+        database = _rows(tmp_path / f"{number}.txt", lines)
+        answer = _certify.certifyResult({}, algorithm, database, {"minSup": 10000})["answer"]
+        best = sorted(answer.items(), key=lambda entry: -entry[1][0])
+        top = {items: [round(values[0], 8)] for items, values in best[:15]}
+        assert _certify.certifyResult(top, algorithm, database, {"minSup": 15})["status"] == "certified"
+        if best[15][1][0] < 0.99 * best[14][1][0]:
+            wrong = {items: [round(values[0], 8)] for items, values in [*best[:14], best[15]]}
+            assert _certify.certifyResult(wrong, algorithm, database, {"minSup": 15})["missing"] == [best[14][0]]

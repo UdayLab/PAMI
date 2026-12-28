@@ -1,6 +1,7 @@
 """Certificates: prove that a mining result is sound and complete, or name the patterns that are wrong or missing.
 
-The *checker* of this module shares no code with the mining algorithms. It walks the set-enumeration tree of the items,
+The *checker* of this module shares no mining code with the algorithms; what a threshold means, it reads from
+:mod:`PAMI.constraints`. It walks the set-enumeration tree of the items,
 in which the children of a pattern *X* add one item that follows the items of *X* in a fixed order, and it keeps one
 invariant: **a subtree is left out only if no pattern in it can satisfy the definition.** Every pattern that satisfies
 the definition is therefore reached, by induction on its prefixes, and compared with the result.
@@ -99,6 +100,8 @@ class Checker:
         columns = {item: column for item, column in model.columns.items() if len(column) >= self.least}
         if self.how and any(value < 0 for column in columns.values() for value in column.values()):
             raise Unsupported("the bounds of the checker need values that are not negative")
+        if min(getattr(model, "stamps", None) or [0]) < 0:
+            raise Unsupported("the periods start at time 0, so that the checker needs timestamps that are not negative")
         if self.how == "product" and any(value > 1 for column in columns.values() for value in column.values()):
             raise Unsupported("the bounds of the checker need probabilities of at most 1")
         # rare items first: the covers, and with them the scans, stay small
@@ -341,8 +344,8 @@ def certify(patterns, model, seconds=None):
             extra.add(items)
     extra = sorted(extra)
     # an algorithm may leave out the last measures, but then for all patterns; the certificate says how many
-    omitted = min((len(answer[items]) - len(values) for items, values in reported.items() if items in answer),
-                  default=0)
+    omitted = max(0, min((len(answer[items]) - len(values) for items, values in reported.items() if items in answer),
+                         default=0))
     different = [items for items, values in reported.items() if items in answer and
                  _differ(values, answer[items], model.tolerance, omitted)]
     status = "refuted" if missing or extra or different else "certified" if complete else "partial"
@@ -405,5 +408,5 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
 def _differ(found, expected, tolerance, omitted):
     """Whether two lists of measures differ. Whole numbers must be equal; NaN equals nothing."""
     return not found or len(found) + omitted != len(expected) or \
-        any(not (a == b if isinstance(b, int) else abs(a - b) <= tolerance * max(1, abs(b)))
+        any(not (a == b if isinstance(b, int) else abs(a - b) <= tolerance * abs(b))
             for a, b in zip(found, expected))

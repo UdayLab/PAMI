@@ -64,7 +64,7 @@ class Verdict:
             self._border = self._border or tie and not margin
             if margin < 0:
                 self.reject(prune)
-        elif abs(margin) <= EPSILON * max(1, abs(bound)):
+        elif abs(margin) <= EPSILON * abs(bound):
             self._border = True
         elif margin < 0:
             self.reject(prune)
@@ -577,15 +577,20 @@ class ItemModel(Model):
             self._topThreshold()
 
     def _topThreshold(self):
-        """The k-th value of the reported patterns, as the threshold that the top-k algorithm has found."""
-        values = [found[0] for found in (self.reported or {}).values()]
+        """The k-th value of the reported patterns, as the threshold that the top-k algorithm has found. The values
+        are computed again, since the algorithm may have rounded them; a wrong value is found by the comparison."""
+        largest = self.condition is _mostPeriodic                                       # small periodicities are best
+        name = "maxPer" if largest else {_partialPeriodic: "minPS", _utility: "minUtil"}.get(self.condition, "minSup")
+        self.t[name], values = self.last if largest else 0, []
+        for pattern, found in (self.reported or {}).items():
+            verdict = self.evaluate(pattern) if len(set(pattern)) == len(pattern) else None
+            values.append(verdict.values[0] if verdict else found[0])
+        values.sort(reverse=not largest)
         complete = len(values) >= int(self.k)
-        if self.condition is _mostPeriodic:
-            self.t["maxPer"] = max(values) if complete else self.last
-        else:
-            name = {_partialPeriodic: "minPS", _utility: "minUtil"}.get(self.condition, "minSup")
-            least = EPSILON if self.condition in (_utility, _uncertain) else 1
-            self.t[name] = min(values) if complete else least
+        if complete:
+            self.t[name] = values[int(self.k) - 1]
+        elif not largest:
+            self.t[name] = EPSILON if self.condition in (_utility, _uncertain) else 1
         self.top = complete
 
     def read(self):
