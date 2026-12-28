@@ -130,9 +130,10 @@ def _openDocument(path):
     return [*sections, (title, "\n".join(lines))]
 
 
-class _Page(HTMLParser):
-    _BLOCKS = {"p", "div", "li", "tr", "br", "section", "article", "table", "pre", "blockquote", "dt", "dd"}
+_BLOCKS = frozenset(("p", "div", "li", "tr", "br", "section", "article", "table", "pre", "blockquote", "dt", "dd"))
 
+
+class _Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.sections, self._title, self._parts, self._hidden, self._heading = [], "beginning", [], 0, None
@@ -142,7 +143,7 @@ class _Page(HTMLParser):
             self._hidden += 1
         elif re.fullmatch(r"h[1-6]", tag):
             self._heading = []
-        elif tag in self._BLOCKS:
+        elif tag in _BLOCKS:
             self._parts.append("\n")
 
     def handle_endtag(self, tag):
