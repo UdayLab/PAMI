@@ -135,7 +135,7 @@ print("The model understood:", result.spec)     # always read this line
 print(result.summary())
 ```
 
-- `local` uses Qwen4-35B-A3B, which needs about 28 GB of free memory and is downloaded at its first use, at least 22 GB. If you have a smaller one, write `LocalProvider(model="Qwen3.5-4B")`.
+- `local` uses a model of PAMI that is already on your computer. If there is none, it downloads the largest one that fits in the free memory, without a question: up to 60 GB. `LocalProvider(model="Qwen3.5-4B")` chooses a small one, of at most 4.5 GB.
 - Before the first request to a service such as Claude, PAMI asks for your permission.
 - Print `result.spec` and read it. It is the only place where a misunderstanding can hide.
 

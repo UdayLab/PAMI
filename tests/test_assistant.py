@@ -350,10 +350,9 @@ def twoModels(tmp_path, monkeypatch):
             version: ((f"{version}.gguf", size * GiB, hashlib.sha256(f"{name}{version}".encode()).hexdigest()),)
             for version, size in sizes.items()})
 
-    for name in list(MODELS):
-        monkeypatch.delitem(MODELS, name)
-    monkeypatch.setitem(MODELS, "Large", model("Large", {"low": 12, "high": 20}))
-    monkeypatch.setitem(MODELS, "Small", model("Small", {"low": 2, "high": 4}))
+    original = dict(MODELS)                            # monkeypatch.delitem would restore them in another order
+    MODELS.clear()
+    MODELS.update(Large=model("Large", {"low": 12, "high": 20}), Small=model("Small", {"low": 2, "high": 4}))
     monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
     program = tmp_path / "llama-server"
     program.write_text("")
@@ -372,7 +371,11 @@ def twoModels(tmp_path, monkeypatch):
                 blob = _download.modelFolder(MODELS[name]) / "blobs" / sha256
                 blob.parent.mkdir(parents=True, exist_ok=True)
                 blob.write_bytes(b"")
-    return prepare
+    try:
+        yield prepare
+    finally:
+        MODELS.clear()
+        MODELS.update(original)
 
 
 @pytest.mark.parametrize("memory, present, expected", [
