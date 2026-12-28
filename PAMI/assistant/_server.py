@@ -8,6 +8,7 @@ assistant is closed or Python exits.
 import atexit
 import ipaddress
 import json
+import os
 import secrets
 import socket
 import subprocess
@@ -144,11 +145,16 @@ class LlamaServer(ChatServer):
         if threads:
             command += ["--threads", str(threads)]
         command += ["--n-gpu-layers", "999" if device == "gpu" else "0"]
-        command += ["--api-key-file", "/dev/stdin"]          # the key is not visible in the process list
+        environment = None
+        if os.name == "nt":                                  # without /dev/stdin; neither is in the process list
+            environment = {**os.environ, "LLAMA_API_KEY": self.apiKey}
+        else:
+            command += ["--api-key-file", "/dev/stdin"]
         self._log = open(log, "ab") if log else subprocess.DEVNULL
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=self._log, stderr=self._log,
-                                        start_new_session=True)
-        self.process.stdin.write((self.apiKey + "\n").encode())
+                                        start_new_session=True, env=environment)
+        if environment is None:
+            self.process.stdin.write((self.apiKey + "\n").encode())
         self.process.stdin.close()
         atexit.register(self.close)
         deadline = time.monotonic() + startupTimeout

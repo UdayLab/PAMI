@@ -1,15 +1,15 @@
 """The chat of PAMI in a terminal. It uses the same chats, models and permissions as the graphical interface."""
 
 import getpass
-import re
 import shlex
 import time
 from pathlib import Path
 
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.chat import _mining, _tools
+from PAMI.chat._choose import ModelChooser, clean
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
-from PAMI.chat._providers import ChatError, vendors
+from PAMI.chat._providers import ChatError
 from PAMI.chat._store import Store, addNote, deleteNote, notes
 
 HELP = """Write what you want to know, or a command:
@@ -24,20 +24,12 @@ HELP = """Write what you want to know, or a command:
   /patterns R1 [WORDS]    show patterns, those that contain the words
   /significant R1 [FILE.csv]         show (and save) the patterns that are not due to chance
   /save R1 FILE.csv [WORDS]          save patterns (csv, tsv, xlsx, json)
-  /models                 choose or add a language model
+  /models                 choose a language model: one found on this computer, a download, an API or a plugin
   /memory, /forget N      show or delete the notes that are kept for later chats; /remember TEXT adds one
   /new, /chats, /open N   start, list and open chats
   /delete                 delete this chat with its datasets and results
   /quit                   leave; the chat is kept
 Ctrl-C stops an answer or a run."""
-
-_ESCAPES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
-
-
-def clean(text):
-    """Text of a model or a dataset without control characters, which could rewrite the screen of the terminal."""
-    return _ESCAPES.sub("", str(text))
-
 
 def shown(value):
     """A measure as text: every digit of a whole number, six digits of another one, and nothing for None."""
@@ -460,66 +452,8 @@ class Terminal:
 
     # ---- models
 
-    def _pick(self, title, options):
-        """The index of the option that the user chooses, or None."""
-        self._write(title)
-        for number, option in enumerate(options, 1):
-            self._write(f"{number:>3}  {clean(option)}")
-        choice = self._read("Number (Enter: none): ").strip()
-        if not choice:
-            return None
-        if not choice.isdigit() or not 1 <= int(choice) <= len(options):
-            raise ValueError("choose one of the numbers")
-        return int(choice) - 1
-
     def _chooseModel(self):
-        connections = self._models.listed()
-        connection = None
-        if connections:
-            place = {True: "remote", False: "this computer"}
-            options = [f"{c['label']} ({c.get('error') or place[c['remote']]})" for c in connections]
-            index = self._pick("Language models:", options + ["Add another one"])
-            if index is None:
-                return
-            connection = connections[index] if index < len(connections) else None
-        if connection is None:
-            connection = self._addConnection()
-            if connection is None:
-                return
-        models = self._models.models(connection["id"])
-        if not models:
-            raise ChatError(f"{connection['label']} offers no model.")
-        index = 0 if len(models) == 1 else self._pick("Models:", [model["name"] for model in models])
-        if index is None:
-            return
-        self._chat.data["model"] = {"connection": connection["id"], "model": models[index]["id"]}
-        self._chat.save()
-        self._write(f"Using {clean(models[index]['name'])}.")
-
-    def _addConnection(self):
-        found, failures = vendors()
-        for failure in failures:
-            self._write(f"! The plugin {clean(failure['plugin'])} did not load: {clean(failure['error'])}")
-        names = list(found)
-        index = self._pick("Add a language model:", [f"{found[name][0].displayName}: {found[name][0].description}"
-                                                     for name in names])
-        if index is None:
-            return None
-        values, secret = {}, False
-        for setting in found[names[index]][0].settings:
-            if setting.help:
-                self._write(f"  {clean(setting.help)}")
-            label = f"{setting.label}: "
-            if setting.kind == "choice":
-                chosen = self._pick(setting.label, [text for _, text in setting.choices])
-                values[setting.name] = setting.default if chosen is None else setting.choices[chosen][0]
-            elif setting.kind == "boolean":
-                values[setting.name] = self._yes(f"{setting.label}?")
-            elif setting.kind == "secret":
-                values[setting.name] = self._readSecret(label).strip()
-                secret = secret or bool(values[setting.name])
-            else:
-                values[setting.name] = self._read(label).strip()
-        remember = secret and self._yes("Store the key in a file that only you can read? Otherwise it is forgotten "
-                                        "when you leave.")
-        return self._models.add(names[index], None, values, remember)
+        chosen = ModelChooser(self._models, self._read, self._write, self._readSecret).choose()
+        if chosen is not None:
+            self._chat.data["model"] = chosen
+            self._chat.save()

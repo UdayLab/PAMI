@@ -28,11 +28,13 @@ import threading
 import uuid
 from dataclasses import dataclass
 from importlib import metadata
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from PAMI.assistant._server import isRemote
+from PAMI.assistant._discover import ggufParts, isCloudModel
+from PAMI.assistant._server import LlamaServer, isRemote
 
 ENTRY_POINTS = "pami.chat_providers"
 
@@ -101,6 +103,7 @@ class ChatProvider:
     description = ""
     settings = ()
     contextCharacters = 400_000
+    _package = None                                                    # a Python package that it needs
 
     def __init__(self, values):
         self.values = {setting.name: setting.default for setting in self.settings}
@@ -226,12 +229,17 @@ class OpenAIChat(ChatProvider):
         self.name = label
 
     @property
+    def _cloud(self):
+        """Whether Ollama on this computer passes the conversation on to its servers."""
+        return not isRemote(self.url) and isCloudModel(self.values["model"].strip())
+
+    @property
     def remote(self):
-        return isRemote(self.url)
+        return isRemote(self.url) or self._cloud
 
     @property
     def address(self):
-        return _publicAddress(self.url)
+        return _publicAddress(self.url) + (", which passes it on to the servers of Ollama" if self._cloud else "")
 
     def _request(self, path, payload=None, timeout=600):
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
@@ -265,7 +273,9 @@ class OpenAIChat(ChatProvider):
                 listed = json.load(response).get("data") or []
             except (ValueError, AttributeError):
                 raise ChatError(f"{self.address} gave no list of models; enter the name of the model.") from None
-        return [{"id": item["id"], "name": item.get("name") or item["id"]} for item in listed if item.get("id")]
+        # Ollama lists the models on its servers too; such a model needs a connection that names it, and a permission
+        return [{"id": item["id"], "name": item.get("name") or item["id"]} for item in listed
+                if item.get("id") and (isRemote(self.url) or not isCloudModel(item["id"]))]
 
     def _messages(self, model, system, messages):
         result = [{"role": "system", "content": system}]
@@ -290,6 +300,9 @@ class OpenAIChat(ChatProvider):
         return result
 
     def stream(self, model, system, messages, tools, cancelled):
+        if isCloudModel(model) and not self.remote:
+            raise ChatError(f"{model} runs on the servers of Ollama and not on this computer. Choose it under the "
+                            "models found, so that PAMI can ask for your permission.")
         payload = {"model": model, "messages": self._messages(model, system, messages), "stream": True}
         if tools:
             payload["tools"] = [{"type": "function", "function": tool} for tool in tools]
@@ -376,15 +389,17 @@ def _events(response, cancelled):
 
 
 class LocalChat(ChatProvider):
-    """The open-weight model of PAMI.assistant on this machine, started when the first question is asked."""
+    """An open-weight model on this machine, started with llama.cpp when the first question is asked: one that PAMI has
+    downloaded, or a GGUF file that the user chose. Neither is downloaded here."""
 
     vendor = "local"
     displayName = "Local model (on this computer)"
     description = "An open-weight model that runs on this computer. Nothing that you write or upload leaves it."
     settings = (
-        Setting("download", "Download the model if it is missing (24 to 60 GB)", "boolean", False),
         Setting("device", "Run on", "choice", "auto", choices=(("auto", "GPU if it fits, otherwise CPU"),
                                                                 ("gpu", "GPU"), ("cpu", "CPU"))),
+        Setting("file", "Model file", help="A GGUF file on this computer. Leave empty for the models that PAMI has "
+                                           "downloaded."),
     )
     contextCharacters = 60_000                                         # of a context of 32,768 tokens
     remote = False
@@ -396,23 +411,63 @@ class LocalChat(ChatProvider):
         self._name = None
         self._lock = threading.Lock()
 
+    def _file(self):
+        """The GGUF file that the user chose, or None."""
+        if not self.values["file"].strip():
+            return None
+        path = Path(self.values["file"].strip()).expanduser()
+        try:
+            with open(path, "rb") as file:
+                if file.read(4) == b"GGUF":
+                    return path
+        except OSError as error:
+            raise ChatError(f"Cannot read the model file {path}: {error.strerror or error}.") from None
+        raise ChatError(f"{path} is not a model in the GGUF format.")
+
     def models(self):
         from PAMI.assistant import MODELS
-        return [{"id": name, "name": name} for name in MODELS]
+        from PAMI.assistant._install import downloaded
+        path = self._file()
+        if path is not None:
+            name, _ = ggufParts(path)
+            return [{"id": name, "name": name}]
+        # a connection of an earlier version may allow the download
+        found = [name for name in MODELS if self.values.get("download") or downloaded(MODELS[name])]
+        if not found:
+            raise ChatError("PAMI has downloaded no model yet. Choose the download of a free model, or name a GGUF "
+                            "file.")
+        return [{"id": name, "name": name} for name in found]
+
+    def _start(self, model):
+        """An assistant whose server runs the model."""
+        from PAMI.assistant import MODELS, Assistant, detect
+        from PAMI.assistant._download import llamaServer
+        from PAMI.assistant._hardware import deviceFor
+        from PAMI.assistant._install import downloaded
+        path, device = self._file(), self.values["device"]
+        if path is not None:
+            if device == "auto":
+                device = deviceFor(sum(part.stat().st_size for part in ggufParts(path)[1]), detect())
+            server = LlamaServer(llamaServer(device, download=False), path, device=device, contextSize=32768)
+            return Assistant(server=server)
+        download = bool(self.values.get("download"))
+        assistant = Assistant(model=model, device=device, contextSize=32768, download=download)
+        present = downloaded(MODELS[model])
+        if not download and present and assistant.quantization not in present:
+            assistant.quantization = present[0]                        # the smallest one that is there
+        assistant._connect()
+        return assistant
 
     def _connect(self, model):
-        from PAMI.assistant import Assistant
         with self._lock:
             if self._assistant is None or self._name != model:
                 self.close()
                 try:
-                    self._assistant = Assistant(model=model, device=self.values["device"], contextSize=32768,
-                                                download=bool(self.values["download"]))
-                    self._assistant._connect()
+                    self._assistant = self._start(model)
                 except FileNotFoundError as error:
-                    self._assistant = None
-                    raise ChatError("The local model is not on this computer yet. Allow its download in the settings "
-                                    f"of the connection. ({error})") from None
+                    raise ChatError("The model or the program llama.cpp is not on this computer yet; "
+                                    f"python -m PAMI.assistant.setup downloads them if you allow it. ({error})"
+                                    ) from None
                 except (ValueError, OSError, RuntimeError) as error:
                     self.close()
                     raise ChatError(f"The local model did not start: {error}") from None
@@ -444,6 +499,7 @@ class AnthropicChat(ChatProvider):
                                                                   ("high", "High"))),
     )
     address = "the API of Anthropic"
+    _package = "anthropic"
     _PREFERRED = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2")
     # the models whose declined requests Anthropic can answer with another model, on the server
     _FALLBACKS = ("claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5")

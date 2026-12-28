@@ -51,6 +51,30 @@ class Models:
         self._open[connection["id"]] = opened
         return connection
 
+    def choose(self, found):
+        """Use a model that :func:`PAMI.assistant.findModels` found, and return what a chat stores of it. A connection
+        with the same values is used again."""
+        if not found.usable:
+            raise ChatError(f"{found.name} cannot be used yet: {found.how}.")
+        if found.file is not None:
+            return self.useFile(found.file, found.name)
+        values = {"service": "other", "url": found.url + "/v1"}
+        if found.remote:                                               # named, so that the permission is asked for
+            values["model"] = found.name
+        connection = self._reuse("openai", found.name if found.remote else found.program, values)
+        return {"connection": connection["id"], "model": found.name}
+
+    def useFile(self, path, label):
+        """Use a GGUF file on this computer, and return what a chat stores of it."""
+        connection = self._reuse("local", label, {"file": str(path)})
+        return {"connection": connection["id"], "model": self.models(connection["id"])[0]["id"]}
+
+    def _reuse(self, vendor, label, values):
+        """The connection with these values, which is added if there is none."""
+        connection = next((item for item in self._store.connections().values()
+                           if item["vendor"] == vendor and item["values"] == values), None)
+        return connection or self.add(vendor, label, values, False)
+
     def remove(self, name):
         try:
             withdrawRemote(self.permission(name))

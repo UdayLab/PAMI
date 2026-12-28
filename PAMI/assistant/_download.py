@@ -12,6 +12,8 @@ import platform
 import shutil
 import sys
 import tarfile
+import zipfile
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -34,11 +36,35 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+def partialFile(target):
+    """The file that holds an interrupted download of ``target``."""
+    return target.with_name(target.name + ".partial")
+
+
 def _fetch(url, target, sha256, size=None, progress=True):
-    """Download url to target, resuming a partial file, and keep it only if its SHA-256 matches."""
+    """Download url to target, resuming a partial file, and keep it only if its SHA-256 matches. ``progress`` is a
+    bool, or a function that gets the number of new bytes; what it raises interrupts the download."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".partial")
+    partial = partialFile(target)
     offset = partial.stat().st_size if partial.exists() else 0
+    if size is None or offset < size:                  # else it was interrupted after the last byte
+        try:
+            _receive(url, partial, offset, size, progress, target.name)
+        except HTTPException as error:
+            raise OSError(f"The download of {url} was interrupted ({error!r}). Start it again to continue.") from None
+    if size is not None and partial.stat().st_size != size:
+        received = partial.stat().st_size
+        if received > size:
+            partial.unlink()
+        raise OSError(f"Incomplete download of {url}: {received} of {size} bytes. Start it again to continue.")
+    if _sha256(partial) != sha256:
+        partial.unlink()
+        raise OSError(f"The SHA-256 of {url} does not match the registry; the download was discarded.")
+    partial.replace(target)
+    return target
+
+
+def _receive(url, partial, offset, size, progress, name):
     headers = {"User-Agent": _AGENT}
     if offset:
         headers["Range"] = f"bytes={offset}-"
@@ -50,20 +76,20 @@ def _fetch(url, target, sha256, size=None, progress=True):
             for block in iter(lambda: response.read(_CHUNK), b""):
                 output.write(block)
                 received += len(block)
-                if progress and size:
+                if callable(progress):
+                    progress(len(block))
+                elif progress and size:
                     percent = received * 100 // size
                     if percent != shown and percent % 5 == 0:
                         shown = percent
-                        print(f"\r{target.name}: {percent}% of {size / 1024 ** 3:.1f} GiB", end="", file=sys.stderr)
-    if progress and size:
+                        print(f"\r{name}: {percent}% of {size / 1024 ** 3:.1f} GiB", end="", file=sys.stderr)
+    if progress and size and not callable(progress):
         print(file=sys.stderr)
-    if size is not None and partial.stat().st_size != size:
-        raise OSError(f"Incomplete download of {url}: {partial.stat().st_size} of {size} bytes.")
-    if _sha256(partial) != sha256:
-        partial.unlink()
-        raise OSError(f"The SHA-256 of {url} does not match the registry; the download was discarded.")
-    partial.replace(target)
-    return target
+
+
+def modelFolder(model):
+    """The folder of the files of a model of the registry."""
+    return cacheFolder() / "models" / model.repository.replace("/", "--")
 
 
 def modelFiles(model, quantization, download=True, progress=True):
@@ -77,8 +103,8 @@ def modelFiles(model, quantization, download=True, progress=True):
         A key of ``model.quantizations``.
     download : bool, default=True
         Download the missing files; with False, a missing file raises FileNotFoundError.
-    progress : bool, default=True
-        Print the progress of a download on the standard error.
+    progress : bool or collections.abc.Callable, default=True
+        Print the progress of a download on the standard error, or call the function with the number of new bytes.
 
     Returns
     -------
@@ -97,7 +123,7 @@ def modelFiles(model, quantization, download=True, progress=True):
     if quantization not in model.quantizations:
         raise ValueError(f"{model.name} has no quantization {quantization!r}; choose from "
                          f"{', '.join(model.quantizations)}.")
-    root = cacheFolder() / "models" / model.repository.replace("/", "--")
+    root = modelFolder(model)
     paths = []
     for name, size, sha256 in model.quantizations[quantization]:
         blob = root / "blobs" / sha256
@@ -118,20 +144,31 @@ def modelFiles(model, quantization, download=True, progress=True):
                 link.unlink()
             try:
                 link.symlink_to(os.path.relpath(blob, link.parent))
-            except OSError:                            # file systems without symbolic links
-                shutil.copyfile(blob, link)
+            except OSError:                            # Windows allows symbolic links to administrators only
+                try:
+                    os.link(blob, link)
+                except OSError:
+                    shutil.copyfile(blob, link)
         paths.append(link)
     return paths
 
 
 def buildFor(device):
     """The key of :data:`BUILDS` for this platform and device, or None if PAMI has no prebuilt llama.cpp for it."""
-    if platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64"):
-        return "linux-x64-cuda" if device == "gpu" else "linux-x64-cpu"
-    return None
+    system = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}.get(platform.system())
+    machine = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower())
+    key = f"{system}-{machine}-{'cuda' if device == 'gpu' else 'cpu'}"
+    return key if key in BUILDS else None
 
 
 def _safeExtract(archive, folder):
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as file:
+            for name in file.namelist():
+                if not (folder / name).resolve().is_relative_to(folder.resolve()):
+                    raise OSError(f"Unsafe path {name!r} in {archive.name}.")
+            file.extractall(folder)
+        return
     if not hasattr(tarfile, "data_filter"):
         raise OSError("This version of Python cannot extract an archive safely. Install its latest update, or set "
                       "PAMI_LLAMA_SERVER to a llama-server on this computer.")
@@ -152,11 +189,16 @@ def _safeExtract(archive, folder):
         tar.extractall(folder, filter="data")
 
 
-def llamaServer(device="cpu", download=True):
+def archiveFile(url):
+    """The file into which an archive of llama.cpp is downloaded."""
+    return cacheFolder() / "llama.cpp" / "download" / url.rsplit("/", 1)[1]
+
+
+def llamaServer(device="cpu", download=True, progress=False):
     """The path of the llama-server program.
 
     The program is looked up in this order: the environment variable ``PAMI_LLAMA_SERVER``, a ``llama-server`` on the
-    ``PATH``, and the build that PAMI downloads into ``~/.cache/pami/llama.cpp`` (Linux x86-64 only).
+    ``PATH``, and the build that PAMI downloads into ``~/.cache/pami/llama.cpp`` (Linux, Windows and Apple silicon).
 
     Parameters
     ----------
@@ -164,6 +206,8 @@ def llamaServer(device="cpu", download=True):
         ``'cpu'`` or ``'gpu'``; on a GPU the CUDA build is used.
     download : bool, default=True
         Download and verify the build if it is missing.
+    progress : bool or collections.abc.Callable, default=False
+        As in :func:`modelFiles`.
 
     Returns
     -------
@@ -194,7 +238,8 @@ def llamaServer(device="cpu", download=True):
                                 "PAMI_LLAMA_SERVER.")
     build = BUILDS[key]
     folder = cacheFolder() / "llama.cpp" / build.name
-    found = sorted(folder.rglob("llama-server")) if folder.exists() else []
+    program = "llama-server.exe" if key.startswith("windows") else "llama-server"
+    found = sorted(folder.rglob(program)) if folder.exists() else []
     if found:
         return found[0]
     if not download:
@@ -203,9 +248,8 @@ def llamaServer(device="cpu", download=True):
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
-    for url, sha256 in ((build.url, build.sha256), *build.extra):
-        archive = _fetch(url, cacheFolder() / "llama.cpp" / "download" / url.rsplit("/", 1)[1], sha256,
-                         progress=False)
+    for url, sha256, size in ((build.url, build.sha256, build.size), *build.extra):
+        archive = _fetch(url, archiveFile(url), sha256, size, progress)
         _safeExtract(archive, staging)
     staging.replace(folder)
-    return sorted(folder.rglob("llama-server"))[0]
+    return sorted(folder.rglob(program))[0]

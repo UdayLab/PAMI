@@ -76,6 +76,16 @@ python -m PAMI.gui
 
 To stop it, return to the terminal and press Ctrl + C.
 
+## Optional: a language model
+
+You can run every algorithm without a language model. To ask questions in your own words, PAMI needs one. This command shows your computer and the models on it, and helps you to choose, download or connect one:
+
+```bash
+python -m PAMI.assistant.setup
+```
+
+It downloads nothing before you say yes. Free models run on your own computer. Claude, GPT and Gemini cannot be downloaded: you use them through their provider, with your own account, and pay for the use.
+
 ## Next time
 
 Open a terminal and type only the second line of step 3 (`pami-env\Scripts\activate` on Windows, `source pami-env/bin/activate` on macOS and Linux). Then start PAMI as above.

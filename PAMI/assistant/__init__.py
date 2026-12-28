@@ -15,10 +15,13 @@ In a terminal::
 
     python -m PAMI.assistant "Which algorithm mines high-utility patterns?"
     python -m PAMI.assistant --interactive
+    python -m PAMI.assistant.find                # this machine and the language models on it
+    python -m PAMI.assistant.setup               # choose, download or connect a language model
 """
 
 from PAMI.assistant._assistant import Answer, Assistant
+from PAMI.assistant._discover import Discovery, FoundModel, findModels
 from PAMI.assistant._hardware import detect
 from PAMI.assistant._registry import DEFAULT_MODEL, MODELS
 
-__all__ = ["Answer", "Assistant", "DEFAULT_MODEL", "MODELS", "detect"]
+__all__ = ["Answer", "Assistant", "DEFAULT_MODEL", "Discovery", "FoundModel", "MODELS", "detect", "findModels"]

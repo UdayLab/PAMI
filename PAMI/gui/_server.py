@@ -19,6 +19,10 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from PAMI.agent import _prepare
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
+from PAMI.assistant._discover import findModels
+from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
+                                     plan, plans)
+from PAMI.assistant.find import machineLines, modelLine
 from PAMI.chat import _mining, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError, vendors
@@ -41,6 +45,46 @@ class _Refused(Exception):
         self.status, self.body = status, dict(more, error=message)
 
 
+class _Stopped(Exception):
+    """The user has stopped the download."""
+
+
+class _Download:
+    """One download at a time, in the background; the page asks for its state."""
+
+    def __init__(self, models):
+        self._models, self._lock, self._stop = models, threading.Lock(), threading.Event()
+        self.state = None
+
+    def start(self, item, found=None):
+        """Download what a plan names; ``found`` is the model for which the program alone is downloaded."""
+        item.check()
+        with self._lock:
+            if self.state and self.state["status"] == "running":
+                raise _Refused(409, "another download is running")
+            self._stop.clear()
+            self.state = {"status": "running", "name": item.name, "received": 0, "size": item.missing}
+        threading.Thread(target=self._run, args=(item, found, self.state), daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _run(self, item, found, state):
+        def progress(size):
+            state["received"] += size
+            if self._stop.is_set():
+                raise _Stopped
+
+        try:
+            path = item.run(progress)
+            chosen = self._models.choose(found) if found else self._models.useFile(path, item.name)
+            state.update(chosen, status="done")
+        except _Stopped:
+            state.update(status="stopped")
+        except Exception as error:                                     # shown in the page, whatever it is
+            state.update(status="failed", error=str(error))
+
+
 class Server(ThreadingHTTPServer):
     """The server with the state of the user.
 
@@ -59,6 +103,8 @@ class Server(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.store = Store()
         self.models = Models(self.store)
+        self.found = {}                                                # the models that the page may name by their id
+        self.download = _Download(self.models)
         self.maxUpload = maxUploadMB * 2 ** 20
 
     @property
@@ -67,6 +113,7 @@ class Server(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.server_address[1]}/#token={self.token}"
 
     def server_close(self):
+        self.download.stop()
         self.models.close()
         super().server_close()
 
@@ -164,6 +211,19 @@ class _Handler(BaseHTTPRequestHandler):
             elif rest or method != "GET":
                 raise KeyError(self.path)
             return notes()
+        if kind == "found" and not rest:
+            if method == "GET":
+                return self._find()
+            if method == "POST":
+                return self._use(self._body())
+        if kind == "download" and not rest:
+            return self._download(method)
+        if kind == "package" and len(rest) == 1 and method == "POST":
+            self._body()
+            provider = vendors()[0][rest[0]][0]
+            if provider._package and missingPackage(provider._package):
+                installPackage(provider._package)
+            return {}
         if kind == "connections":
             return self._connections(rest, method)
         if kind == "chats":
@@ -178,11 +238,50 @@ class _Handler(BaseHTTPRequestHandler):
         found, failures = vendors()
         return {"chats": self.server.store.chats(), "connections": self.server.models.listed(), "vendors": [
             {"vendor": name, "displayName": provider.displayName, "description": provider.description,
-             "plugin": plugin, "settings": [vars(setting) for setting in provider.settings]}
+             "plugin": plugin, "package": provider._package if provider._package and missingPackage(
+                 provider._package) else None, "settings": [vars(setting) for setting in provider.settings]}
             for name, (provider, plugin) in found.items()], "failures": failures,
             "terms": TERMS_SUMMARY if termsAccepted() is None else None, "kinds": _mining.KINDS,
             "targets": _prepare.TARGETS, "layouts": _prepare.LAYOUTS,
             "formats": list(_mining.FORMATS), "maxUpload": self.server.maxUpload}
+
+    def _find(self):
+        found = findModels()
+        self.server.found = {model.id: model for model in found.models}
+        return {"machine": machineLines(found.hardware), "programs": [": ".join(item) for item in found.programs],
+                "models": [{"id": model.id, "name": model.name, "line": modelLine(model), "how": model.how,
+                            "usable": model.usable, "fits": model.fits,
+                            "download": plan(device=model.device).lines() if model.needsProgram else None}
+                           for model in found.models],
+                "downloads": [{"model": item.model.name, "quantization": item.quantization, "name": item.name,
+                               "missing": item.missing, "device": item.device, "problem": item.problem,
+                               "lines": item.lines()} for item in plans(found.hardware)],
+                "frontier": FRONTIER, "remoteData": REMOTE_DATA, "otherPrograms": OTHER_PROGRAMS, "plugin": PLUGIN}
+
+    def _use(self, body):
+        """Use a found model. The page names it by its id, so that it cannot ask for another file or address."""
+        model = self.server.found.get(str(body.get("id")))
+        if model is None:
+            raise ValueError("this model was not found; search again")
+        if model.needsProgram:
+            if body.get("download") is not True:
+                raise ValueError("PAMI needs the program llama.cpp for this model; allow its download first")
+            self.server.download.start(plan(device=model.device), model)
+            return {"download": self.server.download.state}
+        return self.server.models.choose(model)
+
+    def _download(self, method):
+        download = self.server.download
+        if method == "POST":
+            body = self._body()
+            if body.get("confirmed") is not True or not isinstance(body.get("model"), str):
+                raise ValueError("a download needs the name of a model and your confirmation")
+            download.start(plan(body["model"], body.get("quantization")))
+        elif method == "DELETE":
+            download.stop()
+        elif method != "GET":
+            raise KeyError(self.path)
+        return {"download": download.state}
 
     def _connections(self, rest, method):
         models = self.server.models
