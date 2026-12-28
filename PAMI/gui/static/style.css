@@ -44,6 +44,7 @@ h1 { flex: 1; font-size: 16px; margin: 0; overflow: hidden; text-overflow: ellip
 code { font: 13px/1.5 ui-monospace, monospace; }
 .note { color: var(--soft); font-size: 13px; }
 #log > .note { margin-bottom: 6px; }
+.lines { white-space: pre-line; overflow-wrap: anywhere; }
 .error { color: var(--bad); }
 .good { color: var(--good); }
 .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; }

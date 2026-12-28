@@ -34,6 +34,7 @@ from PAMI import _databaseIO as _dbIO
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI._parameterNames import renamedParameters as _renamedParameters, warnDeprecated as _warnDeprecated
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
+from PAMI._thresholds import proportion as _proportion
 
 
 def _itemOrder(item):
@@ -301,11 +302,11 @@ class cudaAprioriGCT(_ab._frequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self.__Database) * value)
+            value = _proportion(value, len(self.__Database))
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self.__Database) * value)
+                value = _proportion(value, len(self.__Database))
             else:
                 value = int(value)
         return value

@@ -29,6 +29,7 @@ from PAMI.partialPeriodicPattern.maximal import abstract as _abstract
 import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 
 
@@ -680,11 +681,11 @@ class Max3PGrowth(_abstract._partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (size * value)
+            value = _proportion(value, size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (size * value)
+                value = _proportion(value, size)
             else:
                 value = int(value)
         return value

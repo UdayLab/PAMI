@@ -12,14 +12,15 @@ import argparse
 import json
 import sys
 
-from PAMI.assistant._registry import MODELS
+from PAMI.assistant._registry import DEFAULT_MODEL, MODELS
 from PAMI.assistant.benchmark import STYLES, TASKS, evaluate, rankingFile
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m PAMI.assistant.benchmark", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--models", nargs="+", help=f"models of PAMI to evaluate (default: all that fit): "
+    parser.add_argument("--models", nargs="+", help=f"models of PAMI to evaluate (default: {DEFAULT_MODEL}); "
+                                                    f"a missing model is downloaded: "
                                                     f"{', '.join(MODELS)}")
     parser.add_argument("--url", help="evaluate the models of this OpenAI-compatible server instead")
     parser.add_argument("--served", action="append", default=[], help="name of a model on --url (repeatable)")
@@ -37,7 +38,7 @@ def main(argv=None):
         assistants = {name: Assistant(model=name, url=args.url) for name in names}
     else:
         assistants = {}
-        for name in args.models or list(MODELS):
+        for name in args.models or [DEFAULT_MODEL]:
             try:
                 assistants[name] = Assistant(model=name)
             except ValueError as error:

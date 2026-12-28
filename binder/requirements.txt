@@ -1,3 +1,0 @@
-# Binder runs this from the root of the repository: PAMI itself, with the dependencies that setup.py declares.
-# Do not pin versions here; old pins were the source of all security warnings of the repository.
-.

@@ -65,6 +65,7 @@ from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
+from PAMI._thresholds import proportion as _proportion
 
 
 def _itemOrder(item):
@@ -312,11 +313,11 @@ class cudaAprioriTID(_TabularPatternMiner):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._lno * value)
+            value = _proportion(value, self._lno)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._lno * value)
+                value = _proportion(value, self._lno)
             else:
                 value = int(value)
         return value

@@ -9,7 +9,8 @@ Examples
 --------
 In a terminal::
 
-    python -m PAMI.assistant.benchmark                         # the models of PAMI.assistant.MODELS that fit
+    python -m PAMI.assistant.benchmark                         # the default model
+    python -m PAMI.assistant.benchmark --models Qwen3.5-9B      # another one; a missing model is downloaded
     python -m PAMI.assistant.benchmark --styles zero-shot --tasks Q1-minRF Q4-import
     python -m PAMI.assistant.benchmark --url http://localhost:11434 --served qwen4:35b-a3b --served llama4:8b
 """

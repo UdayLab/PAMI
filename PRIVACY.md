@@ -19,6 +19,8 @@ Data leaves your machine only in the following cases, each of which you start yo
 | Reading a database from a URL | an HTTP request for that URL | the server that you named |
 | `PAMI.datasets` downloads a benchmark database | an HTTP request with the User-Agent `PAMI dataset loader` | the server that hosts the database: the University of Aizu, or, for Mushroom, T40I10D100K and Accidents, fimi.uantwerpen.be, and for Foodmart and Chainstore, www.philippe-fournier-viger.com |
 | PAMI.assistant downloads a language model or the program llama.cpp that runs it | an HTTP request for the files | Hugging Face (models) and GitHub (llama.cpp), or the server that you configure |
+| PAMI.assistant.setup, PAMI.chat or PAMI.gui installs the Python package of a service, after your yes | a request of pip for the package | PyPI, or the index that your pip uses |
+| PAMI.chat or PAMI.gui with a *cloud* model of Ollama | the same as with every remote model, see below; Ollama on your computer passes it on | Ollama |
 | Map plots of `PAMI.extras.graph` | requests for map tiles, which reveal the area shown | the servers of OpenStreetMap |
 | PAMI.agent with a remote provider, such as `AnthropicProvider` or an `OpenAICompatibleProvider` on another machine | your request in natural language, the names and descriptions of the pattern families, and summary statistics of the database (its kind, the numbers of transactions (or of rows, for a raw table) and items, the average length, the density and whether it is temporal), and the pattern family, the output, the goal, the preference for runtime or memory, the significance setting and the numerical thresholds of your last experiment, so that the request can refer to it | the provider that you chose, under that provider's own terms and privacy policy |
 | PAMI.chat or PAMI.gui: you add the service of a remote model | a request for its list of models, with your key | the service that you chose |
@@ -26,6 +28,9 @@ Data leaves your machine only in the following cases, each of which you start yo
 | A chat plugin of another package | what its author decides; the code of a plugin runs with your rights | see the documentation of the plugin |
 | PAMI.assistant with a remote server | your question and the answers of PAMI's tools that the model asks for | the server that you configure |
 | `PAMI.extras.messaging` (Discord, Gmail) | the message that you compose | the service that you use |
+
+The search for language models (`python -m PAMI.assistant.find`, and the choice of a model in the chats) asks the usual
+ports of your own computer only and sends nothing to another one.
 
 The rows of a database are never sent to a language model by PAMI.agent, PAMI.chat or PAMI.gui. Note, however, that your request in natural
 language is sent as you wrote it, so that anything confidential that you write in it reaches the provider. With the

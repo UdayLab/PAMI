@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from PAMI.assistant import Discovery
 from PAMI.chat import ChatError, ChatProvider, _conversation, _mining, _providers, _store, _tools
 from PAMI.chat._store import Store
 from PAMI.chat._terminal import Terminal, clean, shown
@@ -80,6 +81,12 @@ def service():
 def store(tmp_path, monkeypatch):
     monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
     return Store()
+
+
+@pytest.fixture(autouse=True)
+def noModels(monkeypatch):
+    """The tests do not depend on the language models of the machine."""
+    monkeypatch.setattr("PAMI.chat._choose.findModels", lambda: Discovery(None, (), ()))
 
 
 @pytest.fixture
@@ -281,7 +288,8 @@ def test_table_is_prepared_step_by_step(chat, models, service):
     list(_conversation.answer(chat, models, "Continue"))
     sent = service.requests[-1][0]["messages"]
     assert "approved the preparation of D1" in sent[-1]["content"] and "D2 (sales (transactional))" in json.dumps(sent)
-    assert "101" not in json.dumps(sent)                               # no cell of the table
+    # no cell of the table; the runtime, such as 0.008101 s, may contain the same digits
+    assert not re.search(r"(?<![\d.])10[1-5](?!\d)", json.dumps(sent))
 
 
 def test_preparation_can_be_refused_stopped_or_corrected(chat):
@@ -470,7 +478,7 @@ def test_terminal(store, service, tmp_path):
     service.replies += [[("propose_run", {"dataset": "D1", "algorithm": "Apriori", "parameters": {"minSup": 3},
                                            "reason": "a \x1b[2Jreason"})], "Approve it.", "Bread and milk."]
     significant = tmp_path / "significant.csv"
-    typed = iter(["n", "Find patterns", "3", "9", service.url, "", "y\n", "minSup=2", "y", f"/save R1 {output}",
+    typed = iter(["n", "Find patterns", "2", "3", "9", service.url, "", "y\n", "minSup=2", "y", f"/save R1 {output}",
                   "/significant R1", f"/significant R1 {significant}",
                   "/wrong", "/quit"])
     written = []

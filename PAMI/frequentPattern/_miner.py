@@ -23,6 +23,7 @@ from deprecated import deprecated as _deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI.frequentPattern.basic import abstract as _abstract
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI._thresholds import proportion as _proportion
 
 Pattern = Tuple[int, ...]            # a pattern of encoded items
 
@@ -46,7 +47,7 @@ def convertMinSup(value: Union[int, float, str], numberOfTransactions: int) -> U
     if isinstance(value, str):
         value = float(value) if '.' in value else int(value)
     if isinstance(value, float):
-        return numberOfTransactions * value
+        return _proportion(value, numberOfTransactions)
     return value
 
 

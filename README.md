@@ -49,7 +49,7 @@ New here? Follow the [setup for Windows, macOS and Linux](tutorial/setup.md) fir
 python -m PAMI.agent --database purchases.txt --family frequentPattern
 ```
 
-The agent examines the database, advises `minSup`, compares algorithms on a sample, asks for your approval, runs the best one, checks the result where it can and writes a report. It needs no language model when you name the family; with one, you can write the task in your own words. See the [guide to the agent](finalSphinxDocs/user_guide/agent.rst).
+The agent examines the database, advises `minSup`, compares algorithms on a sample, asks for your approval, runs the best one, checks the result and writes a report. For 34 of the 47 pattern families, the check is exact: it proves that no pattern is wrong or missing, or names those that are, and the agent then tries another algorithm. It needs no language model when you name the family; with one, you can write the task in your own words. See the [guide to the agent](finalSphinxDocs/user_guide/agent.rst).
 
 > **Which version do I need?** The agent and the chats come with PAMI 2026.12.26.1 or later; `pip show pami` prints yours. If pip still installs an older version, get the newest code with `pip install git+https://github.com/UdayLab/PAMI.git`. The package is called `pami`, as before.
 
@@ -170,15 +170,26 @@ python -m PAMI.chat purchases.csv      # in the terminal
 
 *The browser chat, recorded without a language model: with "Run an algorithm" you choose everything yourself. With a model, you ask in your own words.*
 
-Both work on your own computer and share the same chats. Choose the language model when you start:
+Both work on your own computer and share the same chats. They need a language model, and PAMI helps you to get one:
+
+```shell
+python -m PAMI.assistant.find          # shows your computer and the language models on it
+python -m PAMI.assistant.setup         # leads you to a model, step by step
+```
+
+`find` looks for the models of Ollama, LM Studio, llama.cpp, vLLM, GPT4All, Jan, Hugging Face and PAMI. It asks only your own computer, and it starts and installs nothing. In the chats, the same models are offered when you choose a language model. If you have none, there are three ways: a free model that PAMI downloads, an API, or a plugin.
 
 | Model | Cost | What you need |
 |---|---|---|
-| Local model | free | 24 to 60 GB of disk space, depending on the version of the model, and enough memory; without a GPU, an answer can take minutes |
-| Ollama, LM Studio, vLLM | free | the program, running with a model that supports tool calls |
+| A model that is already on your computer | free | a model that supports tool calls; for Ollama, start the program first |
+| A free model that PAMI downloads, with the program that runs it | free | free memory of at least 4 GB for Qwen3.5-4B (2 to 5 GB to download), 8 GB for Qwen3.5-9B (5 to 10 GB) or 30 GB for Qwen4-35B-A3B (24 to 60 GB); without a GPU, an answer can take minutes |
 | Claude | paid | `pip install 'pami[agent]'`, then sign in with `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) or set `ANTHROPIC_API_KEY` |
 | OpenAI, Gemini, Mistral, DeepSeek, Groq, OpenRouter | depends on the service | an API key of the service |
 | Plugin | depends on the plugin | a package that adds its own model |
+
+A download starts only after you have seen its name, licence, size and folder and said yes. It can be continued after an interruption, it is verified, and it needs no administrator rights. Ollama and LM Studio are installed from their own pages, [ollama.com](https://ollama.com/download) and [lmstudio.ai](https://lmstudio.ai/download). In a script, write `python -m PAMI.assistant.setup --model Qwen3.5-4B --yes`. We have not yet measured how well the two smaller models answer questions about PAMI.
+
+**Claude, GPT and Gemini cannot be downloaded.** These frontier models run at their provider. You use them through an API with your own account and key, and the provider bills you.
 
 **Your data stays with you.** The model never sees the rows of your dataset, and nothing is sent to a model on another computer before you allow it. What is sent then, such as your messages, the statistics of the dataset and the patterns that the model asks for, is listed in the [privacy statement](PRIVACY.md). A language model can be wrong, so compare its explanations with the table of patterns. More in the [guide to the chats](finalSphinxDocs/user_guide/chat.rst).
 

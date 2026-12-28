@@ -56,7 +56,7 @@ const close = () => $("dialog").close();
 function ask(title, text, yes) {
   return new Promise(resolve => {
     let answer = false;
-    dialog(title, el("p", {textContent: text}), el("div", {className: "row"},
+    dialog(title, el("p", {className: "lines", textContent: text}), el("div", {className: "row"},
       el("button", {textContent: yes, className: "primary", onclick: () => { answer = true; close(); }}),
       el("button", {textContent: "Cancel", onclick: close})));
     $("dialog").addEventListener("close", () => resolve(answer), {once: true});
@@ -542,8 +542,87 @@ async function showModels() {
   if (select.selectedIndex < 0) select.value = "";
 }
 
+async function useModel(choice) {
+  chat = await api("PATCH", chatPath(), {model: {connection: choice.connection, model: choice.model}});
+  close();
+  render();
+  await loadState();
+}
+
+const gigabytes = size => size >= 2 ** 30 / 10 ? `${(size / 2 ** 30).toFixed(1)} GiB`
+  : `${Math.round(size / 2 ** 20)} MiB`;
+
+let watching = false;
+async function watchDownload() {
+  if (watching) return;
+  watching = true;
+  try {
+    for (;;) {
+      const {download} = await api("GET", "download");
+      if (!download) return;
+      if (download.status === "running") {
+        banner(`Downloading ${download.name}: ${gigabytes(download.received)} of ${gigabytes(download.size)}` +
+          (download.received >= download.size ? ". Checking the files ..." : ""),
+        el("button", {textContent: "Stop", onclick: guard(async () => { await api("DELETE", "download"); })}));
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        continue;
+      }
+      if (download.status === "failed") throw new Error(`The download failed: ${download.error}`);
+      if (download.status === "stopped") {
+        banner(`The download of ${download.name} was stopped. Start it again to continue it.`,
+          el("button", {textContent: "Close", onclick: () => banner()}));
+        return;
+      }
+      await loadState();
+      banner(`${download.name} is ready.`, el("button", {textContent: "Use it in this chat", className: "primary",
+        onclick: guard(async () => { banner(); await useModel(download); })}),
+      el("button", {textContent: "Close", onclick: () => banner()}));
+      return;
+    }
+  } finally { watching = false; }
+}
+
+async function useFound(item) {
+  if (item.fits === false && !await ask("Use this model?", `${item.name} may need more memory than is free now, and ` +
+    "could make this computer very slow.", "Use it")) return;
+  if (item.download && !await ask("Download llama.cpp?", item.download.join("\n"), "Download")) return;
+  close();
+  const choice = await api("POST", "found", {id: item.id, download: Boolean(item.download)});
+  if (choice.download) await watchDownload(); else await useModel(choice);
+}
+
+async function startDownload(item) {
+  if (!await ask(`Download ${item.name}?`, item.lines.join("\n"), "Download")) return;
+  await api("POST", "download", {model: item.model, quantization: item.quantization, confirmed: true});
+  await watchDownload();
+}
+
+// Models on this computer and free downloads. The search takes a second or two, so the dialog is shown before.
+async function showFound(place) {
+  const row = (title, note, button) => el("div", {className: "row"}, el("div", {}, title,
+    el("div", {className: "note", textContent: note})), el("span", {className: "space"}), button);
+  try {
+    const found = await api("GET", "found");
+    place.replaceChildren(el("div", {className: "stack"}, el("h2", {textContent: "Found on this computer"}),
+      el("div", {className: "note lines", textContent: [...found.machine, ...found.programs].join("\n")}),
+      ...found.models.map(item => row(item.line, item.how, item.usable
+        ? el("button", {textContent: "Use", onclick: guard(() => useFound(item))}) : null)),
+      found.models.length ? null : el("p", {textContent: "There is no language model on this computer yet. " +
+        "Download a free one, or add an API or a plugin."}),
+      el("h2", {textContent: "Free models to download"}),
+      ...found.downloads.map(item => row(item.name, item.problem || `${gigabytes(item.missing)} to download, runs on ` +
+        `the ${item.device.toUpperCase()} of this computer`, item.problem ? null
+        : el("button", {textContent: "Download ...", onclick: guard(() => startDownload(item))}))),
+      el("p", {className: "note", textContent: found.otherPrograms}),
+      el("h2", {textContent: "APIs, servers and plugins"}),
+      el("p", {className: "note lines", textContent: [found.frontier, found.remoteData, found.plugin].join("\n\n")})));
+  } catch (error) { place.replaceChildren(el("p", {className: "error", textContent: error.message})); }
+}
+
 async function manageModels() {
   await loadState();
+  const place = el("div", {className: "stack"}, el("p", {className: "note",
+    textContent: "Looking for language models on this computer ..."}));
   const rows = state.connections.map(item => el("div", {className: "row"}, el("div", {}, item.label, el("div", {
     className: item.error ? "note error" : "note", textContent: item.error || (item.remote
       ? `Sends the chat to ${item.address}${item.allowed ? " (allowed)" : ""}` : "Runs on this computer")})),
@@ -555,11 +634,12 @@ async function manageModels() {
   const add = state.vendors.map(vendor => el("div", {className: "row"}, el("div", {}, vendor.displayName +
     (vendor.plugin ? ` (plugin ${vendor.plugin})` : ""), el("div", {className: "note",
     textContent: vendor.description})), el("span", {className: "space"}),
-  el("button", {textContent: "Add", onclick: () => addModel(vendor)})));
-  dialog("Language models", el("div", {className: "stack"}, ...rows, el("h2", {textContent: "Add"}), ...add,
+  el("button", {textContent: "Add", onclick: guard(() => addModel(vendor))})));
+  dialog("Language models", el("div", {className: "stack"}, ...rows, place, ...add,
     ...state.failures.map(item => el("div", {className: "note error",
       textContent: `The plugin ${item.plugin} did not load: ${item.error}`})),
     el("button", {textContent: "Close", onclick: close})));
+  await showFound(place);
 }
 
 async function showMemory(notes) {
@@ -579,7 +659,15 @@ async function showMemory(notes) {
   el("button", {textContent: "Close", onclick: close})));
 }
 
-function addModel(vendor) {
+async function addModel(vendor) {
+  if (vendor.package) {
+    if (!await ask(`Install ${vendor.package}?`, `${vendor.displayName} needs the free Python package ` +
+      `${vendor.package}. PAMI installs it with pip from PyPI into the Python that runs it.`, "Install")) return;
+    banner(`Installing ${vendor.package} ...`);
+    await api("POST", `package/${vendor.vendor}`, {});
+    banner();
+    vendor.package = null;
+  }
   const inputs = {}, problem = el("p", {className: "error"});
   const fields = vendor.settings.map(setting => {
     let input;
@@ -691,5 +779,5 @@ guard(async () => {
     const answer = accept => guard(async () => { await api("POST", "terms", {accept}); banner(); });
     banner(state.terms, el("button", {textContent: "I accept", className: "primary", onclick: answer(true)}),
       el("button", {textContent: "I do not accept", onclick: answer(false)}));
-  }
+  } else if (((await api("GET", "download")).download || {}).status === "running") await watchDownload();
 })();

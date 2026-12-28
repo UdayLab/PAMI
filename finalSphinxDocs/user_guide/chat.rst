@@ -59,11 +59,55 @@ An algorithm can also be run without a language model, with *Run an algorithm* i
 Language models
 ---------------
 
+Two commands help to get a language model. The first one shows the operating system, the processor, the memory and the
+GPUs of the computer, and the language models on it; the second one leads to a model step by step.
+
+.. code-block:: console
+
+   $ python -m PAMI.assistant.find                              # --json prints JSON, --folder adds a folder
+   $ python -m PAMI.assistant.setup
+   $ python -m PAMI.assistant.setup --model Qwen3.5-4B --yes    # without a question, for a script
+
+The chats offer the same choice: ``/models`` in the terminal and *Language models* in the browser list the models that
+were found, and one step selects any of them.
+
+**Models on this computer.** PAMI asks the servers of Ollama, LM Studio, llama.cpp, vLLM, GPT4All and Jan at their usual
+ports on the loopback interface, and it looks into the folders of these programs, the cache of Hugging Face and its own
+cache. It starts and installs nothing, and it reads only the lists of models and the headers of the model files. The
+variables ``OLLAMA_HOST``, ``OLLAMA_MODELS``, ``HF_HOME``, ``HF_HUB_CACHE`` and ``LLAMA_CACHE`` are respected, but a
+server on another computer is not asked. Models that only compute embeddings, vision projectors and incomplete
+downloads are left out. PAMI uses a running server as it is and runs a GGUF file with llama.cpp after you have chosen
+it; the models of Ollama need the running program. Whether a model fits in the memory is an estimate. A *cloud* model of
+Ollama appears on this computer but runs on the servers of Ollama, so that PAMI asks for your permission as for every
+remote model.
+
+**Free models to download.** PAMI can download an open-weight model and llama.cpp, the program that runs it, on Linux,
+Windows and Macs with Apple silicon.
+
+=================  ==================  ===================  ==========================
+Model              Download            Free memory needed   Licence
+=================  ==================  ===================  ==========================
+Qwen3.5-4B         1.8 to 4.2 GiB      from 3.8 GiB         Apache 2.0
+Qwen3.5-9B         4.7 to 8.9 GiB      from 7.4 GiB         Apache 2.0
+Qwen4-35B-A3B      21.8 to 55.9 GiB    from 27.8 GiB        Apache 2.0
+=================  ==================  ===================  ==========================
+
+By default PAMI proposes the largest version of each model that fits. Before a download it shows the name, the licence,
+the size, the target folder and the free disk space, and it waits for your yes. Every file is verified by its SHA-256,
+an interrupted download is continued, and no administrator rights are needed. The two smaller models are meant for
+computers with 8 and 16 GB of memory; the quality of their answers about PAMI has not been measured yet, which
+``python -m PAMI.assistant.benchmark`` can do. PAMI does not install system-wide programs: Ollama and LM Studio come
+from https://ollama.com/download and https://lmstudio.ai/download.
+
+**Frontier models.** Claude, GPT and Gemini cannot be downloaded. They run at their provider and are used through an API
+with the user's own account and key, and the provider bills the use. PAMI installs the package that Claude needs only
+after a yes, reads the key without showing it, and never selects such a service by itself.
+
 ==========================  =========================================================================================
 Vendor                      Requirements
 ==========================  =========================================================================================
-Local model                 The open-weight model of ``PAMI.assistant``. It is downloaded once, if the user allows it,
-                            and then runs without the Internet.
+Local model                 An open-weight model that PAMI has downloaded, or a GGUF file on this computer. It runs
+                            without the Internet.
 Claude                      ``pip install 'pami[agent]'`` and a sign-in with ``ant auth login`` or an API key.
 OpenAI-compatible service   The API key of OpenAI, Google Gemini, Mistral, DeepSeek, Groq or OpenRouter, or a server
                             such as Ollama, LM Studio, vLLM or llama-server. The model must support calls of tools.

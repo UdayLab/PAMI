@@ -196,8 +196,12 @@ def test_large_database_is_checked_on_a_part(tmp_path, algorithm):
     result = _execute.run(algorithm, database, parameters, tmp_path / "patterns.jsonl")
     assert result["status"] == "ok" and result["patterns"] >= 2, result
     entry = registry()[algorithm]
-    checked = _validate.validate(entry, result, database, parameters, tmp_path, execute)
-    assert checked["status"] == "validated" and runs, checked
+    checked = _validate.validate(entry, result, database, parameters, tmp_path, execute, certifySeconds=0)
+    assert checked["status"] == "validated" and runs and checked["certificate"] == "none", checked
+    # with the checker, a covered family needs no run on a part of the database
+    proof = _validate.validate(entry, result, database, parameters, tmp_path, execute)
+    covered = entry["family"] not in ("faultTolerantFrequentPattern", "coveragePattern", "sequentialPattern")
+    assert proof["status"] == "validated" and proof["certificate"] == ("certified" if covered else "none"), proof
     assert next(c for c in checked["checks"] if c["check"] == "completeness")["details"].startswith("a sub-database")
 
 

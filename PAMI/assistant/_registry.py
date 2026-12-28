@@ -83,7 +83,53 @@ QWEN4_35B_A3B = Model(
     },
 )
 
-MODELS = {QWEN4_35B_A3B.name: QWEN4_35B_A3B}
+# Two smaller models of the same family for machines with less memory (published on 2026-02-27; Apache 2.0). Their
+# model cards document tool calls. The quality of their answers about PAMI has not been measured yet; the command
+# python -m PAMI.assistant.benchmark measures it.
+QWEN35_9B = Model(
+    name="Qwen3.5-9B",
+    repository="unsloth/Qwen3.5-9B-GGUF",
+    revision="3885219b6810b007914f3a7950a8d1b469d598a5",
+    license="Apache-2.0",
+    source="https://huggingface.co/Qwen/Qwen3.5-9B",
+    description="Dense model with 9B parameters.",
+    quantizations={
+        "UD-Q3_K_XL": (("Qwen3.5-9B-UD-Q3_K_XL.gguf", 5053834464,
+                        "aae0879e1be99ce93f0d56217f8185a399e25ad68a8ebbc095f362706283062f"),),
+        "Q4_K_M": (("Qwen3.5-9B-Q4_K_M.gguf", 5680522464,
+                    "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"),),
+        "Q5_K_M": (("Qwen3.5-9B-Q5_K_M.gguf", 6577841376,
+                    "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c"),),
+        "Q6_K": (("Qwen3.5-9B-Q6_K.gguf", 7458301152,
+                  "91898433cf5ce0a8f45516a4cc3e9343b6e01d052d01f684309098c66a326c59"),),
+        "Q8_0": (("Qwen3.5-9B-Q8_0.gguf", 9527502048,
+                  "809626574d0cb43d4becfa56169980da2bb448f2299270f7be443cb89d0a6ae4"),),
+    },
+)
+
+QWEN35_4B = Model(
+    name="Qwen3.5-4B",
+    repository="unsloth/Qwen3.5-4B-GGUF",
+    revision="e87f176479d0855a907a41277aca2f8ee7a09523",
+    license="Apache-2.0",
+    source="https://huggingface.co/Qwen/Qwen3.5-4B",
+    description="Dense model with 4B parameters.",
+    quantizations={
+        "UD-IQ3_XXS": (("Qwen3.5-4B-UD-IQ3_XXS.gguf", 1949047968,
+                        "00aab66a2359a9afc52f0ab757e61f9be1656e6fcaba8468bd95579a8b2cbc40"),),
+        "UD-Q3_K_XL": (("Qwen3.5-4B-UD-Q3_K_XL.gguf", 2436420768,
+                        "1874727e4bb6ac23fd0cd134ac6562d2759fe44f37fa68c55197b36526da4e37"),),
+        "Q4_K_M": (("Qwen3.5-4B-Q4_K_M.gguf", 2740937888,
+                    "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"),),
+        "Q5_K_M": (("Qwen3.5-4B-Q5_K_M.gguf", 3143656608,
+                    "8814232b85594dcd46c50e5b8b29324a7efe9e746edbe8a3d1df3d3fce7aad39"),),
+        "Q8_0": (("Qwen3.5-4B-Q8_0.gguf", 4482403488,
+                  "10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1"),),
+    },
+)
+
+# from the largest to the smallest
+MODELS = {model.name: model for model in (QWEN4_35B_A3B, QWEN35_9B, QWEN35_4B)}
 DEFAULT_MODEL = QWEN4_35B_A3B.name
 
 
@@ -94,22 +140,39 @@ class Build:
     name: str
     url: str
     sha256: str
-    extra: tuple = ()          # further archives (url, sha256) unpacked into the same folder, such as the CUDA runtime
+    size: int
+    extra: tuple = ()    # further archives (url, sha256, size) unpacked into the same folder, such as the CUDA runtime
 
 
 _RELEASE = "b13718"            # llama.cpp release of 2026-12-26 (Qwen4 is supported since 2026-12-03)
 _BASE = f"https://github.com/ggml-org/llama.cpp/releases/download/{_RELEASE}/"
 
+
+def _build(platform, suffix, sha256, size, *extra):
+    name = f"llama-{_RELEASE}-bin-{platform}"
+    return Build(name, _BASE + name + suffix, sha256, size, tuple((_BASE + file, *rest) for file, *rest in extra))
+
+
+# The SHA-256 and the size of every archive are those that GitHub states for the release.
 BUILDS = {
-    "linux-x64-cpu": Build(
-        name=f"llama-{_RELEASE}-bin-ubuntu-x64",
-        url=_BASE + f"llama-{_RELEASE}-bin-ubuntu-x64.tar.gz",
-        sha256="0aeb71e7a2227da4e52ce64b9af50a5eb7d232730f846cd3d586392cbd50e0ff"),
-    "linux-x64-cuda": Build(
-        name=f"llama-{_RELEASE}-bin-ubuntu-cuda-12.8-x64",
-        url=_BASE + f"llama-{_RELEASE}-bin-ubuntu-cuda-12.8-x64.tar.gz",
-        sha256="6b957dfd604038f21d3173ef71cf99f723b7f87168b056dab8a62518e65ee7f7",
-        extra=((_BASE + f"cudart-llama-{_RELEASE}-bin-ubuntu-cuda-12.8-x64.tar.gz",
-                "b6ed884abfb3e0633dfce4ee9fe3c7ec37faa0664b7b5277a007f95b971b7c95"),)),
+    "linux-x64-cpu": _build(
+        "ubuntu-x64", ".tar.gz", "0aeb71e7a2227da4e52ce64b9af50a5eb7d232730f846cd3d586392cbd50e0ff", 24831735),
+    "linux-x64-cuda": _build(
+        "ubuntu-cuda-12.8-x64", ".tar.gz",
+        "6b957dfd604038f21d3173ef71cf99f723b7f87168b056dab8a62518e65ee7f7", 244412626,
+        (f"cudart-llama-{_RELEASE}-bin-ubuntu-cuda-12.8-x64.tar.gz",
+         "b6ed884abfb3e0633dfce4ee9fe3c7ec37faa0664b7b5277a007f95b971b7c95", 594379728)),
+    "linux-arm64-cpu": _build(
+        "ubuntu-arm64", ".tar.gz", "1c5379eb3ff660da4472248c08b17ea96bba4b433c4350ce69fe2aa017d7891b", 20265659),
+    "macos-arm64-cpu": _build(
+        "macos-arm64", ".tar.gz", "51e7cdb802fd2cf885bee0ef85ae0af97c4d39527b25d0cc19825ac86fbfd852", 17924462),
+    "windows-x64-cpu": _build(
+        "win-cpu-x64", ".zip", "ca89c205048e38ec40f2408b8b9d1b5092db20c12e1ad4c71596c2c6f96a5c78", 27791604),
+    "windows-x64-cuda": _build(
+        "win-cuda-12.4-x64", ".zip", "bef620e2868ccc8826c800d74545df261291cd049a501afc9ce07708d61ca49e", 392403381,
+        ("cudart-llama-bin-win-cuda-12.4-x64.zip",
+         "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6", 391443627)),
+    "windows-arm64-cpu": _build(
+        "win-cpu-arm64", ".zip", "6497a5d62c2417701ce5d7ec1080df771ca4f9cb6acee4f2d6c2785d67832ed9", 15610626),
 }
 LLAMA_CPP_RELEASE = _RELEASE
