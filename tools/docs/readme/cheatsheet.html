@@ -11,7 +11,7 @@ table { width: 100%; border-collapse: collapse; } td, th { text-align: left; pad
 footer { position: absolute; left: 48px; right: 48px; top: 1700px; font-size: 17px; display: flex; justify-content: space-between; }
 </style>
 <header><h1>PAMI cheat sheet</h1><p>PAMI Agent-AI<br>github.com/UdayLab/PAMI</p></header><div class="columns">
-<section><h2>Install (once)</h2><p>Windows: <code>py -m venv pami-env</code><br><code>pami-env\Scripts\activate</code></p><p>macOS, Linux: <code>python3 -m venv pami-env</code><br><code>source pami-env/bin/activate</code></p><p>All, on one line:</p><pre>python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip</pre></section>
+<section><h2>Install (once)</h2><p>Windows: <code>py -m venv pami-env</code><br><code>pami-env\Scripts\activate</code></p><p>macOS, Linux: <code>python3 -m venv pami-env</code><br><code>source pami-env/bin/activate</code></p><p>All, on one line:</p><pre>python -m pip install --upgrade pami</pre></section>
 <section><h2>Start</h2><table><tr><td><code>python -m PAMI.gui</code></td><td>in the browser</td></tr><tr><td><code>python -m PAMI.chat</code></td><td>in the terminal</td></tr><tr><td><code>python -m PAMI.agent --help</code></td><td>the agent</td></tr></table><p style="margin-top:14px">Stop a program with <b>Ctrl + C</b>.</p></section>
 <section class="wide"><h2>Mine with Python</h2><pre>from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
 

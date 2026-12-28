@@ -51,11 +51,11 @@
   ],
   [
    "(pami-env) $ ",
-   "python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip",
+   "python -m pip install pami",
    [
-    "Collecting https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip",
+    "Collecting pami",
     "...",
-    "Successfully installed ... pami-2026.12.26.1 ..."
+    "Successfully installed ... pami-2026.12.28.1 ..."
    ]
   ],
   [

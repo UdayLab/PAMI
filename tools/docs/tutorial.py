@@ -99,7 +99,7 @@ def notebook(name, text):
     for part in PART.finditer(text):
         add("markdown", linked(text[end:part.start()]))
         if end == 0:
-            add("code", "%pip install -q https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip\n"
+            add("code", "%pip install -q pami\n"
                         "from pathlib import Path\nfrom urllib.request import urlretrieve\n\n"
                         "for name in (\"baskets.csv\", \"sales.csv\"):\n    if not Path(name).exists():\n"
                         f"        urlretrieve(\"{raw}tutorial/data/\" + name, name)")
