@@ -336,3 +336,111 @@ def test_tools_hint_for_a_missing_argument_of_mine():
     result = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS, "parameters": {}})
     assert "the required argument 'minSup' of mine() is missing: give minSup among the parameters" in result["error"]
     assert "mine={" not in result["error"]
+
+
+# --- the model that is taken when the user names none ---
+
+@pytest.fixture
+def twoModels(tmp_path, monkeypatch):
+    """A large and a small model, a machine with 32 GiB, and a program; nothing is downloaded, and nothing can be."""
+    from dataclasses import replace
+
+    def model(name, sizes):
+        return replace(_fakeModel(name.encode()), name=name, repository=f"example/{name}", quantizations={
+            version: ((f"{version}.gguf", size * GiB, hashlib.sha256(f"{name}{version}".encode()).hexdigest()),)
+            for version, size in sizes.items()})
+
+    for name in list(MODELS):
+        monkeypatch.delitem(MODELS, name)
+    monkeypatch.setitem(MODELS, "Large", model("Large", {"low": 12, "high": 20}))
+    monkeypatch.setitem(MODELS, "Small", model("Small", {"low": 2, "high": 4}))
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    program = tmp_path / "llama-server"
+    program.write_text("")
+    monkeypatch.setenv("PAMI_LLAMA_SERVER", str(program))
+
+    def refuse(*arguments, **options):
+        raise AssertionError("nothing may be downloaded")
+
+    monkeypatch.setattr(_download, "urlopen", refuse)
+
+    def prepare(memory=32, present=()):
+        for module in ("PAMI.assistant._assistant", "PAMI.assistant._install"):
+            monkeypatch.setattr(f"{module}.detect", lambda: machine(memory * GiB))
+        for name, version in present:
+            for _, _, sha256 in MODELS[name].quantizations[version]:
+                blob = _download.modelFolder(MODELS[name]) / "blobs" / sha256
+                blob.parent.mkdir(parents=True, exist_ok=True)
+                blob.write_bytes(b"")
+    return prepare
+
+
+@pytest.mark.parametrize("memory, present, expected", [
+    (32, [], ("Large", "high")),                                       # nothing is there: the largest that fits
+    (16, [], ("Small", "high")),                                       # ... in this memory
+    (32, [("Small", "low")], ("Small", "low")),                        # what is there comes first
+    (32, [("Large", "low"), ("Small", "high")], ("Large", "low")),     # the largest of those that are there
+    (16, [("Large", "low"), ("Small", "low")], ("Small", "low")),      # the large one does not fit at the moment
+    (16, [("Large", "low")], ("Small", "high")),
+])
+def test_a_downloaded_model_comes_first(twoModels, memory, present, expected):
+    twoModels(memory, present)
+    assistant = Assistant()
+    assert (assistant.modelName, assistant.quantization) == expected
+
+
+def test_the_best_model_of_the_benchmark_is_preferred_but_not_downloaded_without_need(twoModels, monkeypatch):
+    monkeypatch.setattr("PAMI.assistant.benchmark.bestModel", lambda hardware=None: "Small")
+    twoModels()
+    assert Assistant().modelName == "Small"
+    twoModels(present=[("Large", "low")])
+    assert Assistant().modelName == "Large"
+    twoModels(present=[("Small", "low")])
+    assert Assistant().modelName == "Small"                            # both are there
+
+
+def test_no_model_fits(twoModels):
+    twoModels(memory=2, present=[("Small", "low")])
+    with pytest.raises(ValueError, match="No quantization of Small"):
+        Assistant()
+
+
+def test_local_option_of_the_agent(twoModels, tmp_path, monkeypatch, capsys):
+    from PAMI.agent import LocalProvider
+    from PAMI.agent.__main__ import main
+    used = []
+
+    def answer(self, messages, system=None, maxTokens=4096):
+        used.append((self.name, self._assistant.quantization))
+        return json.dumps({"family": "frequentPattern", "output": "all", "missing": [], "primary": "runtime",
+                           "parameters": [{"name": "minSup", "value": 2}], "goal": None, "significant": False,
+                           "alpha": None, "previous": False})
+
+    monkeypatch.setattr(LocalProvider, "chat", answer)
+    database = tmp_path / "database.txt"
+    database.write_text(DATABASE)
+    command = ["frequent patterns", "--database", str(database), "--local", "--autonomy", "full", "--folder",
+               str(tmp_path / "experiments")]
+    twoModels()
+    assert main(command) == 1 and used == []                           # nobody is there to allow the download
+    output = capsys.readouterr()
+    assert "Model: Large (high)" in output.out and "Nothing was downloaded" in output.err
+    assert main([*command, "--yes"]) == 0 and used.pop() == ("Large", "high")
+    twoModels(present=[("Small", "low")])
+    capsys.readouterr()
+    assert main(command) == 0 and used.pop() == ("Small", "low")       # it is there: no question
+    assert "download" not in capsys.readouterr().out.lower()
+    assert main([*command, "--model", "Large", "--yes"]) == 0 and used.pop() == ("Large", "high")
+    with pytest.raises(SystemExit):
+        main([*command, "--model", "Other"])
+    assert "Unknown model" in capsys.readouterr().err and used == []
+
+
+@pytest.mark.parametrize("reply, code", [("y", 0), ("", 1)])
+def test_the_question_before_the_download(twoModels, monkeypatch, reply, code):
+    from PAMI.agent import LocalProvider
+    from PAMI.agent.__main__ import _downloadApproved
+    twoModels()
+    monkeypatch.setattr("sys.stdin", type("Terminal", (), {"isatty": lambda self: True})())
+    monkeypatch.setattr("builtins.input", lambda question: reply)
+    assert _downloadApproved(LocalProvider(), yes=False) is (code == 0)

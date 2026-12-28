@@ -11,8 +11,8 @@ orchestrator can say what leaves the machine.
 
 Providers
 ---------
-- :class:`LocalProvider`: the open-weight model of PAMI.assistant (Qwen4-35B-A3B by default, or the best one of its
-  benchmark), served by llama-server on this machine; nothing leaves the machine.
+- :class:`LocalProvider`: an open-weight model of PAMI.assistant (one that is already downloaded, or else the largest
+  that fits in the memory), served by llama-server on this machine; nothing leaves the machine.
 - :class:`OpenAICompatibleProvider`: any server with the OpenAI chat API, such as llama-server, vLLM or Ollama.
 - :class:`AnthropicProvider`: Claude through the official ``anthropic`` SDK (``pip install anthropic``); the
   credentials come from the environment (``ANTHROPIC_API_KEY`` or an ``ant auth login`` profile).
@@ -170,7 +170,10 @@ class OpenAICompatibleProvider(ModelProvider):
 
 
 class LocalProvider(OpenAICompatibleProvider):
-    """The open-weight model of PAMI.assistant on this machine, started on first use (see PAMI.assistant)."""
+    """An open-weight model of PAMI.assistant on this machine, downloaded if necessary and started on first use.
+
+    Without a ``model``, one that is already downloaded and fits in the memory is taken, or else the largest one that
+    fits (see :class:`PAMI.assistant.Assistant`)."""
 
     def __init__(self, model=None, device="auto", quantization=None, contextSize=16384, log=None):
         from PAMI.assistant import Assistant
@@ -180,6 +183,13 @@ class LocalProvider(OpenAICompatibleProvider):
         self.name = self._assistant.modelName
         self.remote = False
         self.server = None
+
+    def downloadPlan(self):
+        """What the first use would download: a ``PAMI.assistant._install.Plan``, or None if everything is there."""
+        from PAMI.assistant._install import plan
+
+        found = plan(self.name, self._assistant.quantization, self._assistant.device)
+        return found if found.missing else None
 
     def chat(self, messages, system=None, maxTokens=4096):
         if self.server is None:

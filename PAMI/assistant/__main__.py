@@ -12,8 +12,9 @@ Examples::
 import argparse
 import sys
 
-from PAMI.assistant._hardware import chooseQuantization, detect
-from PAMI.assistant._registry import DEFAULT_MODEL, MODELS
+from PAMI.assistant._hardware import detect
+from PAMI.assistant._install import chooseModel, chooseVersion
+from PAMI.assistant._registry import MODELS
 
 
 def _hardwareReport(device):
@@ -25,11 +26,15 @@ def _hardwareReport(device):
         print(f"GPU: {name}, {memory / gib:.1f} GiB")
     if not hardware.gpus:
         print("GPU: none reported by nvidia-smi")
+    try:
+        default = chooseModel(hardware, device)
+    except ValueError:
+        default = None
     for name, model in MODELS.items():
         try:
-            chosen, quantization = chooseQuantization(model, hardware, device)
+            chosen, quantization = chooseVersion(name, hardware, device)
             size = sum(size for _, size, _ in model.quantizations[quantization]) / gib
-            print(f"{name}{' (default)' if name == DEFAULT_MODEL else ''}: {quantization} on the {chosen.upper()} "
+            print(f"{name}{' (default)' if name == default else ''}: {quantization} on the {chosen.upper()} "
                   f"({size:.1f} GiB of weights)")
         except ValueError as error:
             print(f"{name}: {error}")
@@ -43,7 +48,8 @@ def main(argv=None):
     parser.add_argument("--database", help="path of your database, which the assistant may analyse")
     parser.add_argument("--kind", help="kind of that database: transactional, temporal, utility, uncertain, fuzzy, "
                                        "sequence or geo")
-    parser.add_argument("--model", default=None, help=f"model to use (default: {DEFAULT_MODEL}); "
+    parser.add_argument("--model", default=None, help=f"model to use (default: one that is "
+                                                      "downloaded, or else the largest that fits in the memory); "
                                                       f"available: {', '.join(MODELS)}")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "gpu"])
     parser.add_argument("--quantization", help="quantization of the model (default: the largest that fits)")

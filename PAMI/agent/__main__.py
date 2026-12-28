@@ -67,6 +67,25 @@ def _history(folder, forget, approved):
     return 0 if deleted == len(chosen) else 1
 
 
+def _downloadApproved(provider, yes):
+    """Whether the local model is on this computer, or the user allows its download."""
+    plan = provider.downloadPlan()
+    if plan is None:
+        return True
+    if plan.problem:
+        print(plan.problem, file=sys.stderr)
+        return False
+    print("The language model is not completely on this computer yet.\n  " + "\n  ".join(plan.lines()))
+    if yes:
+        print("Download approved by --yes.")
+        return True
+    if sys.stdin and sys.stdin.isatty() and input("Download it now? [y/N] ").strip().lower() in ("y", "yes"):
+        return True
+    print("Nothing was downloaded. python -m PAMI.assistant.find lists the models that are on this computer, --model "
+          "names a smaller one, and --url uses the model of another program, such as Ollama.", file=sys.stderr)
+    return False
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m PAMI.agent", description=__doc__, allow_abbrev=False,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -80,8 +99,8 @@ def main(argv=None):
     parser.add_argument("--sep", help="the separator of the items")
     parser.add_argument("--autonomy", choices=["semi", "full", "manual"], default="semi")
     parser.add_argument("--yes", action="store_true", help="approve every gated step: the plan, the trial and "
-                                                           "validation runs of --autonomy manual, and the GPU or "
-                                                           "Spark algorithms")
+                                                           "validation runs of --autonomy manual, the GPU or "
+                                                           "Spark algorithms, and the download of --local")
     parser.add_argument("--max-seconds", type=float, default=300)
     parser.add_argument("--max-memory", type=float, default=4096, help="MB")
     parser.add_argument("--gpu", action="store_true", help="allow CUDA algorithms (approved once, in every mode, "
@@ -103,12 +122,14 @@ def main(argv=None):
     parser.add_argument("--certify-seconds", type=float, default=60, help="time limit of the exact check of the result; "
                         "0 leaves it out")
     parser.add_argument("--folder", help="where to store the experiment")
-    parser.add_argument("--local", action="store_true", help="use the local open-weight model of PAMI.assistant")
+    parser.add_argument("--local", action="store_true", help="use an open-weight model of PAMI.assistant on this "
+                        "computer: one that is already downloaded, or else the largest that fits in the memory, whose "
+                        "download must be approved")
     parser.add_argument("--url", help="an OpenAI-compatible chat server")
     parser.add_argument("--model", default="default",
                         help="with --url, the model name sent to the server ('default' lets a server that serves one "
                              "model choose it); with --anthropic, the Claude model (default: claude-opus-5-6); "
-                             "ignored with --local")
+                             "with --local, a model of PAMI.assistant, such as Qwen3.5-4B")
     parser.add_argument("--anthropic", action="store_true", help="use Claude through the anthropic package")
     parser.add_argument("--again", nargs="?", const=True, metavar="ID", help="repeat the last experiment, or the one "
                         "with this id, with the thresholds that you give; without --database on the same file")
@@ -179,7 +200,10 @@ def main(argv=None):
     provider = None
     if args.request and not args.family:
         if args.local:
-            provider = LocalProvider()
+            try:
+                provider = LocalProvider(args.model if args.model != "default" else None)
+            except ValueError as error:                # an unknown model, or too little memory
+                parser.error(str(error))
         elif args.url:
             provider = OpenAICompatibleProvider(args.url, args.model)
         elif args.anthropic:
@@ -192,6 +216,8 @@ def main(argv=None):
     if args.allow_remote and provider is not None and provider.remote:
         from PAMI.agent import allowRemote
         allowRemote(provider)
+    if args.local and provider is not None and not _downloadApproved(provider, args.yes):
+        return 1
     backends = ("cpu",) + (("cuda",) if args.gpu else ()) + (("spark",) if args.spark else ())
     try:
         policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
