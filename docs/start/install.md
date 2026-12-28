@@ -49,7 +49,7 @@ Copy these lines one by one. The first two make a private folder for PAMI, so th
     ```bat
     py -m venv pami-env
     pami-env\Scripts\activate
-    python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip
+    python -m pip install pami
     ```
 
 === "macOS"
@@ -57,7 +57,7 @@ Copy these lines one by one. The first two make a private folder for PAMI, so th
     ```bash
     python3 -m venv pami-env
     source pami-env/bin/activate
-    python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip
+    python -m pip install pami
     ```
 
 === "Linux"
@@ -65,16 +65,16 @@ Copy these lines one by one. The first two make a private folder for PAMI, so th
     ```bash
     python3 -m venv pami-env
     source pami-env/bin/activate
-    python -m pip install https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip
+    python -m pip install pami
     ```
 
 ![Animation: the three commands are typed in a terminal, and PAMI answers that it is ready](../img/tutorial/setup.gif)
 
 *A real installation on Linux; the waiting time and the long list of packages are shortened.*
 
-??? question "Why this long address, and not `pip install pami`?"
+??? question "Did you install PAMI before?"
 
-    The address installs the newest PAMI, with the agent and the chat. `pip install pami` installs the last release from [PyPI](https://pypi.org/project/pami/). The agent and the chat are included from version 2026.12.26.1 on; until that version is on PyPI, use the long address.
+    The agent and the chat come with version 2026.12.26.1 or later. `python -m pip install --upgrade pami` gets the newest version from [PyPI](https://pypi.org/project/pami/).
 
 ## Step 4: start
 
@@ -91,7 +91,7 @@ To stop PAMI, return to the terminal and press Ctrl and C.
 | You want to | Type |
 |---|---|
 | see your version | `python -m pip show pami` |
-| get the newest version | `python -m pip install --upgrade --force-reinstall --no-deps https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip` |
+| get the newest version | `python -m pip install --upgrade pami` |
 | remove PAMI | delete the folder `pami-env` |
 
 ??? info "Optional extras"

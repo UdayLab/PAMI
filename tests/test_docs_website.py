@@ -124,3 +124,10 @@ def test_the_script_for_a_real_model_works_with_a_server(tmp_path):
     server.shutdown()
     assert "'minSup': 20" in done.stdout, done.stderr
     assert "CANCELLED" in done.stdout                         # nobody was there to approve the plan
+
+
+@pytest.mark.pami_group("general")
+def test_the_buttons_of_the_readme_open_tabs_of_the_start_page():
+    tabs = {name.lower().replace(" ", "-") for name in re.findall(r'^=== "(.+)"$', (ROOT / "docs/index.md").read_text(encoding="utf-8"), re.M)}
+    buttons = re.findall(r"udaylab\.github\.io/PAMI/index\.html#([\w-]+)", (ROOT / "README.md").read_text(encoding="utf-8"))
+    assert len(buttons) == 6 and set(buttons) <= tabs
