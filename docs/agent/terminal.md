@@ -76,9 +76,7 @@ With a language model, write a sentence instead of the options:
     python -m PAMI.agent --database baskets.csv "products bought together on at least 12 receipts" --local
     ```
 
-    !!! warning "`--local` uses the large model"
-
-        It runs Qwen4-35B-A3B, needs about 28 GB of free memory, and downloads at least 22 GB at its first use. If you have downloaded a smaller model, use `PAMI.chat` or [Python](python.md#ask-a-real-language-model).
+    The agent takes a model of PAMI that you have already downloaded. If there is none, it shows the largest one that fits your computer, with its size, and asks before the download. `--model Qwen3.5-4B` chooses a small one.
 
 ### Useful options
 
