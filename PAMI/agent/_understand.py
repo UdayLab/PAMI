@@ -17,7 +17,7 @@ import json
 import re
 
 from PAMI._families import FAMILIES
-from PAMI.agent import _execute
+from PAMI.agent import _conditions, _execute
 from PAMI.agent._registry import compatible, registry
 
 CORRECTIONS = 2
@@ -93,17 +93,19 @@ class Ambiguous(ValueError):
     """The model read the request in different ways, and the user has to choose."""
 
 
-def meaning(family, output, parameters):
+def meaning(family, output, parameters, conditions=None):
     """A specification in words."""
     values = ", ".join(f"{name} = {value}" for name, value in sorted(parameters.items())) or "no threshold given"
-    return f"{family}, output {output} ({OUTPUTS.get(output, output)}), with {values}: {definition(family)}"
+    return f"{family}, output {output} ({OUTPUTS.get(output, output)}), with {values}: {definition(family)}" + (
+        f" Of these patterns, only the following are shown: {_conditions.describe(conditions)}" if conditions else "")
 
 
 def _reading(spec):
     """What decides on the patterns of a specification: two readings are equal if these are equal."""
     values = {name: round(float(value), 12) if isinstance(value, (int, float)) else str(value)
               for name, value in spec["parameters"].items()}
-    return spec["family"], spec["output"], tuple(sorted(values.items()))
+    conditions = json.dumps(spec.get("conditions") or {}, sort_keys=True, default=str)
+    return spec["family"], spec["output"], tuple(sorted(values.items())), conditions
 
 
 def alternatives(spec, backends=("cpu",)):
@@ -147,14 +149,15 @@ def reread(ask, answer, read, backends=("cpu",), record=None):
         return answer
     if answer.get("previous") or problems(first, backends):
         return answer                                    # it cannot be run, and the reason is reported
-    compare = ("The specification means:\n" + meaning(first["family"], first["output"], first["parameters"])
+    compare = ("The specification means:\n" + meaning(first["family"], first["output"], first["parameters"],
+                                                      first.get("conditions"))
                + "\nPatterns that are easily confused with it:\n- " + "\n- ".join(alternatives(first, backends))
                + "\nCompare every condition of the request, one by one, with these definitions. Answer with the JSON "
                "object of the specification that fits all conditions: the same one if it is right.")
     second = later([{"role": "assistant", "content": json.dumps(answer)}, {"role": "user", "content": compare}])
     if second is None or _reading(second[1]) == _reading(first):
         return answer
-    readings = [meaning(spec["family"], spec["output"], spec["parameters"]) for spec in (first, second[1])]
+    readings = [meaning(spec["family"], spec["output"], spec["parameters"], spec.get("conditions")) for spec in (first, second[1])]
     choose = ("Two readings of the request were proposed:\n" + "\n".join(f"{number}. {text}" for number, text in
               enumerate(sorted(readings), 1)) + "\nWhich one fits every condition of the request? Answer with the JSON "
               "object of the specification.")

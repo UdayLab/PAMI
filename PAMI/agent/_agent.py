@@ -34,7 +34,7 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_certify, _definitions, _domain, _execute, _goal, _interpret, _memory, _prepare, _profile, _report, _search, _select,
+from PAMI.agent import (_certify, _conditions, _definitions, _domain, _execute, _goal, _interpret, _memory, _prepare, _profile, _report, _search, _select,
                         _significance, _terms, _understand, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
@@ -201,6 +201,7 @@ class Result:
     extra : dict
         Further results; after a full run, ``extra["evaluation"]`` holds the statistics of the patterns and,
         if a goal was given, ``extra["goal"]`` the goal, whether it is ``met``, why the search ended and its rounds;
+        if the request has conditions, ``extra["conditions"]`` holds how many patterns satisfy them;
         if significant patterns were requested, ``extra["significance"]`` holds alpha, the numbers of tested and
         significant patterns and the names of both files; if a raw table was prepared, ``extra["preparation"]`` lists
         the steps, and ``database.txt`` in ``folder`` is the database.
@@ -229,7 +230,9 @@ class Result:
         """{tuple(items): [values]} of the result (empty if the experiment did not run).
 
         If significant patterns were requested, these are the significant ones; ``extra["significance"]`` names the
-        file with their corrected p-values and the file with all patterns.
+        file with their corrected p-values and the file with all patterns. If the request has conditions on the items,
+        the length or the number of patterns, these are the patterns that satisfy them; ``run["output"]`` is the file
+        with the complete result.
         """
         return _execute.readPatterns(self.patterns) if self.patterns else {}
 
@@ -280,6 +283,8 @@ class Result:
                          f"{self.run['peakMemoryMB']} MB")
         if self.extra.get("significance"):
             lines.append("Significance: " + _significance.describe(self.extra["significance"]))
+        if self.extra.get("conditions"):
+            lines.append("Shown: " + _conditions.outcome(self.extra["conditions"]))
         if self.extra.get("goal"):
             goal = self.extra["goal"]
             lines.append(f"Goal: {_goal.describe(goal['goal'])}: {'met' if goal['met'] else 'NOT met'} after "
@@ -349,6 +354,7 @@ def specSchema():
                 "additionalProperties": False}},
             "primary": {"anyOf": [{"type": "string", "enum": ["runtime", "memory"]}, {"type": "null"}]},
             "goal": {"anyOf": [_goal.SCHEMA, {"type": "null"}]},
+            "conditions": {"anyOf": [_conditions.SCHEMA, {"type": "null"}]},
             "significant": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
             "alpha": {"anyOf": [{"type": "number"}, {"type": "null"}]},
             "missing": {"type": "array", "items": {"type": "string"}},
@@ -401,13 +407,17 @@ parameter names (minSup, maxPer, minPS, minUtil, k, ...); an int is a count and 
 invent a threshold: list a required threshold that the user did not state in "missing". "goal" is null unless the \
 user says how many patterns the result should have, such as "about 20" (minPatterns 15, maxPatterns 25) or "at most \
 50" (maxPatterns 50); minLength is the number of items that a counted pattern must have. A number of occurrences is a \
-threshold and not a goal. "significant" is true if the user asks for statistically significant patterns, or for \
+threshold and not a goal. "conditions" is null unless the user wants to see only some of the patterns; it selects from \
+the complete result, so that the thresholds stay as they are. Its "items" is a search text, such as "bread, milk" (with \
+both items), "bread | milk" (with one of them), "bread, -beer" (with bread, without beer) or "only: bread, milk" (no other \
+items), with the names as the user writes them; "minLength" and "maxLength" are numbers of items; "top" is how many of the \
+strongest patterns to show, among those that satisfy the thresholds. "significant" is true if the user asks for statistically significant patterns, or for \
 items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
 otherwise null. "primary" is memory if the \
 user asks to save memory, otherwise runtime. "lastExperiment" is the last experiment of the user, if there is one. Set \
 "previous" to true only if the request refers to it, such as "the same as last time, but ..."; then repeat its family \
 and output unless the request changes them, and put only the thresholds that change into "parameters". In this case, \
-null for "primary", "significant", "goal" or "alpha" keeps the setting of that experiment; for example, "significant" is \
+null for "primary", "significant", "goal", "conditions" or "alpha" keeps the setting of that experiment; for example, "significant" is \
 false only if the user no longer wants the restriction to significant patterns."""
 
 
@@ -490,7 +500,7 @@ class PAMIAgent:
         overrides = plainParameters(overrides) if overrides else overrides
         if spec is not None:
             spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "goal": None, "significant": False,
-                         "alpha": None, "missing": []}, **spec)
+                         "alpha": None, "conditions": None, "missing": []}, **spec)
             if isinstance(spec["parameters"], dict):
                 spec["parameters"] = plainParameters(spec["parameters"])
             else:
@@ -512,7 +522,7 @@ class PAMIAgent:
                                                                     "density", "temporal")}, "request": objective}
         if kept:
             context["lastExperiment"] = dict({name: kept["spec"].get(name) for name in (
-                "family", "output", "goal", "primary", "significant", "alpha")}, parameters={
+                "family", "output", "goal", "conditions", "primary", "significant", "alpha")}, parameters={
                     name: value for name, value in kept["parameters"].items() if not isinstance(value, str)})
         first = {"role": "user", "content": json.dumps(context, default=str)}
 
@@ -524,11 +534,23 @@ class PAMIAgent:
                                      self.provider.metadata(), "messages": len(asked)}, answer)
             return answer
 
+        def plain(answer):
+            """The answer with a dict of thresholds, a length that is no threshold of the family as a condition, and
+            without conditions that exclude nothing."""
+            stated = plainParameters(specParameters(answer["parameters"]))
+            wanted = dict(answer.get("conditions") or {})
+            thresholds = {parameter["name"] for entry in registry().values() if entry["family"] == answer["family"]
+                          for parameter in entry["parameters"]}
+            for name in ("minLength", "maxLength"):
+                if name in stated and name not in thresholds:
+                    value = stated.pop(name)
+                    wanted[name] = wanted.get(name) or (_whole(value) if isinstance(value, (int, float)) else value)
+            return dict(answer, parameters=stated, conditions=_conditions.normalize(wanted))
+
         def read(answer):
-            """The answer as it will be used: with the thresholds of the user, and without a length that excludes nothing."""
-            stated = {name: value for name, value in plainParameters(specParameters(answer["parameters"])).items()
-                      if not (name == "minLength" and value in (0, 1))}
-            return dict(answer, parameters=dict(stated, **(overrides or {})))
+            """The answer as it will be used, with the thresholds of the user."""
+            answer = plain(answer)
+            return dict(answer, parameters=dict(answer["parameters"], **(overrides or {})))
 
         found = _understand.understand(
             ask, objective + "".join(f" {value}" for value in (overrides or {}).values()), read, self.policy.backends,
@@ -536,7 +558,7 @@ class PAMIAgent:
         found = _understand.reread(
             ask, found, read, self.policy.backends,
             lambda readings, answer: experiment.ledger.record("orchestrator", "readings", {"readings": readings}, answer))
-        found = dict(found, parameters=plainParameters(specParameters(found["parameters"])))
+        found = plain(found)
         if found.pop("previous", False) and kept:
             # the model states only what changes: null and an empty list or object are no change
             changes = {name: value for name, value in found.items() if value not in (None, [], {})}
@@ -546,14 +568,6 @@ class PAMIAgent:
         elif profileOf.get("recalled"):
             raise ValueError("no database was given, and the request does not refer to the last experiment")
         found["primary"] = found.get("primary") or "runtime"
-        length = found["parameters"].get("minLength")
-        if length in (0, 1) and not any("minLength" in entry["thresholds"] for entry in registry().values()
-                                        if entry["family"] == found["family"]):
-            # every pattern has an item, so that this bound, which models like to add, excludes nothing
-            del found["parameters"]["minLength"]
-            experiment.ledger.record("orchestrator", "ignored", {"minLength": length}, {
-                "reason": f"a minimum length of {length} excludes no pattern, and no algorithm of {found['family']} "
-                          "has this parameter"})
         if overrides:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
@@ -787,7 +801,10 @@ class PAMIAgent:
             (``'all'`` by default), ``parameters`` (thresholds, as a dict; a missing minSup is advised), ``primary``
             (``'runtime'`` or ``'memory'``), and ``goal``, a dict with ``minPatterns``, ``maxPatterns`` or both and
             optionally ``minLength``: the agent then adjusts minSup, minPS or minUtil, whichever is not given, until
-            the number of patterns with at least ``minLength`` items is within the bounds. ``previous`` repeats an
+            the number of patterns with at least ``minLength`` items is within the bounds. ``conditions`` selects from
+            the complete result, after it was checked: a dict with ``items`` (as for :meth:`Result.search`),
+            ``minLength``, ``maxLength`` and ``top``, the number of patterns with the largest first measure (those
+            equal to the last one are kept as well). ``previous`` repeats an
             earlier experiment, the last one (True) or the one with this id: the rest of ``spec`` then states only
             what changes, and without ``database`` the same file is mined again.
         sep, kind : str or None
@@ -978,6 +995,10 @@ class PAMIAgent:
                 goal = _goal.normalize(spec["goal"])
             except ValueError as error:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
+        try:
+            conditions = _conditions.normalize(spec.get("conditions"))
+        except ValueError as error:
+            return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
         alpha = None
         if spec.get("significant"):
             try:
@@ -1155,6 +1176,8 @@ class PAMIAgent:
             if alpha:
                 summary += (f" Only the patterns that are statistically significant at alpha={alpha:g}, after the "
                             "correction for multiple testing, are then kept.")
+            if conditions:
+                summary += f" Of the result, only these patterns are shown: {_conditions.describe(conditions)}."
             if control:
                 total = "" if self.policy.budgetSeconds is None else f" and {self.policy.budgetSeconds} s in all"
                 summary += (f" Until it is met, the agent changes {control}, and the algorithm if one fails, in at "
@@ -1261,6 +1284,11 @@ class PAMIAgent:
             target = workDir / "significant.jsonl"
             significance = _significance.select(tester, output_, target, alpha, self.policy.maxSeconds)
             significanceEntry = experiment.ledger.record("evaluator", "significance", {"alpha": alpha}, significance)
+        selected = conditionsEntry = None
+        if conditions:
+            selected = _conditions.select(significance["patterns"] if significance else output_, workDir / "selected.jsonl",
+                                          conditions, entry, str(database), separator)
+            conditionsEntry = experiment.ledger.record("evaluator", "conditions", {"conditions": conditions}, selected)
         state = "VALIDATION_FAILED" if validation and validation["status"] == "failed" else "COMPLETED"
         if state == "VALIDATION_FAILED":
             reason = "a validation check failed"
@@ -1276,14 +1304,16 @@ class PAMIAgent:
         else:
             reason = ""
         values = dict(spec=spec, selection=selection, algorithm=chosen, run=result, validation=validation,
-                      patterns=significance["patterns"] if significance else str(output_), parameters=dict(parameters))
+                      patterns=(selected or significance or {"patterns": str(output_)})["patterns"],
+                      parameters=dict(parameters))
         reportPath = _report.write(experiment, profileOf, spec, parameters, selection, chosen, result, evaluation,
                                    validation, {"profile": profileEntry, "selection": selectionEntry,
                                                 "run": runEntry, "evaluation": evaluationEntry,
                                                 "validation": validationEntry,
                                                 "goal": goalEntry if outcome else None,
-                                                "significance": significanceEntry, "preparation": preparationEntry},
-                                   goal=outcome, significance=significance, preparation=steps,
+                                                "significance": significanceEntry, "preparation": preparationEntry,
+                                                "conditions": conditionsEntry},
+                                   goal=outcome, significance=significance, preparation=steps, conditions=selected,
                                    provider=self.provider.metadata() if self.provider else None)
         used, scale = dict(parameters), given.pop("scale", 1)
         if scale != 1 and "minUtil" in used:
@@ -1293,6 +1323,7 @@ class PAMIAgent:
         experiment.move(state, reason)
         extra = {"evaluation": evaluation, **({"goal": outcome} if outcome else {}),
                  **({"significance": significance} if significance else {}),
+                 **({"conditions": selected} if selected else {}),
                  **({"preparation": steps} if steps is not None else {})}
         return Result(experiment, state, report=str(reportPath), reason=reason, extra=extra, **values)
 

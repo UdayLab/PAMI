@@ -201,18 +201,20 @@ def _asked(tmp_path, database, length, family="frequentPattern", output="closed"
 def test_a_minimum_length_that_excludes_nothing_is_left_out(tmp_path, database, length):
     result, ledger = _asked(tmp_path, database, length)
     assert result.state == "COMPLETED", result.reason
-    assert result.spec["parameters"] == {"minSup": 100} and '"ignored"' in ledger
+    assert result.spec["parameters"] == {"minSup": 100} and result.spec["conditions"] is None
     assert "Understood as: closed patterns of the family frequentPattern, with minSup = 100" in result.summary()
 
 
-def test_a_minimum_length_that_excludes_patterns_is_not_left_out(tmp_path, database):
+def test_a_minimum_length_that_is_no_threshold_becomes_a_condition(tmp_path, database):
     result, ledger = _asked(tmp_path, database, 2)
-    assert result.state == "REQUIRES_USER_INPUT" and "minLength" in result.reason and '"ignored"' not in ledger
+    assert result.state == "COMPLETED" and result.spec["conditions"] == {"minLength": 2}, result.reason
+    complete = _execute.readPatterns(result.run["output"])
+    assert result.getPatterns() == {items: values for items, values in complete.items() if len(items) > 1}
 
 
 def test_a_minimum_length_stays_where_the_algorithms_have_it(tmp_path, database):
     result, ledger = _asked(tmp_path, database, 1, "faultTolerantFrequentPattern", "all")
-    assert result.spec["parameters"]["minLength"] == 1 and '"ignored"' not in ledger
+    assert result.spec["parameters"]["minLength"] == 1
 
 
 def test_invented_family_is_rejected(tmp_path, database):
