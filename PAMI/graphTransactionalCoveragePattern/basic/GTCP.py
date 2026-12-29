@@ -70,8 +70,8 @@ class GTCP(_PatternMiner):
        value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
        PAMI.assistant check them before every run.
 
-       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters.
+       - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under
+         Parameters; a URL or a pandas DataFrame is not accepted.
        - ``minSup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a
          number.
        - ``minGTC``: a number in (0, 1].
@@ -233,6 +233,7 @@ class GTCP(_PatternMiner):
         gsp_obj.mine()
         self._numGraphs = gsp_obj._graphCount
         self._sf = gsp_obj.getSubgraphGraphMapping()
+        self._subgraphs = gsp_obj._frequentSubgraphs
         self.getFIDBasedFlatTransactions()
         self.cMine()
     
@@ -312,9 +313,9 @@ class GTCP(_PatternMiner):
             bitset.setall(0)
             self._df.update({i:bitset})
 
-        for fragment in self._sf:
-            for GID in fragment["GIDs"]:
-                self._df[GID][fragment["FID"]]=1
+        for fid, subgraph in enumerate(self._subgraphs):
+            for position in subgraph.setOfGraphsIds:
+                self._df[position][fid]=1
 
     GetFIDBasedFlatTransactions = _deprecatedMethod('getFIDBasedFlatTransactions', 'GetFIDBasedFlatTransactions')
 

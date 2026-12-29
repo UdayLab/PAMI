@@ -277,19 +277,20 @@ class GSP(_ab._sequentialPatterns):
 
         idDatabase=[]
         for line in self._Database:
-            x=[]
-            for _ in line:
-                
-                x+=list(itertools.chain.from_iterable(line))
-            
-            idDatabase+=list(sorted(set(x)))
-
+            idDatabase+=sorted(set().union(*line))
 
         # idDatabase lists the distinct items of every sequence: the support of each distinct item is tested once
         self._recordCandidates((item,) for item in dict.fromkeys(idDatabase))
         newDatabase=collections.Counter(idDatabase)
         newDatabase={i:v for i,v in newDatabase.items() if v>=self._minSup}
         self._finalPatterns={str(i):v for i,v in newDatabase.items()}
+        # the itemsets as sets, and for every frequent item the sequences that contain it
+        self._itemsets = [[frozenset(itemset) for itemset in line] for line in self._Database]
+        self._sids = {item: set() for item in newDatabase}
+        for sid, line in enumerate(self._itemsets):
+            for item in set().union(*line):
+                if item in self._sids:
+                    self._sids[item].add(sid)
         
     def _listSplit(self,L):
         """
@@ -343,14 +344,20 @@ class GSP(_ab._sequentialPatterns):
         :param pattern:list the candidate pattern
         :return:  sup:int  the support of the pattern
         """
-        sup=0
         self._recordCandidate(tuple(pattern))
-        pattern=self._listSplit(pattern)
-        for seq in self._Database:
-            
-            sup+=self.checkPattern(pattern,seq)
+        pattern = [frozenset(itemset) for itemset in self._listSplit(pattern)]
+        last = len(pattern) - 1
+        sup = 0
+        for sid in set.intersection(*(self._sids[item] for item in frozenset().union(*pattern))):
+            matched = 0
+            for itemset in self._itemsets[sid]:
+                if pattern[matched] <= itemset:
+                    if matched == last:
+                        sup += 1
+                        break
+                    matched += 1
         return sup
-        
+
     def make2LenDatabase(self):
         """
         To make 2 length frequent patterns by joining two one length patterns by breadth-first search technique  and update xlen Database to sequential database

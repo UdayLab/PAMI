@@ -25,6 +25,7 @@ import pandas as pd
 
 #from PAMI.sequentialPatternMining.basic import abstract as _ab
 from PAMI.sequentialPattern.basic import abstract as _ab
+import ast
 import copy
 import re
 _ab._sys.setrecursionlimit(10000)
@@ -320,12 +321,8 @@ class PrefixSpan(_ab._sequentialPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            pattern=""
-            x=re.sub(r"[\['\]]","",x)
-            for i in x.split(","):
-                
-                pattern=pattern+"\t"+str(i)
-            s1 = pattern  + str(y)
+            # the key is the str of the list of the tokens
+            s1 = "".join("\t" + token for token in ast.literal_eval(x)) + str(y)
             writer.write("%s \n" % s1)
 
 

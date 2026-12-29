@@ -23,6 +23,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import os
 import sys
 import math
+from fractions import Fraction
 #import sys as _sys
 from typing import Union
 import pandas as _pd
@@ -158,7 +159,8 @@ class usingBeta:
                     else:
                         tidData[item].append(self._lno)
         #mini = min([len(k) for k in tidData.values()])
-        frequentTidData = {k: len(v) * self._beta for k, v in tidData.items()}
+        beta = Fraction(str(self._beta))                 # exact: 0.07 * 100 is 7.000000000000001 in floating point
+        frequentTidData = {k: float(len(v) * beta) for k, v in tidData.items()}
         return frequentTidData
 
     def calculateMIS(self) -> None:

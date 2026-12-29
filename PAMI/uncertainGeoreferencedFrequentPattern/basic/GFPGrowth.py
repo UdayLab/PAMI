@@ -594,20 +594,6 @@ class GFPGrowth(_ab._frequentPatterns):
                 list1.append(list2)
         return list1
 
-    @staticmethod
-    def _check(i, x):
-        """To check the presence of item or pattern in transaction."""
-
-        # This method taken a transaction as input and returns the tree
-        for m in x:
-            k = 0
-            for n in i:
-                if m == n.item:
-                    k += 1
-            if k == 0:
-                return 0
-        return 1
-
     def _convert(self, value):
         """
         To convert the type of user specified minSup value
@@ -624,22 +610,8 @@ class GFPGrowth(_ab._frequentPatterns):
         :return: patterns with accurate probability
         """
         self._recordCandidates(self._candidates)
-        periods = {}
-        for i in self._Database:
-            for x, y in self._candidates.items():
-                if len(x) == 1:
-                    periods[x] = y
-                else:
-                    s = 1
-                    check = self._check(i, x)
-                    if check == 1:
-                        for j in i:
-                            if j.item in x:
-                                s *= j.probability
-                        if x in periods:
-                            periods[x] += s
-                        else:
-                            periods[x] = s
+        periods = {x: y for x, y in self._candidates.items() if len(x) == 1}
+        periods.update(_uncertain._expectedSupports(self._Database, [x for x in self._candidates if len(x) > 1]))
         for x, y in periods.items():
             # the items of a pattern must be pairwise neighbours
             if len(x) > 1 and any(b not in self._neighbourList.get(a, ()) for a, b in _ab._c(x, 2)):

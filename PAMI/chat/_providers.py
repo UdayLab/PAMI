@@ -314,9 +314,13 @@ class OpenAIChat(ChatProvider):
                 for choice in event.get("choices") or []:
                     finished = choice.get("finish_reason") or finished
                     delta = choice.get("delta") or {}
-                    if delta.get("content"):
-                        text.append(delta["content"])
-                        yield {"type": "text", "text": delta["content"]}
+                    content = delta.get("content")
+                    if isinstance(content, list):                      # parts, as reasoning models of Mistral send them
+                        content = "".join(part.get("text") or "" for part in content if isinstance(part, dict)
+                                          and part.get("type") == "text")
+                    if content:
+                        text.append(content)
+                        yield {"type": "text", "text": content}
                     elif delta.get("reasoning_content") or delta.get("reasoning"):
                         reasoning.append(delta.get("reasoning_content") or "")
                         yield {"type": "status", "text": "Thinking"}
@@ -339,12 +343,17 @@ class OpenAIChat(ChatProvider):
         # Claude accepts these characters only, should the user continue the chat with it
         toolCalls = [{"id": re.sub(r"[^A-Za-z0-9_-]", "_", call["id"]) or f"call_{uuid.uuid4().hex[:12]}",
                       "name": call["name"], "arguments": _arguments(call)} for _, call in sorted(calls.items())]
-        message = {"role": "assistant", "content": "".join(text), "toolCalls": toolCalls}
+        message = {"role": "assistant", "content": _joined(text), "toolCalls": toolCalls}
         if toolCalls:
             message["native"] = {"vendor": self.vendor, "address": self.address, "model": model,
                                  "reasoning": "".join(reasoning),
                                  "extra": [call["extra"] for _, call in sorted(calls.items())]}
         yield {"type": "done", "message": message}
+
+
+def _joined(pieces):
+    """The pieces of a reply as one text; an emoji may have come in two halves."""
+    return "".join(pieces).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 def _detail(body):
@@ -409,6 +418,7 @@ class LocalChat(ChatProvider):
         super().__init__(values)
         self._assistant = None
         self._name = None
+        self._answering = 0
         self._lock = threading.Lock()
 
     def _file(self):
@@ -461,6 +471,8 @@ class LocalChat(ChatProvider):
     def _connect(self, model):
         with self._lock:
             if self._assistant is None or self._name != model:
+                if self._answering:
+                    raise ChatError(f"The model {self._name} is answering in another chat; ask again after it.")
                 self.close()
                 try:
                     self._assistant = self._start(model)
@@ -472,13 +484,19 @@ class LocalChat(ChatProvider):
                     self.close()
                     raise ChatError(f"The local model did not start: {error}") from None
                 self._name = model
-            return self._assistant._connect()
+            server = self._assistant._connect()
+            self._answering += 1
+            return server
 
     def stream(self, model, system, messages, tools, cancelled):
         yield {"type": "status", "text": "Starting the local model"}
         server = self._connect(model)
-        client = OpenAIChat({"service": "other", "url": server.url + "/v1", "apiKey": server.apiKey})
-        yield from client.stream(server.model, system, messages, tools, cancelled)
+        try:
+            client = OpenAIChat({"service": "other", "url": server.url + "/v1", "apiKey": server.apiKey})
+            yield from client.stream(server.model, system, messages, tools, cancelled)
+        finally:
+            with self._lock:
+                self._answering -= 1
 
     def close(self):
         if self._assistant is not None:

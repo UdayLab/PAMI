@@ -27,12 +27,12 @@ class Models:
 
     def __init__(self, store):
         self._store = store
-        self._open = {}
+        self._open, self._lock = {}, threading.RLock()
 
     def add(self, vendor, label, values, remember):
         """Check and store a connection; a key that is not to be remembered stays in memory."""
         found, _ = vendors()
-        if vendor not in found:
+        if not isinstance(vendor, str) or vendor not in found:
             raise ChatError(f"There is no vendor {vendor!r}.")
         provider = found[vendor][0]
         known = {setting.name: setting for setting in provider.settings}
@@ -88,15 +88,16 @@ class Models:
             provider.close()
 
     def provider(self, name):
-        if name not in self._open:
-            connection = self._store.connections().get(name)
-            if connection is None:
-                raise ChatError("Choose a language model first.")
-            found, _ = vendors()
-            if connection["vendor"] not in found:
-                raise ChatError(f"The plugin of {connection['label']} is not installed any more.")
-            self._open[name] = found[connection["vendor"]][0]({**connection["values"], **self._store.secrets(name)})
-        return self._open[name]
+        with self._lock:                                               # one provider, and one local server, for all pages
+            if name not in self._open:
+                connection = self._store.connections().get(name)
+                if connection is None:
+                    raise ChatError("Choose a language model first.")
+                found, _ = vendors()
+                if connection["vendor"] not in found:
+                    raise ChatError(f"The plugin of {connection['label']} is not installed any more.")
+                self._open[name] = found[connection["vendor"]][0]({**connection["values"], **self._store.secrets(name)})
+            return self._open[name]
 
     def models(self, name):
         """The models of a connection. Without the permission of the user, a remote service is asked only once, when

@@ -391,10 +391,10 @@ class cudaEclatGCT(_TabularPatternMiner):
         newBasePattern = []
         for i in range(0, len(basePattern)):
             item1 = basePattern[i]
-            i1_list = item1.split()
+            i1_list = list(item1)
             for j in range(i + 1, len(basePattern)):
                 item2 = basePattern[j]
-                i2_list = item2.split()
+                i2_list = list(item2)
                 if i1_list[:-1] == i2_list[:-1]:
                     unionOfKey = list(set(i1_list) | set(i2_list))
                     unionOfKey.sort()
@@ -407,7 +407,7 @@ class cudaEclatGCT(_TabularPatternMiner):
                         total = total.__mul__(vb_data[valueList[k]])
                     support = int(_gpuarray.sum(total, dtype=np.uint32).get())
                     if support >= self._minSup:
-                        newBasePattern.append(" ".join(unionOfKey))
+                        newBasePattern.append(tuple(unionOfKey))
                         final[" ".join(unionOfKey)] = support
 
         if len(newBasePattern) > 0:
@@ -440,7 +440,7 @@ class cudaEclatGCT(_TabularPatternMiner):
         for i in range(len(vb_data)):
             support = int(_gpuarray.sum(vb_data[i], dtype=np.uint32).get())
             if support >= self._minSup:
-                basePattern.append(idx2item[i])
+                basePattern.append((idx2item[i],))
                 final[idx2item[i]] = support
 
         # reverse idx2item

@@ -26,6 +26,7 @@ from PAMI.frequentPattern.basic import abstract as _ab
 import os
 import time
 import numpy as np
+import pycuda.autoinit
 import pycuda.gpuarray as gpuarray
 import psutil
 

@@ -94,7 +94,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
         raise ProfileError(f"the database must be a file name, not a {type(path).__name__}") from None
     if not path.is_file():
         raise ProfileError(f"the database {str(path)!r} does not exist")
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         head = [line.rstrip("\n") for _, line in zip(range(200), file)]
     if not any(line.strip() for line in head):
         raise ProfileError(f"the database {str(path)!r} is empty")
@@ -110,11 +110,11 @@ def profile(path, sep=None, kind=None, maxLines=None):
     timestamps = []
     problems = Counter()
     examples = {}
-    allIntegers = True
+    known = {}                                                         # one object for all occurrences of an item
     valuesInUnit = True
     lines = blank = 0
     truncated = False
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         for number, raw in enumerate(file, 1):
             if maxLines and number > maxLines:
                 truncated = True
@@ -129,7 +129,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
                 problems["malformed lines"] += 1
                 examples.setdefault("malformed lines", number)
                 continue
-            tokens = _split(parts[0], sep)
+            tokens = [known.setdefault(token, token) for token in _split(parts[0], sep)]
             if shape == "valued":
                 values = _split(parts[1], sep)
                 if not all(_NUMBER.match(value) for value in values):
@@ -137,11 +137,11 @@ def profile(path, sep=None, kind=None, maxLines=None):
                     examples.setdefault("non-numeric values", number)
                 elif any(not 0 <= float(value) <= 1 for value in values):
                     valuesInUnit = False
-            allIntegers = allIntegers and all(_INTEGER.match(token) for token in tokens)
             timestamps.append(int(tokens[0]) if tokens and _INTEGER.match(tokens[0]) else None)
             lengths.append(tokens)
     if not lengths:
         raise ProfileError(f"the database {str(path)!r} has no transactions")
+    allIntegers = all(map(_INTEGER.match, known))
     if blank:
         problems["blank lines"] = blank
 
@@ -251,7 +251,7 @@ def _graphProfile(path, maxLines=None):
     ``items`` the distinct vertex labels, the length of a graph its number of edges, and the item supports the
     numbers of graphs that contain a vertex of each label."""
     lines, truncated = [], False
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         for number, raw in enumerate(file, 1):
             if maxLines and number > maxLines:
                 truncated = True
@@ -331,7 +331,7 @@ def writeDataFrame(frame, path, sep="\t"):
 
     if frame.empty:
         raise ValueError("the DataFrame has no rows")
-    with _databaseIO.openDatabase(frame, sep) as lines, open(path, "w") as file:
+    with _databaseIO.openDatabase(frame, sep) as lines, open(path, "w", encoding="utf-8") as file:
         for line in lines:
             file.write(line)
     return path
@@ -397,7 +397,7 @@ def sample(path, folder, fractions, profileOf, seed=7):
     """
     import random
 
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         # blank lines are kept where the miners count them as transactions, so that a sample has the same proportion
         # of empty transactions as the database
         keep = profileOf.get("blankLinesCounted", False)
@@ -414,7 +414,7 @@ def sample(path, folder, fractions, profileOf, seed=7):
             indices = sorted(random.Random(seed).sample(range(len(lines)), size))
             chosen = [lines[index] for index in indices]
         target = Path(folder) / f"sample-{fraction:g}.txt"
-        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen))
+        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen), encoding="utf-8")
         samples[fraction] = str(target)
     return samples
 
@@ -436,6 +436,6 @@ def _sampleGraphs(lines, folder, fractions, seed):
         chosen = header + [line for index in indices for line in blocks[index]] + [line for block in closing
                                                                                    for line in block]
         target = Path(folder) / f"sample-{fraction:g}.txt"
-        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen))
+        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen), encoding="utf-8")
         samples[fraction] = str(target)
     return samples

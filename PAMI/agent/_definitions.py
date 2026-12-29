@@ -22,7 +22,7 @@ import time
 from fractions import Fraction
 
 from PAMI import constraints
-from PAMI._thresholds import proportion
+from PAMI._thresholds import commonUnit, proportion
 from PAMI.agent._execute import canonicalParameters
 from PAMI.agent._profile import blankLinesAreTransactions
 
@@ -60,8 +60,11 @@ class Verdict:
     def atLeast(self, value, bound, prune=True, tie=False):
         """Require ``value >= bound``; with ``prune``, no larger pattern can satisfy it if this one does not. A
         ``tie`` (the last value of a top-k result) makes equality a border case."""
+        ratio = isinstance(value, Fraction)              # of two counts: exact, against the decimal number of the user
+        if ratio and not isinstance(bound, Fraction):
+            bound = Fraction(repr(float(bound))) if math.isfinite(bound) else math.copysign(10 ** 9, bound)
         margin = value - bound
-        if isinstance(value, int) and float(bound).is_integer():                          # exact
+        if ratio or isinstance(value, int) and float(bound).is_integer():                 # exact
             self._border = self._border or tie and not margin
             if margin < 0:
                 self.reject(prune)
@@ -84,8 +87,8 @@ class Verdict:
 def readRecords(path, kind, blanks):
     """``(header, records)``: the transactions of a file as lines, or as blocks of lines for graphs. A blank line is a
     record only if ``blanks``; the header is the first line of a binary matrix or a table of strings."""
-    with open(path, errors="replace") as file:
-        lines = file.read().splitlines()
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
+        lines = [line.rstrip("\n") for line in file]            # splitlines() would also split at U+0085 or U+2028
     header = []
     if kind in ("binary", "strings"):
         lines = [line for line in lines if line.strip()]
@@ -102,7 +105,7 @@ def readRecords(path, kind, blanks):
 
 
 def writeRecords(path, header, records):
-    with open(path, "w") as file:
+    with open(path, "w", encoding="utf-8") as file:
         file.writelines(record + "\n" for record in [*header, *records])
 
 
@@ -139,7 +142,7 @@ def _timed(line, sep):
 def _pairsOfFile(path, sep):
     """{item: number} of a file of weights or minimum item supports; a number without a decimal point is an int."""
     pairs = {}
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         for line in file:
             tokens = _split(line, sep)
             if len(tokens) >= 2:
@@ -149,11 +152,14 @@ def _pairsOfFile(path, sep):
 
 def _neighboursOfFile(path, sep):
     neighbours = {}
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         for line in file:
             tokens = _split(line, sep)
             if tokens:
-                neighbours.setdefault(tokens[0], set()).update(tokens[1:])
+                if tokens[0] in neighbours:
+                    raise Unsupported(f"the neighbourhood file has two lines for {tokens[0]!r}, and the algorithms "
+                                      "differ in how they read such a file")
+                neighbours[tokens[0]] = set(tokens[1:])
     mutual = {item: {other for other in others if item in neighbours.get(other, ())}
               for item, others in neighbours.items()}
     return mutual, mutual == neighbours
@@ -181,10 +187,11 @@ def periodicSupport(stamps, maxPer):
 
 def largestLability(stamps, last, maxPer):
     largest = lability = 0
+    unit, limit = commonUnit(maxPer)                            # in ints, so that no rounding error adds up
     for period in periods(stamps, last):
-        lability = max(0, lability + period - maxPer)
+        lability = max(0, lability + period * unit - limit)
         largest = max(largest, lability)
-    return largest
+    return largest if unit == 1 else largest / unit
 
 
 def periodicIntervals(stamps, maxPer):
@@ -200,17 +207,18 @@ def periodicIntervals(stamps, maxPer):
 
 def localIntervals(stamps, last, maxPer, maxSoPer, minDur):
     """[(start, end)] of the periodic time-intervals of a local periodic pattern."""
-    found, start, spill = [], None, maxSoPer
+    unit, perLimit, spillLimit = commonUnit(maxPer, maxSoPer)            # in ints, so that no rounding error adds up
+    found, start, spill = [], None, spillLimit
     for index, after in enumerate([*stamps[1:], last]):
         before = stamps[index]
         if start is None:
             # the last occurrence cannot open an interval, since no further one follows it
             if after - before <= maxPer and index < len(stamps) - 1:
-                start, spill = before, maxSoPer
+                start, spill = before, spillLimit
             else:
                 continue
-        spill = max(0, spill + after - before - maxPer)
-        if spill > maxSoPer:
+        spill = max(0, spill + (after - before) * unit - perLimit)
+        if spill > spillLimit:
             if before - start >= minDur:
                 found.append((start, before))
             start = None
@@ -235,15 +243,15 @@ def _frequent(m, items, rows, v):
 
 def _correlated(m, items, rows, v):
     _frequent(m, items, rows, v)
-    ratio = len(rows) / max(m.support(item) for item in items)
-    v.values.append(ratio)
+    ratio = Fraction(len(rows), max(m.support(item) for item in items))
+    v.values.append(float(ratio))
     v.atLeast(ratio, m.t["minAllConf"])
 
 
 def _relative(m, items, rows, v):
     _frequent(m, items, rows, v)
-    ratio = len(rows) / min(m.support(item) for item in items)
-    v.values.append(ratio)
+    ratio = Fraction(len(rows), min(m.support(item) for item in items))
+    v.values.append(float(ratio))
     v.atLeast(ratio, m.t["minRS"], prune=False)
 
 
@@ -275,7 +283,10 @@ def _coverage(m, items, rows, v):
         v.atLeast(total, m.t["minRF"])
         if position:
             overlap = sum(min(covered.get(row, 0), value) for row, value in column.items())
-            v.atMost(overlap, m.t["maxOR"] * total)
+            if fuzzy:
+                v.atMost(overlap, m.t["maxOR"] * total)
+            else:
+                v.atMost(Fraction(int(overlap), int(total)), m.t["maxOR"])
         for row, value in column.items():
             covered[row] = max(covered.get(row, 0), value)
     coverage = sum(covered.values())
@@ -317,16 +328,16 @@ def _partialPeriodic(m, items, rows, v):
 def _relativePeriodic(m, items, rows, v):
     _partialPeriodic(m, items, rows, v)
     least = min(m.support(item) for item in items) - 1
-    ratio = 1 if len(items) == 1 else v.values[0] / least if least else 0
-    v.values += [ratio, len(rows)] if len(items) == 1 else [ratio]
+    ratio = Fraction(1) if len(items) == 1 else Fraction(v.values[0], least) if least else Fraction(0)
+    v.values += [1, len(rows)] if len(items) == 1 else [float(ratio)]
     v.atLeast(ratio, m.t["relativePS"], prune=False)
 
 
 def _partialPeriodicFrequent(m, items, rows, v):
     _frequent(m, items, rows, v)
     found = periods(m.stampsOf(rows), m.last)
-    ratio = sum(period <= m.t["maxPer"] for period in found) / len(found)
-    v.values.append(ratio)
+    ratio = Fraction(sum(period <= m.t["maxPer"] for period in found), len(found))
+    v.values.append(float(ratio))
     v.atLeast(ratio, m.t["minPR"], prune=False)
 
 
@@ -356,9 +367,9 @@ def _periodicCorrelated(m, items, rows, v):
     _frequent(m, items, rows, v)
     per = _periodicity(m, rows, v)
     least = min(max(periods(m.stampsOf(m.columns[item]), m.last)) for item in items)
-    confidence = len(rows) / max(m.support(item) for item in items)
-    ratio = per / least if least else 1
-    v.values += [confidence, ratio]
+    confidence = Fraction(len(rows), max(m.support(item) for item in items))
+    ratio = Fraction(per, least) if least else Fraction(1)
+    v.values += [float(confidence), float(ratio)]
     v.atLeast(confidence, m.t["minAllConf"])
     v.atMost(ratio, m.t["maxPerAllConf"])
 
@@ -405,9 +416,14 @@ def _utilityFrequent(m, items, rows, v):
 def _relativeUtility(m, items, rows, v):
     _utility(m, items, rows, v)
     alone = math.fsum(sum(m.columns[item].values()) for item in items)
-    ratio = v.values[0] / alone if len(items) > 1 and alone else 1
-    v.values.append(ratio)
-    v.atLeast(ratio, m.t["ratio"] if "ratio" in m.t else m.t["minUR"] / 100, prune=False)
+    if len(items) < 2 or not alone:
+        ratio = Fraction(1)
+    elif isinstance(v.values[0], int) and alone.is_integer():
+        ratio = Fraction(v.values[0], int(alone))
+    else:
+        ratio = v.values[0] / alone
+    v.values.append(float(ratio))
+    v.atLeast(ratio, m.t["ratio"] if "ratio" in m.t else Fraction(repr(float(m.t["minUR"]))) / 100, prune=False)
 
 
 def _fuzzy(m, items, rows, v):
@@ -1258,14 +1274,14 @@ class GraphCoverageModel(Model):
                      if next(graphs._embeddings(patterns[number], graph), None) is not None}
                     for graph in graphs.graphs]
         total = len(subgraphs)
-        order = sorted((g for g in range(self.size) if total and len(contains[g]) >= self.t["minGTC"] * total),
+        order = sorted((g for g in range(self.size) if total and len(contains[g]) / total >= self.t["minGTC"]),
                        key=lambda g: -len(contains[g]))
         found, level = {}, []
 
         def test(pattern):
             before = set().union(*(contains[g] for g in pattern[:-1]))
             last = contains[pattern[-1]]
-            if len(pattern) > 1 and len(before & last) > self.t.get("maxOR", 0.2) * len(last):
+            if len(pattern) > 1 and len(before & last) / len(last) > self.t.get("maxOR", 0.2):
                 return
             covered = len(before | last) / total
             if covered >= self.t["minGTPC"]:

@@ -337,9 +337,9 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
        value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
        PAMI.assistant check them before every run.
 
-       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
-         the next.
+       - ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under
+         Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps
+         should not decrease from one line to the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
@@ -694,30 +694,35 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
         APP_NAME = "parallelPFPGrowth"
         # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
+        if hasattr(self._iFile, "columns"):
+            raise TypeError("parallelPFPGrowth reads its input with Spark from a file; write the data frame to a file first")
         self._iFile = _storage.normalize(self._iFile)
         sc, createdContext = _storage.sparkContext(APP_NAME, None, [self._iFile])
-        # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context may
-        # have been stopped) must not be part of it.
-        self._numTrans, self._maxTS, self._perFreqItems, self._finalPatterns = None, None, None, {}
-        sep = self._sep
-        # a pattern is a set of items, so an item repeated within a transaction counts once
-        data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [y.strip() for y in x.split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
-            .map(lambda x: [int(x[0]), *dict.fromkeys(x[1:])])                     # the timestamp and the items
-        data.cache()
-        self._numTrans = sc.broadcast(data.count())
-        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
-        self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
-        self._minSup = self.__convert(self._minSupInput)
-        self._maxPer = self.__convert(self._maxPerInput, self._maxTS.value)
-        self._perFreqItems = self.getFrequentItems(data)
-        freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
-        self._finalPatterns = {}
-        for items, support, periodicity in self._minedPatterns:
-            self._finalPatterns["\t".join(str(item) for item in items)] = [support, periodicity]
-        self._minedPatterns = None
-        if createdContext:
-            sc.stop()
+        try:
+            # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context may
+            # have been stopped) must not be part of it.
+            self._numTrans, self._maxTS, self._perFreqItems, self._finalPatterns = None, None, None, {}
+            sep = self._sep
+            # a pattern is a set of items, so an item repeated within a transaction counts once
+            data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
+                lambda x: [y.strip() for y in x.split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
+                .map(lambda x: [int(x[0]), *dict.fromkeys(x[1:])])                     # the timestamp and the items
+            data.cache()
+            self._numTrans = sc.broadcast(data.count())
+            # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
+            lastOfPartitions = data.map(lambda x: x[0]).mapPartitions(lambda stamps: [max(stamps, default=0)]).collect()
+            self._maxTS = sc.broadcast(max(lastOfPartitions, default=0))
+            self._minSup = self.__convert(self._minSupInput)
+            self._maxPer = self.__convert(self._maxPerInput, self._maxTS.value)
+            self._perFreqItems = self.getFrequentItems(data)
+            freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
+            self._finalPatterns = {}
+            for items, support, periodicity in self._minedPatterns:
+                self._finalPatterns["\t".join(str(item) for item in items)] = [support, periodicity]
+            self._minedPatterns = None
+        finally:
+            if createdContext:
+                sc.stop()
         self._endTime = _ab._time.time()
         self._memoryUSS = float()
         self._memoryRSS = float()

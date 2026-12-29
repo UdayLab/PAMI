@@ -158,7 +158,7 @@ def test_multiple_time_series_last_region_uses_its_own_label():
 def test_dense_utility_skips_rows_without_values():
     df = pd.DataFrame({"a": [1, None, 3], "b": [2, None, None]})
     _class("convert.denseDF2DB", "denseDF2DB")(df).convert2UtilityDatabase("o.txt")
-    assert _read("o.txt") == "a\tb:3.0:1.0\t2.0\na:3.0:3.0\n"
+    assert _read("o.txt") == "a\tb:3:1\t2\na:3:3\n"          # whole numbers, which the utility miners read
 
 
 @pytest.mark.parametrize("name,arguments", [("usingBeta", (0.5, 1)), ("usingSD", (1, "\t"))])

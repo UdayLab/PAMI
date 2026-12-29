@@ -99,6 +99,7 @@ class TemporalDatabase:
         self.databaseSize = databaseSize
         self.avgItemsPerTransaction = avgItemsPerTransaction
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.sep = sep
         self.occurrenceProbabilityOfSameTimestamp = occurrenceProbabilityOfSameTimestamp
         self.occurrenceProbabilityToSkipSubsequentTimestamp = occurrenceProbabilityToSkipSubsequentTimestamp
@@ -221,7 +222,7 @@ class TemporalDatabase:
             if num_items > self.numItems:
                 raise ValueError(
                     "Error: Either increase numItems or decrease avgItemsPerTransaction or modify percentage")
-            items = np.random.choice(range(1, self.numItems + 1), num_items, replace=False)
+            items = np.random.choice(self._itemIds, num_items, replace=False)
             self.db[transaction_index].extend(items)
 
         self._runTime = time.time() - start

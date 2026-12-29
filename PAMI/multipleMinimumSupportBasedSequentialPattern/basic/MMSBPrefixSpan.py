@@ -88,11 +88,11 @@ class MMSBprefixSpan(_ab._sequentialPatterns):
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``X``: a number greater than 0.
+       - ``X``: a number in [0, inf).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-       - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
-         default, sets no limit).
+       - ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive
+         itemsets; inf, the default, sets no limit).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
@@ -268,7 +268,7 @@ class MMSBprefixSpan(_ab._sequentialPatterns):
         X = self._X
         if isinstance(X, str):
             X = float(X) if '.' in X else int(X)
-        newValue = value * X if isinstance(X, float) else value - X
+        newValue = _proportion(X, value) if isinstance(X, float) else value - X
         return max(newValue, self._minSup)
 
     def makeMISList(self, supports):

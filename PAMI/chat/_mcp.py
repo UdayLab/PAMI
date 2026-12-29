@@ -1,8 +1,9 @@
 """PAMI as a server of the Model Context Protocol (MCP), so that another agent can mine patterns with it.
 
 The other agent starts ``python -m PAMI.agent --mcp --data FOLDER`` and speaks JSON-RPC over the standard input and output,
-one message in a line. It sees the statistics of a dataset, the runs and the patterns, never the rows, and it can add only
-files of the folders that the user has named. A run is started by a call of ``run_algorithm``; the program of the other
+one message in a line. It sees the statistics of a dataset, the runs and the patterns, but not the rows of a dataset. It can
+add only files of the folders that the user has named; it can read the text of every document and table there that it adds
+as knowledge about the data. A run is started by a call of ``run_algorithm``; the program of the other
 agent asks the user before a call. Everything is kept as a chat, which PAMI.gui and PAMI.chat show.
 """
 
@@ -133,6 +134,7 @@ class Session:
         for run in self._chat.data["runs"] if self._chat else ():
             if run["status"] in ("running", "checking"):
                 self._chat.requestStop(run["id"])
+        _mining.stopAll()
 
 
 def respond(session, message):
@@ -156,7 +158,8 @@ def respond(session, message):
         result = {}
     elif method == "tools/list":
         result = {"tools": session.tools}
-    elif method == "tools/call" and parameters.get("name") in known and isinstance(parameters.get("arguments") or {}, dict):
+    elif method == "tools/call" and isinstance(parameters.get("name"), str) and parameters["name"] in known \
+            and isinstance(parameters.get("arguments") or {}, dict):
         try:
             text, failed = session.call(parameters["name"], parameters.get("arguments") or {})
         except Exception as problem:                                   # noqa: BLE001 - the server goes on
@@ -188,7 +191,7 @@ def serve(folders, source=None, target=None):
             except (ValueError, RecursionError):
                 answer = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "this is not JSON"}}
             if answer is not None:
-                target.write(json.dumps(answer, ensure_ascii=False).encode() + b"\n")
+                target.write(json.dumps(answer).encode() + b"\n")
                 target.flush()
     except (BrokenPipeError, KeyboardInterrupt):
         pass

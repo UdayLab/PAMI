@@ -92,8 +92,8 @@ class PrefixSpanPlus(_ab._sequentialPatterns):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-       - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
-         default, sets no limit).
+       - ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive
+         itemsets; inf, the default, sets no limit).
        - ``sepSeq``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).

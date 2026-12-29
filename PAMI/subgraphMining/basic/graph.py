@@ -51,6 +51,8 @@ class Graph:
 
         self.vertices = []
         self.neighborCache = {}
+        # per vertex: the label of the edge to every neighbour, and (id, vertex label, edge label) of the neighbours
+        self.edgeLabels, self.adjacency = {}, {}
         self.mapLabelToVertexIds = {}
         self.edgeCount = 0
 
@@ -81,6 +83,8 @@ class Graph:
         The function precalculates the neighbors of each vertex in a graph and stores them in a cache.
         """
         self.neighborCache = {}
+        # per vertex: the label of the edge to every neighbour, and (id, vertex label, edge label) of the neighbours
+        self.edgeLabels, self.adjacency = {}, {}
         self.edgeCount = 0
 
         for vertexId, vertex in self.vMap.items():
@@ -93,6 +97,11 @@ class Graph:
             neighbors.sort(key=lambda x: x.id)
 
             self.neighborCache[vertexId] = neighbors
+            labels = {}
+            for edge in vertex.getEdgeList():
+                labels.setdefault(edge.another(vertexId), edge.edgeLabel)
+            self.edgeLabels[vertexId] = labels
+            self.adjacency[vertexId] = [(x.id, x.vLabel, labels[x.id]) for x in neighbors]
             self.edgeCount += len(neighbors)
 
         self.edgeCount //= 2    
@@ -134,12 +143,7 @@ class Graph:
         return self.vMap[v].getLabel()
     
     def getEdgeLabel(self, v1, v2):
-        for e in self.vMap.get(v1).getEdgeList():
-            if e.v1 == v1 and e.v2 == v2:
-                return e.getEdgeLabel()
-            elif e.v1 == v2 and e.v2 == v1:
-                return e.getEdgeLabel()
-        return -1
+        return self.edgeLabels[v1].get(v2, -1)
 
     def getEdge(self, v1, v2):
         for e in self.vMap.get(v1).getEdgeList():

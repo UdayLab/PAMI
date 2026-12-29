@@ -86,7 +86,8 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
         Share by which a group of ``distribution='graph'`` may exceed the average cost.
     outputDir : str or None, default=None
         Directory in which the executors write the patterns while they mine; the patterns are then not collected on
-        the driver unless :meth:`getPatterns` is called.
+        the driver unless :meth:`getPatterns` is called. The output of an earlier run in this
+        directory is deleted; a directory that holds other files is refused with a ``ValueError``.
     unitVolumeBudget : int or None, default=None
         Largest input (prefix items plus counts) of a work unit; larger units are refined before mining (memory-
         aware planning).

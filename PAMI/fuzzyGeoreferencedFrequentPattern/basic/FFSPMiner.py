@@ -64,6 +64,7 @@ class _FFList:
         self.sumIUtil = 0.0
         self.sumRUtil = 0.0
         self.elements = []
+        self.byTid = {}
 
     def addElement(self, element) -> None:
         """
@@ -76,6 +77,7 @@ class _FFList:
         self.sumIUtil += element.iUtils
         self.sumRUtil += element.rUtils
         self.elements.append(element)
+        self.byTid[element.tid] = element
 
     def printElement(self) -> None:
         """
@@ -212,10 +214,9 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Two items are neighbours if one is listed in the neighbourhood of the other. The patterns are grown in the order of
-    the search, and a fuzzy item is appended to a pattern only if its item (the label without the region) is in the
-    neighbourhood of every item already in the pattern; with a symmetric neighbourhood every two items of a pattern are
-    neighbours. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
+    Two items are neighbours if each of them is listed in the neighbourhood of the other; a pair that is listed from one
+    side only is ignored. A fuzzy item is appended to a pattern only if its item (the label without the region) is a
+    neighbour of every item already in the pattern. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
     one fuzzy item need no neighbour. Before mining, the label of every fuzzy item is split at its last ``.`` into the
     item and the region, and only the ``numRegions`` regions of each item with the largest fuzzy support are kept (``k=1`` is the
     maximum scalar cardinality strategy of the fuzzy-mining literature: one representative region per item).
@@ -248,8 +249,8 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
        identifier, the degree and the resting value, which is computed by scanning the transaction from its end.
     3. *Depth-first search.* For every fuzzy list :math:`X` of the current level, the pattern is a candidate. If
        :math:`fsup(X) < minSup`, it is neither reported nor extended; otherwise it is reported, and, if the sum of its
-       resting values reaches minSup, it is joined with every later list :math:`Y` of the level whose item belongs to
-       the common neighbourhood of the items of :math:`X`. The join keeps the transactions common to both lists, with
+       resting values reaches minSup, it is joined with every later list :math:`Y` of the level that reaches minSup
+       and whose item belongs to the common neighbourhood of the items of :math:`X`. The join keeps the transactions common to both lists, with
        the minimum of the two degrees and the resting value of :math:`Y`, and the joined lists form the next level,
        whose common neighbourhood is that of :math:`X` intersected with the neighbourhood of its last item.
 
@@ -434,7 +435,7 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
             if 'items' in i:
                 items = self._nFile['items'].tolist()
             if 'Neighbours' in i:
-                data = self._nFile['Neighbours'].tolist()
+                data = _dbIO.itemLists(self._nFile['Neighbours'], self._sep)
             for k in range(len(items)):
                 self._mapItemNeighbours[items[k]] = data[k]
 
@@ -483,10 +484,15 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._creatingItemSets()
+        self._transactions, self._fuzzyValues = _dbIO.fuzzyTransactions(
+            self._transactions, self._fuzzyValues, self._sep, 'FFSPMiner')
         self._finalPatterns = {}
         self._mapItemSum, self._itemSetBuffer, self._dbLen = {}, [], 0
         self._mapNeighbours()
         self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
+        # a pair of neighbours is listed from both sides, as in the geo-referenced families without degrees
+        self._mapItemNeighbours = {item: {y for y in near if item in self._mapItemNeighbours.get(y, ())}
+                                   for item, near in self._mapItemNeighbours.items()}
         for line in range(len(self._transactions)):
             items = self._transactions[line]
             quantities = self._fuzzyValues[line]
@@ -577,7 +583,7 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
-                    if _baseItem(Y.item) in newNeighbours:
+                    if Y.sumIUtil >= minSup.lower and _baseItem(Y.item) in newNeighbours:
                         exULs.append(self._construct(X, Y))
                         self._joinsCnt += 1
                 self._itemSetBuffer[prefixLen:] = [X.item]
@@ -611,10 +617,10 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
         """
         pxyUL = _FFList(py.item)
         for ex in px.elements:
-            ey = self._findElementWithTID(py, ex.tid)
+            ey = py.byTid.get(ex.tid)
             if ey is None:
                 continue
-            eXY = _Element(ex.tid, min([ex.iUtils, ey.iUtils], key=lambda x: float(x)), ey.rUtils)
+            eXY = _Element(ex.tid, min(ex.iUtils, ey.iUtils), ey.rUtils)
             pxyUL.addElement(eXY)
         return pxyUL
 

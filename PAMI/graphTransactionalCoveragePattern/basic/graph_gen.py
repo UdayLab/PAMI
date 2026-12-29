@@ -3,22 +3,22 @@
 import random
 def generate_random_graph(n, m, max_label,f):
     vertices = [(f"v {i}", random.randint(1, max_label)) for i in range(n)]
-    edges = set()
+    edges = {}
 
     while len(edges) < m:
         u = random.randint(0, n - 1)
         v = random.randint(0, n - 1)
         label = random.randint(1, max_label)
 
-        if u != v and (u, v, label) not in edges:
-            edges.add((u, v, label))
+        if u != v:                                       # a simple graph: one edge joins two vertices
+            edges.setdefault((min(u, v), max(u, v)), label)
 
     for vertex in vertices:
         s=f"{vertex[0]} {vertex[1]}\n"
         f.write(s)
 
-    for edge in edges:
-        s=f"e {edge[0]} {edge[1]} {edge[2]}\n"
+    for edge, label in edges.items():
+        s=f"e {edge[0]} {edge[1]} {label}\n"
         f.write(s)
 
 

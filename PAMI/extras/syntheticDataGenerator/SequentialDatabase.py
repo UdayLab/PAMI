@@ -26,7 +26,7 @@ class SequentialDatabase:
         [1, ``numItems``].
     avgPatternsPerSequence : int
         Average number of itemsets in a sequence.
-    seqSep : str, default=':'
+    seqSep : str, default='-1'
         Separator of the itemsets of a sequence.
     txnSep : str, default='\t'
         Separator of the items of an itemset.
@@ -124,10 +124,13 @@ class SequentialDatabase:
             seq_id += 1
 
         # 3) Build sequence strings
+        groups = {}
+        for txn, sid in zip(txs, seq_ids):
+            groups.setdefault(sid, []).append(txn)
         sequences = []
         total_sequences = seq_id - 1
         for sid in range(1, total_sequences + 1):
-            group = [txs[i] for i, s in enumerate(seq_ids) if s == sid]
+            group = groups[sid]
             seq_str = f"{self.txnSep}{self.seqSep}{self.txnSep}".join(
                 self.txnSep.join(map(str, txn)) for txn in group
             )

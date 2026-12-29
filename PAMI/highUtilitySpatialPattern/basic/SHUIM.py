@@ -537,8 +537,10 @@ class SHUIM(_ab._utilityPatterns):
                     lst.append(self._dataset.strToInt.get(line_split[i]))
                 self._Neighbours[item] = lst
         o.close()
+
+        # two items are neighbours only if each lists the other
+        self._Neighbours = {i: {j for j in near if i in self._Neighbours.get(j, ())} for i, near in self._Neighbours.items()}
         #print(len(self._Neighbours))
-        InitialMemory = _ab._psutil.virtual_memory()[3]
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
@@ -568,10 +570,6 @@ class SHUIM(_ab._utilityPatterns):
         for i in range(self._dataset.maxItem):
             commonitems.append(i)
         self._backtrackingEFIM(self._dataset.getTransactions(), itemsToKeep, itemsToExplore, 0)
-        finalMemory = _ab._psutil.virtual_memory()[3]
-        memory = (finalMemory - InitialMemory) / 10000
-        if memory > self._maxMemory:
-            self._maxMemory = memory
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -596,7 +594,6 @@ class SHUIM(_ab._utilityPatterns):
         """
         self._candidateCount += len(itemsToExplore)
         for idx, e in enumerate(itemsToExplore):
-            initialMemory = _ab._psutil.virtual_memory()[3]
             transactionsPe = []
             utilityPe = 0
             previousTransaction = transactionsOfP[0]
@@ -664,10 +661,6 @@ class SHUIM(_ab._utilityPatterns):
                     if itemK in neighbourhoodList:
                         newItemsToKeep.append(itemK)
             self._backtrackingEFIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1)
-            finalMemory = _ab._psutil.virtual_memory()[3]
-            memory = (finalMemory - initialMemory) / 10000
-            if self._maxMemory < memory:
-                self._maxMemory = memory
 
     def _useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe: List[_Transaction], j: int, itemsToKeep: List[int], neighbourhoodList: List[int]) -> None:
         """
@@ -685,6 +678,7 @@ class SHUIM(_ab._utilityPatterns):
             item = itemsToKeep[i]
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
+        promising = set(itemsToKeep)
         commonNeighbours = set(neighbourhoodList)
         for transaction in transactionsPe:
             items = transaction.getItems()
@@ -693,7 +687,7 @@ class SHUIM(_ab._utilityPatterns):
             i = length - 1
             while i >= transaction.offset:
                 item = items[i]
-                if item in itemsToKeep:
+                if item in promising:
                     # the other items of a spatial extension of P U {e} that contains item are neighbours of item
                     # in the common neighbourhood of P U {e}: those after item bound the subtree utility, and those
                     # of the whole projected transaction bound the local utility, which is the probable maximum

@@ -144,7 +144,7 @@ class _Tree(object):
                 currentNode = newNode
             else:
                 currentNode = currentNode.children[transaction[i_]]
-        currentNode.timeStamps = currentNode.timeStamps + tid
+        currentNode.timeStamps.extend(tid)
 
     def getConditionalPatterns(self, alpha: Any, pattern=()) -> Tuple[List[List[Any]], List[List[int]], Dict[Any, List[int]]]:
         """
@@ -177,7 +177,7 @@ class _Tree(object):
         :return: None
         """
         for _i in self.summaries[nodeValue]:
-            _i.parent.timeStamps = _i.parent.timeStamps + _i.timeStamps
+            _i.parent.timeStamps.extend(_i.timeStamps)
             del _i.parent.children[nodeValue]
             _i = None
 
@@ -369,9 +369,9 @@ def _conditionalTransactions(condPatterns: List[List[int]], condTimeStamps: List
     for cond in range(len(condPatterns)):
         for j in condPatterns[cond]:
             if j in data1:
-                data1[j] = data1[j] + condTimeStamps[cond]
+                data1[j].extend(condTimeStamps[cond])
             else:
-                data1[j] = condTimeStamps[cond]
+                data1[j] = list(condTimeStamps[cond])
     updatedDict = {}
     for m in data1:
         updatedDict[m] = _getPeriodAndSupport(data1[m], maxPer, lno)

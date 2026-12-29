@@ -513,7 +513,9 @@ class TKSHUIM(utilityPatterns):
                     lst.append(self._dataset.strToint.get(line_split[i]))
                 self._neighbours[item] = lst
         o.close()
-        InitialMemory = psutil.virtual_memory()[3]
+
+        # two items are neighbours only if each lists the other
+        self._neighbours = {i: {j for j in near if i in self._neighbours.get(j, ())} for i, near in self._neighbours.items()}
         self.useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
@@ -544,10 +546,6 @@ class TKSHUIM(utilityPatterns):
         for i in range(self._dataset.maxItem):
             commonitems.append(i)
         self.backtrackingEFIM(self._dataset.getTransactions(), itemsToKeep, itemsToExplore, 0)
-        finalMemory = psutil.virtual_memory()[3]
-        memory = (finalMemory - InitialMemory) / 10000
-        if memory > self._maxMemory:
-            self._maxMemory = memory
         self._endTime = time.time()
         process = psutil.Process(os.getpid())
         self._memoryUSS = float()
@@ -573,7 +571,6 @@ class TKSHUIM(utilityPatterns):
         """
         self._candidateCount += len(itemsToExplore)
         for idx, e in enumerate(itemsToExplore):
-            initialMemory = psutil.virtual_memory()[3]
             transactionsPe = []
             utilityPe = 0
             if len(transactionsOfP) == 0:
@@ -645,10 +642,6 @@ class TKSHUIM(utilityPatterns):
                     if itemK in neighbourhoodList:
                         newItemsToKeep.append(itemK)
             self.backtrackingEFIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1)
-            finalMemory = psutil.virtual_memory()[3]
-            memory = (finalMemory - initialMemory) / 10000
-            if self._maxMemory < memory:
-                self._maxMemory = memory
 
     def useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe, j, itemsToKeep, neighbourhoodList):
         """Compute the subtree and local utilities of the items that can extend the current itemset.
@@ -668,19 +661,21 @@ class TKSHUIM(utilityPatterns):
             item = itemsToKeep[i]
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
+        promising = set(itemsToKeep)
+        commonNeighbours = set(neighbourhoodList)
         for transaction in transactionsPe:
             length = len(transaction.getItems())
             i = length - 1
             while i >= transaction.offset:
                 item = transaction.getItems()[i]
-                if item in itemsToKeep:
+                if item in promising:
                     remainingUtility = 0
                     if self._newNamesToOldNames[item] in self._neighbours:
                         item_neighbours = self._neighbours[self._newNamesToOldNames[item]]
                         for k in range(i, length):
                             transaction_item = transaction.getItems()[k]
                             if self._newNamesToOldNames[transaction_item] in item_neighbours \
-                                    and transaction_item in neighbourhoodList:
+                                    and transaction_item in commonNeighbours:
                                 remainingUtility += transaction.getUtilities()[k]
 
                     remainingUtility += transaction.getUtilities()[i]

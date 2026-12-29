@@ -19,6 +19,7 @@ Copyright (C)  2021 Rage Uday Kiran
      You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
+import os
 import statistics
 import pandas as pd
 import validators
@@ -105,7 +106,7 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
     """
 
     def __init__(self, inputFile: str, sep: str='\t'):
-        self.inputFile = inputFile
+        self.inputFile = os.fspath(inputFile) if isinstance(inputFile, os.PathLike) else inputFile
         self.lengthList = []
         self.sep = sep
         self.database = {}

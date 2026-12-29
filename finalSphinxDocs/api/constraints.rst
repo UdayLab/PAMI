@@ -654,7 +654,7 @@ parallelPFPGrowth (basic)
 
 :class:`PAMI.periodicFrequentPattern.basic.parallelPFPGrowth.parallelPFPGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numWorkers``: an int of at least 1 (workers).
@@ -706,7 +706,7 @@ parallelPFPGrowth (pyspark)
 
 :class:`PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth.parallelPFPGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numWorkers``: an int of at least 1 (workers).
@@ -851,7 +851,7 @@ parallel3PGrowth (pyspark)
 
 :class:`PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth.parallel3PGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numWorkers``: an int of at least 1 (workers).
@@ -1935,7 +1935,7 @@ PrefixSpanPlus (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-- ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+- ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive itemsets; inf, the default, sets no limit).
 - ``sepSeq``: a non-empty str that does not occur inside an item.
 
 Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They are still
@@ -1961,7 +1961,7 @@ SPADEPlus (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-- ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+- ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive itemsets; inf, the default, sets no limit).
 - ``sepSeq``: a non-empty str that does not occur inside an item.
 
 Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They are still
@@ -2001,9 +2001,9 @@ MMSBprefixSpan (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``X``: a number greater than 0.
+- ``X``: a number in [0, inf).
 - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-- ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+- ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive itemsets; inf, the default, sets no limit).
 
 Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They are still
 accepted, with a DeprecationWarning, and will be removed in a future version.
@@ -2081,7 +2081,7 @@ GTCP (basic)
 
 :class:`PAMI.graphTransactionalCoveragePattern.basic.GTCP.GTCP`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted.
 - ``minSup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minGTC``: a number in (0, 1].
 - ``minGTPC``: a number in (0, 1].

@@ -36,6 +36,7 @@ from PAMI.periodicFrequentPattern.pyspark import abstract as _ab
 from pyspark import SparkContext, SparkConf
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
+from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
 import pandas as pd
 from PAMI._parameterNames import renamedParameters as _renamedParameters
@@ -327,9 +328,9 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
        value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
        PAMI.assistant check them before every run.
 
-       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
-         the next.
+       - ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under
+         Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps
+         should not decrease from one line to the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
@@ -675,30 +676,35 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
         APP_NAME = "parallelPFPGrowth"
         # the active context of the user is used and kept; a context started here (local[*] unless a master is
         # configured) is stopped at the end
+        if hasattr(self._iFile, "columns"):
+            raise TypeError("parallelPFPGrowth reads its input with Spark from a file; write the data frame to a file first")
         self._iFile = _storage.normalize(self._iFile)
         sc, createdContext = _storage.sparkContext(APP_NAME, None, [self._iFile])
-        # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context has been
-        # stopped) must not be part of it. The patterns were a class attribute shared by all objects and runs.
-        self._numTrans, self._maxTS, self._perFreqItems, self.__tarunpat = None, None, None, {}
-        sep = self._sep
-        # a pattern is a set of items, so an item repeated within a transaction counts once
-        data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
-            .map(lambda x: [x[0], *dict.fromkeys(x[1:])])
-        data.cache()
-        self._numTrans = sc.broadcast(data.count())
-        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
-        self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
-        # a proportion of minSup is one of the number of transactions, and one of maxPer one of the largest timestamp
-        # (the time span); the thresholds are converted from the values that the user gave in every run
-        self._minSup = self.__convert(self._minSupInput, self._numTrans.value)
-        self._maxPer = self.__convert(self._maxPerInput, self._maxTS.value)
-        self._perFreqItems = self.getFrequentItems(data)
-        freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
-        self._finalPatterns = self.__tarunpat
-        data.unpersist()
-        if createdContext:
-            sc.stop()
+        try:
+            # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context has been
+            # stopped) must not be part of it. The patterns were a class attribute shared by all objects and runs.
+            self._numTrans, self._maxTS, self._perFreqItems, self.__tarunpat = None, None, None, {}
+            sep = self._sep
+            # a pattern is a set of items, so an item repeated within a transaction counts once
+            data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
+                lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
+                .map(lambda x: [x[0], *dict.fromkeys(x[1:])])
+            data.cache()
+            self._numTrans = sc.broadcast(data.count())
+            # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
+            lastOfPartitions = data.map(lambda x: x[0]).mapPartitions(lambda stamps: [max(stamps, default=0)]).collect()
+            self._maxTS = sc.broadcast(max(lastOfPartitions, default=0))
+            # a proportion of minSup is one of the number of transactions, and one of maxPer one of the largest timestamp
+            # (the time span); the thresholds are converted from the values that the user gave in every run
+            self._minSup = self.__convert(self._minSupInput, self._numTrans.value)
+            self._maxPer = self.__convert(self._maxPerInput, self._maxTS.value)
+            self._perFreqItems = self.getFrequentItems(data)
+            freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
+            self._finalPatterns = self.__tarunpat
+            data.unpersist()
+        finally:
+            if createdContext:
+                sc.stop()
         self._endTime = _ab._time.time()
         self._memoryUSS = float()
         self._memoryRSS = float()
@@ -725,21 +731,30 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
             data.append([a.replace('\t', ' ').strip(), b])
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """Write the periodic-frequent patterns to a file.
 
         Parameters
         ----------
         outFile : str or os.PathLike
             Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
+        if _storage.isRemote(outFile):
+            # a file of HDFS or of an object store (s3a://, abfss://, gs://, ...): written here, then moved there
+            _storage.saveRemote(lambda name: self.save(name, fileFormat), outFile, "parallelPFPGrowth")
+            self._oFile = _storage.normalize(outFile)
+            return
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        # print(self.getFrequentItems())
-        for x, y in self.__tarunpat.items():
-            # print(x,y)
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x + ":" + str(y)
+                writer.write("%s \n" % s1)
+
 
     def getPatterns(self):
         """Return the periodic-frequent patterns found by the last call of :meth:`mine`.

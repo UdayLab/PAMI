@@ -218,6 +218,39 @@ def mergeRepeated(items, *values):
     return (list(place), *merged)
 
 
+def fuzzyTransactions(transactions, degrees, sep, algorithm, repeated='larger'):
+    """
+    To check the transactions of a fuzzy database: every fuzzy item needs one degree
+
+    :param repeated: 'larger' keeps the larger degree of a fuzzy item that a transaction lists twice, which is the union
+        of fuzzy sets; 'refuse' raises an error, for quantities that are no degrees
+    :return: the lists of the transactions and of their degrees; the cells of a data frame may be strings
+    """
+    split = lambda cell: [part.strip() for part in cell.split(sep) if part.strip()] if isinstance(cell, str) else list(cell)
+    allItems, allDegrees = [], []
+    for number, (items, values) in enumerate(zip(transactions, degrees), start=1):
+        items, values = split(items), split(values)
+        if len(items) != len(values):
+            raise ValueError(f"{algorithm}: transaction {number} has {len(items)} fuzzy items and {len(values)} values; "
+                             "every item needs one")
+        if len(set(items)) < len(items):
+            if repeated == 'refuse':
+                raise ValueError(f"{algorithm}: transaction {number} lists an item twice")
+            larger = {}
+            for item, value in zip(items, values):
+                larger[item] = max(larger.get(item, 0.0), float(value))
+            items, values = list(larger), list(larger.values())
+        allItems.append(items)
+        allDegrees.append(values)
+    return allItems, allDegrees
+
+
+def itemLists(cells, sep):
+    """To split the cells of a data frame that are strings of items, instead of taking them for lists of characters"""
+    return [[part.strip() for part in cell.split(sep) if part.strip()] if isinstance(cell, str) else cell
+            for cell in cells]
+
+
 def utilityLines(lines, sep='\t'):
     """
     To read the lines ``items:transactionUtility:utilities[:bounds]`` of a utility database so that no item occurs
@@ -332,9 +365,9 @@ def _fromDataFrame(dataFrame, sep, algorithm=None, shown=None):
 
 def _readText(source, sep):
     if isinstance(source, str):
-        with open(source, 'r', encoding='utf-8') as f:
+        with open(source, 'r', encoding='utf-8-sig') as f:
             return [_textTransaction(line, sep) for line in f]
-    return [_textTransaction(line.decode('utf-8'), sep) for line in source]
+    return [_textTransaction(line.decode('utf-8-sig'), sep) for line in source]
 
 
 def _readParquet(source, sep, algorithm=None, shown=None):
@@ -946,7 +979,7 @@ def openDatabase(iFile, sep='\t'):
         return _io.StringIO(''.join([line + '\n' for line in _frameToLines(iFile, sep)]))
     fileFormat = getFileFormat(iFile)
     if fileFormat in textFormats:
-        return open(iFile, 'r', encoding='utf-8')
+        return open(iFile, 'r', encoding='utf-8-sig')              # without the byte order mark of Excel or Notepad
     if not _os.path.isfile(iFile):
         raise FileNotFoundError("File Not Found: %s" % iFile)
     return _io.StringIO(''.join([line + '\n' for line in _nativeLines(fileFormat, iFile, sep)]))
@@ -1174,6 +1207,21 @@ def openUrl(url, sep='\t'):
     return _io.BytesIO(''.join([line + '\n' for line in _nativeLines(fileFormat, source, sep)]).encode('utf-8'))
 
 
+def wholeUtility(value):
+    """
+    To give a utility as an int. The miners whose bounds need whole numbers use it, so that a fraction is refused and
+    not cut: sums of fractions are rounded, and patterns at the threshold would be lost.
+    """
+    try:
+        number = int(value)
+        if isinstance(value, str) or number == value:
+            return number
+    except ValueError:
+        if isinstance(value, str) and value.strip().removesuffix('.0').lstrip('+-').isdigit():
+            return int(value.strip().removesuffix('.0'))
+    raise ValueError("The utility %s is no whole number. Express the utilities in a smaller unit, such as cents." % (value,))
+
+
 def _toNumber(text):
     text = text.strip()
     try:
@@ -1293,6 +1341,9 @@ def convertDatabase(iFile, oFile, databaseType='transactional', sep='\t', fileFo
     if databaseType not in databaseSchemas:
         raise ValueError("Unknown database type '%s'. The supported database types are: %s"
                          % (databaseType, ', '.join(databaseSchemas)))
+    if databaseType == 'transactional':             # an item may hold a colon, which separates no section here
+        convertTransactionalDatabase(iFile, oFile, sep, fileFormat)
+        return
     with openDatabase(iFile, sep) as f:
         records = [_lineToRecord(line, databaseSchemas[databaseType], sep) for line in f]
     writeDatabase(records, oFile, databaseType, fileFormat, sep)

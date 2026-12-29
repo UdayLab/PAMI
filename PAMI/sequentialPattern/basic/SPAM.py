@@ -326,10 +326,7 @@ class SPAM(_ab._sequentialPatterns):
         ns = self._sStep(self._idDatabase[items])
         for i in sStep:
             self._recordCandidate(items + self._sep + self._sepSeq + self._sep + str(i))
-            nnext=[]
-            for k in  range(len(self._idDatabase[items])):
-                nandi=ns[k] & self._idDatabase[i][k]
-                nnext.append(nandi)
+            nnext = [x & y for x, y in zip(ns, self._idDatabase[i])]
 
 
             sup=self.countSup(nnext)
@@ -341,14 +338,11 @@ class SPAM(_ab._sequentialPatterns):
 
         for i in Snext:
             key = items+self._sep+self._sepSeq+self._sep+i
-            self._dfsPruning(key,Snext,[k for k in Snext if self._Database.index(i)<self._Database.index(k)])
+            self._dfsPruning(key,Snext,[k for k in Snext if self._rank[i]<self._rank[k]])
+            del self._idDatabase[key]
         for i in iStep:
             self._recordCandidate(items + self._sep + str(i))
-            nnext = []
-
-            for k in range(len(self._idDatabase[items])):
-                nandi = self._idDatabase[items][k] & self._idDatabase[i][k]
-                nnext.append(nandi)
+            nnext = [x & y for x, y in zip(self._idDatabase[items], self._idDatabase[i])]
             sup=self.countSup(nnext)
             if sup>=self._minSup:
                 key=items+self._sep+str(i)
@@ -357,7 +351,8 @@ class SPAM(_ab._sequentialPatterns):
                 Inext.append(i)
         for i in Inext:
             key = items +self._sep +str(i)
-            self._dfsPruning(key,Snext,[k for k in Inext if self._Database.index(i)<self._Database.index(k)])
+            self._dfsPruning(key,Snext,[k for k in Inext if self._rank[i]<self._rank[k]])
+            del self._idDatabase[key]
 
     DfsPruning = _deprecatedMethod('_dfsPruning', 'DfsPruning')
 
@@ -374,25 +369,8 @@ class SPAM(_ab._sequentialPatterns):
         object
             NextS:list to store the bit sequence converted by sstep.
         """
-        nextS=[]
-        for bins in s:
-            binS=str(bin(bins))
-
-
-            LenNum=2
-            for i in range(len(binS)-2):
-                if binS[LenNum] == "1":
-
-                    binS = binS[:LenNum] + "0" + binS[LenNum + 1:]
-                    while len(binS)-1!=LenNum:
-                        LenNum += 1
-                        binS = binS[:LenNum] + "1" + binS[LenNum + 1:]
-                    break
-                LenNum+=1
-            nextS.append(int(binS, 0))
-
-
-        return nextS
+        # the bits below the highest set bit, which stands for the first end position
+        return [(1 << i.bit_length() - 1) - 1 if i else 0 for i in s]
 
     Sstep = _deprecatedMethod('_sStep', 'Sstep')
 
@@ -409,11 +387,7 @@ class SPAM(_ab._sequentialPatterns):
         object
             Count: int support of this list.
         """
-        count=0
-        for i in n:
-            if "1" in str(bin(i)):
-                count+=1
-        return count
+        return sum(1 for i in n if i)
 
     def mine(self):
         """Mine the complete set of sequential patterns from the input database.
@@ -438,10 +412,11 @@ class SPAM(_ab._sequentialPatterns):
         self._idDatabase = {}
         self.make2BitDatabase()
         self._Database = [i for i in self._idDatabase.keys()]
+        self._rank = {item: rank for rank, item in enumerate(self._Database)}
         for i in self._Database:
             x=[]
             for j in self._Database:
-                if self._Database.index(i)<self._Database.index(j):
+                if self._rank[i]<self._rank[j]:
                     x.append(j)
 
             self._dfsPruning(i,self._Database,x)

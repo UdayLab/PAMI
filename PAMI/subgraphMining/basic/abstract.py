@@ -48,19 +48,23 @@ def _labelCodes(labels):
     """
     Integer codes of the vertex or edge labels of a graph file.
 
-    A label made of digits keeps its int value, and the other labels get the codes after the largest such value,
+    A label that is a whole number keeps its int value, and the other labels get the codes after the largest such value,
     in the order of their first occurrence, so that two different labels never share a code.
 
     :param labels: the labels (str) in the order of the file
     :return: dict that maps every label to its code
     """
-    numeric = [int(label) for label in labels if label.isdigit()]
+    def isNumber(label):
+        # "01" and "1" are two labels, and int() does not read every character for which isdigit() is true
+        return label.isascii() and label.isdigit() and str(int(label)) == label
+
+    numeric = [int(label) for label in labels if isNumber(label)]
     nextCode = max(numeric) + 1 if numeric else 0
     codes = {}
     for label in labels:
         if label in codes:
             continue
-        if label.isdigit():
+        if isNumber(label):
             codes[label] = int(label)
         else:
             codes[label] = nextCode
@@ -88,6 +92,14 @@ def _readGraphLines(path):
                 graphs[-1][1].append((int(items[1]), items[2]))
             elif items[0] == "e":
                 graphs[-1][2].append((int(items[1]), int(items[2]), items[3]))
+    for gId, _, edges in graphs:
+        seen = {}
+        for v1, v2, label in edges:
+            if v1 == v2:
+                raise ValueError(f"graph {gId}: the edge from vertex {v1} to itself; the miners read simple graphs")
+            if seen.setdefault(frozenset((v1, v2)), label) != label:
+                raise ValueError(f"graph {gId}: two edges with different labels join the vertices {v1} and {v2}; the miners "
+                                 "read simple graphs")
     vertexCodes = _labelCodes([label for graph in graphs for _, label in graph[1]])
     edgeCodes = _labelCodes([label for graph in graphs for _, _, label in graph[2]])
     coded = [(gId, [(vId, vertexCodes[label]) for vId, label in vertices],

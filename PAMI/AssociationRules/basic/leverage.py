@@ -34,6 +34,7 @@ import os, time, psutil, pandas as pd, validators, urllib.request as urlopen
 
 
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import number as _number
 
 
 def _reaches(value, threshold):
@@ -103,7 +104,7 @@ class leverage(_ab._AssociationRules):
         Number of transactions of the database from which the patterns were mined. It converts supports that are
         counts into proportions.
     dbFile : str or None, default=None
-        Name or URL of that database, used only if ``dbLen`` is None: its number of non-empty lines is the number of
+        Name or URL of that database, used only if ``dbLen`` is None: its number of lines is the number of
         transactions.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
@@ -171,7 +172,7 @@ class leverage(_ab._AssociationRules):
     1. *Reading the patterns.* The patterns of the input are stored in a dictionary from the pattern, a tuple of
        items sorted by name, to its support.
     2. *Conversion into proportions.* If a support exceeds 1, or every support is written as an integer, the
-       supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines
+       supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None, by the number of lines
        of ``dbFile``; and if both are None, :meth:`mine` raises :class:`ValueError`, since the number of
        transactions is unknown. The supports stored with the rules are therefore proportions.
     3. *Enumerating the rules.* For every pattern :math:`X` of two or more items, every non-empty proper subset
@@ -267,7 +268,7 @@ class leverage(_ab._AssociationRules):
                   and dbLen was not supplied.
         """
         self._iFile = iFile
-        self._minLev = minLev
+        self._minLev = _number(minLev)
         self._sep = sep
         self._dbLen = dbLen
         self._dbFile = dbFile
@@ -284,7 +285,7 @@ class leverage(_ab._AssociationRules):
         fh = _dbIO.openUrl(self._dbFile, self._sep) if validators.url(self._dbFile) \
             else _dbIO.openDatabase(self._dbFile, self._sep)
         with fh:
-            return sum(1 for ln in fh if ln.strip())
+            return sum(1 for ln in fh)
 
     def _readPatterns(self):
         """Load frequent patterns into `_frequentPatterns`."""

@@ -622,17 +622,6 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
                 list1.append(list2)
         return list1
 
-    def _Check(self, i, x):
-        """To check the presence of item or pattern in transaction."""
-        for m in x:
-            k = 0
-            for n in i:
-                if m == n.item:
-                    k += 1
-            if k == 0:
-                return 0
-        return 1
-
     def _convert(self, value):
         """
         To convert the given user specified value
@@ -658,22 +647,9 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
         :return: original patterns
         """
         self._recordCandidates(self._periodic)
-        periods = {}
-        for i in self._Database:
-            for x, y in self._periodic.items():
-                if len(x) == 1:
-                    periods[x] = y
-                else:
-                    s = 1
-                    check = self._Check(i[1:], x)
-                    if check == 1:
-                        for j in i[1:]:
-                            if j.item in x:
-                                s *= j.probability
-                        if x in periods:
-                            periods[x][0] += s
-                        else:
-                            periods[x] = [s, y[1]]
+        supports = _uncertain._expectedSupports([t[1:] for t in self._Database], [x for x in self._periodic if len(x) > 1])
+        periods = {x: [y[0] if len(x) == 1 else supports[x], y[1]] for x, y in self._periodic.items()
+                   if len(x) == 1 or x in supports}
         count = 0
         for x, y in periods.items():
             y[0], reached = self._threshold.reaches(y[0], x)

@@ -330,8 +330,8 @@ class gPFMinerBit(_TabularPatternMiner):
         database = []
         _dbIO.checkColumns(self._filePath, 'gPFMinerBit', 'temporal', cells=True)
         with _dbIO.openDatabase(self._filePath, self._sep) as f:
-            reader = csv.reader(f, delimiter=self._sep)
-            for row in reader:
+            for text in f:
+                row = text.rstrip('\r\n').split(self._sep)
                 # a white-space line or token is no item
                 line = [str(item).strip() for item in row if str(item).strip()]
                 if line:

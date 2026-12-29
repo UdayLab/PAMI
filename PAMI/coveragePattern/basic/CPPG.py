@@ -218,6 +218,7 @@ class CPPG(_ab._coveragePatterns):
        $ python -m PAMI.coveragePattern.basic.CPPG inputFile outputFile minRF minCS maxOR [sep]
     """
     _resultsTitle = 'Total number of Coverage Patterns'
+    _frameStyle = 'key'           # the keys join the items by a space already
     _startTime = float()
     _endTime = float()
     _minRF = str()
@@ -364,7 +365,7 @@ class CPPG(_ab._coveragePatterns):
             self._recordCandidate(tuple(prefix + [item]))
             support = self._mapSupport[item]
             gain = newCover.get(item, 0)
-            if support - gain <= self._maxOR * support:
+            if (support - gain) / support <= self._maxOR:
                 pattern = prefix + [item]
                 if (coverage + gain) / len(self._Database) >= self._minCS:
                     self._finalPatterns[" ".join(pattern)] = coverage + gain
@@ -439,9 +440,11 @@ class CPPG(_ab._coveragePatterns):
         if self._minCS is None:
             raise Exception("Please enter the Coverage Ratio")
         self._creatingItemSets()
-        self._minRF = self._proportion(self._minRF)
+        given = self.__dict__.setdefault('_given', (self._minRF, self._minCS))         # for a second run
+        proportions = [self._convert(value) for value in given]
+        self._minRF = self._proportion(given[0])
         self._maxOR = self._convert(self._maxOR)
-        self._minCS = self._proportion(self._minCS)
+        self._minCS = self._proportion(given[1])
         if not self._Database:
             # an empty database has no coverage patterns (and the ratios below would divide by zero)
             self._finalPatterns = {}
@@ -451,8 +454,10 @@ class CPPG(_ab._coveragePatterns):
             self._memoryRSS = process.memory_info().rss
             print("Coverage patterns were generated successfully using CPPG algorithm")
             return
-        if not (0 <= self._minRF <= 1 and 0 <= self._minCS <= 1 and 0 <= self._maxOR <= 1):
-            raise Exception("Please enter the constraints in range between 0 to 1")
+        # a count may exceed the number of transactions: no pattern then reaches it
+        if not (0 <= self._minRF and 0 <= self._minCS and 0 <= self._maxOR <= 1) or \
+                any(isinstance(value, float) and value > 1 for value in proportions):
+            raise ValueError("The proportions minRF, minCS and maxOR must lie in the range from 0 to 1")
         generatedItems, pfList = self._coverageOneItem()
         self._mapSupport = {k: len(v) for k, v in generatedItems.items()}
         self._finalPatterns = {k: v for k, v in self._mapSupport.items() if v / len(self._Database) >= self._minCS}

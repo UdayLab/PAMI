@@ -46,7 +46,7 @@ def readTemporalDatabase(inputFile, sep: str = '\t', uncertain: bool = False):
             raise ValueError("a temporal data frame needs a time-stamp column 'ts' (or 'TS') and a column "
                              "'Transactions' (or 'Patterns'); found " + str(columns))
         for k, (ts, items) in enumerate(zip(inputFile[tsColumn], inputFile[itemColumn]), start=1):
-            database[k] = list(items)
+            database[k] = _splitLine(items, sep, False) if isinstance(items, str) else list(items)
             timeStamps[k] = int(ts)
         return database, timeStamps
     if validators.url(inputFile):

@@ -33,6 +33,7 @@ import time, psutil, os, validators, pandas as pd, urllib.request as urlopen   #
 
 
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import number as _number
 
 
 def _reaches(value, threshold):
@@ -234,7 +235,7 @@ class confidence(_ab._AssociationRules):
         :type sep: str
         """
         self._iFile = iFile
-        self._minConf = minConf
+        self._minConf = _number(minConf)
         self._frequentPatterns = {}
         self._associationRules = []
         self._sep = sep

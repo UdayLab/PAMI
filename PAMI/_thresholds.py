@@ -147,6 +147,26 @@ def _plain(value):
     return value
 
 
+def _percentage(algorithm, name, value):
+    """A str such as ``'40%'`` as the proportion 0.4, which every algorithm reads, unless the parameter is itself in
+    percent, such as minUR; other values unchanged."""
+    if isinstance(value, str) and value.strip().endswith("%"):
+        from PAMI.constraints import _rule
+        if _rule(algorithm, name).kind in ("countOrFraction", "duration", "proportion"):
+            return number(value)
+    return value
+
+
+def _checkInput(algorithm, value):
+    """Raise a TypeError for an input that is neither the name of a file nor a data frame, such as a list of
+    transactions; most algorithms would find no pattern in it and not say why."""
+    if isinstance(value, (list, tuple, set, frozenset, dict)):
+        from PAMI.constraints import _rule
+        if _rule(algorithm, "iFile").kind in ("file", "fileOrUrl", "localFile"):
+            raise TypeError(f"{algorithm}: iFile must be a file name, a URL or a pandas DataFrame, such as "
+                            f"pd.DataFrame({{'Transactions': [...]}}), but a {type(value).__name__} was given.")
+
+
 def checkingThresholds(init, names=None):
     """Wrap the constructor ``init`` of an algorithm so that it checks the thresholds it is given.
 
@@ -196,13 +216,14 @@ def checkingThresholds(init, names=None):
                 bound = None
             if bound is not None:
                 algorithm = type(self).__name__
+                _checkInput(algorithm, bound.arguments.get("iFile"))
                 for name in names:
                     if name in bound.arguments:
                         if bound.arguments[name] is None and name in required:
                             raise InvalidThresholdError(f"{algorithm}: {name} is required, but None was given.",
                                                         algorithm)
                         checkThreshold(name, bound.arguments[name], algorithm)
-                        plain = _plain(bound.arguments[name])
+                        plain = _percentage(algorithm, name, _plain(bound.arguments[name]))
                         if plain is not bound.arguments[name]:
                             bound.arguments[name] = plain
                             args, kwargs = bound.args[1:], bound.kwargs
@@ -217,6 +238,14 @@ def checkingThresholds(init, names=None):
 
     checked._checksThresholds = True
     return checked
+
+
+def number(value):
+    """The number that a ratio given as a str stands for, such as 0.5 for '0.5' and for '50%'; other values unchanged."""
+    if isinstance(value, str):
+        text = value.strip()
+        return float(text[:-1]) / 100 if text.endswith('%') else float(text)
+    return value
 
 
 def proportion(value, size):
@@ -237,4 +266,20 @@ def proportion(value, size):
         exact = Fraction(repr(value)) * Fraction(size)
         if exact.denominator == 1:
             return float(exact.numerator)
+        # a proportion computed as i / size, such as 15 / 29, stands for the support i
+        nearest = round(product)
+        if nearest and value == nearest / size:
+            return float(nearest)
     return product
+
+
+def commonUnit(*values):
+    """The smallest unit u for which every threshold times u is a whole number, and these whole numbers.
+
+    Durations that are added up along a pattern, such as the lability, are computed in 1/u of a time unit, so that no
+    rounding error of a proportional threshold can exceed the limit, as 5 * (1 - 0.8) = 1.0000000000000002 exceeds 1.
+    """
+    exact = [Fraction(value).limit_denominator(10 ** 9) if isinstance(value, float) and math.isfinite(value) else value
+             for value in values]
+    unit = math.lcm(*(value.denominator for value in exact if isinstance(value, (int, Fraction))))
+    return (unit, *(int(value * unit) if isinstance(value, (int, Fraction)) else value for value in exact))

@@ -96,6 +96,7 @@ class geoReferentialTemporalDatabase:
         self.databaseSize = databaseSize
         self.avgItemsPerTransaction = avgItemsPerTransaction
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.db = []
         self.x1 = x1
         self.y1 = y1
@@ -252,7 +253,7 @@ class geoReferentialTemporalDatabase:
         # For each transaction, generate items
         for i in tqdm.tqdm(range(self.databaseSize)):
 
-            items = np.random.choice(range(1, self.numItems + 1), values[i], replace=False)
+            items = np.random.choice(self._itemIds, values[i], replace=False)
             nline = [self.itemPoint[i] for i in items]
             self.db[i].extend(nline)
 

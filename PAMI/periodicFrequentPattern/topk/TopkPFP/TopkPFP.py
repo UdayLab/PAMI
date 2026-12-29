@@ -388,11 +388,12 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
             classItemSets = []
             classTidSets = []
             itemSetX = [itemI]
+            setI = set(tidSetI)
             for j in range(i + 1, len(itemSets)):
                 itemJ = itemSets[j]
                 tidSetJ = tidSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
-                y = list(set(tidSetI).intersection(tidSetJ))
+                y = list(setI.intersection(tidSetJ))
                 if len(y) < self._minimum:
                     continue
                 val = self._getSupportAndPeriod(y)
@@ -430,13 +431,14 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
             itemI = _plist[i]
             tidSetI = self._tidList[itemI]
             itemSetX = [itemI]
+            setI = set(tidSetI)
             itemSets = []
             tidSets = []
             for j in range(i + 1, len(_plist)):
                 itemJ = _plist[j]
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemI, itemJ))
-                y1 = list(set(tidSetI).intersection(tidSetJ))
+                y1 = list(setI.intersection(tidSetJ))
                 if len(y1) < self._minimum:
                     continue
                 val = self._getSupportAndPeriod(y1)

@@ -14,6 +14,14 @@ def parsePoint(text: str):
     return float(numbers[0]), float(numbers[1])
 
 
+def _isNumber(field):
+    try:
+        float(field)
+    except ValueError:
+        return False
+    return True
+
+
 def readPoints(iFile: str, sep: str, skipFirst: bool) -> dict:
     """Return the distinct points of a database, in the order of their first occurrence.
 
@@ -24,7 +32,8 @@ def readPoints(iFile: str, sep: str, skipFirst: bool) -> dict:
     sep : str
         Separator of the fields of a line.
     skipFirst : bool
-        If True, the first field of every line (the time stamp) is skipped.
+        If True, the first field of a line is skipped if it is a time stamp, i.e., a plain number. A geo-referenced
+        transactional database has none, and its first field is a point as well.
 
     Returns
     -------
@@ -35,7 +44,7 @@ def readPoints(iFile: str, sep: str, skipFirst: bool) -> dict:
     with open(iFile, "r") as f:
         for line in f:
             fields = [field.strip() for field in line.rstrip().split(sep)]
-            for field in fields[1:] if skipFirst else fields:
+            for field in fields[1:] if skipFirst and _isNumber(fields[0]) else fields:
                 if field and field not in points:
                     xy = parsePoint(field)
                     if xy is not None:

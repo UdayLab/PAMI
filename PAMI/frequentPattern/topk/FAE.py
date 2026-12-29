@@ -328,7 +328,7 @@ class FAE(TextSaveMixin, FrequentPatternMiner):
                     candidate(pattern + (other,))
                     joined = tidSet & tids[j]
                     support = size(joined)
-                    if support >= minimum:
+                    if support > minimum or (held < k and support == minimum):
                         nextItems.append(other)
                         nextTids.append(joined)
                         nextSups.append(support)
@@ -344,7 +344,7 @@ class FAE(TextSaveMixin, FrequentPatternMiner):
                 candidate((i, j))
                 joined = tidSet & tidSets[j]
                 support = size(joined)
-                if support >= minimum:
+                if support > minimum or (held < k and support == minimum):
                     items.append(j)
                     tids.append(joined)
                     sups.append(support)

@@ -66,8 +66,8 @@ class TKG(_ab._TKG):
     memoryLimitMB : float or None
         Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
     ELIMINATE_INFREQUENT_VERTICES, ELIMINATE_INFREQUENT_VERTEX_PAIRS, ELIMINATE_INFREQUENT_EDGE_LABELS, EDGE_COUNT_PRUNING, DYNAMIC_SEARCH, THREADED_DYNAMIC_SEARCH : bool
-        Class attributes that switch the pruning techniques, the dynamic search and its threads on (the default) or
-        off.
+        Class attributes that switch the pruning techniques, the dynamic search and its thread on or off. All are on
+        by default except the thread, which would outlive a time limit and has no advantage.
 
     Validity constraints
     --------------------
@@ -127,13 +127,13 @@ class TKG(_ab._TKG):
     4. *Dynamic search.* The rightmost path extensions of the empty code are computed with their graph ids. Every
        extension is a candidate; one whose support reaches the current minSup and whose code is canonical is
        inserted into ``_kSubgraphs`` (which may raise minSup) and into ``_candidates``, instead of being extended at
-       once. A thread (:class:`~PAMI.subgraphMining.topK.DFSThread.DfsThread`) then removes the subgraph with the
+       once. The search then removes the subgraph with the
        highest support from ``_candidates`` and computes its extensions in the same way, so that the subgraphs most
        likely to belong to the top k are extended first and minSup rises early. Graphs with no more edges than a code
        are skipped, and a code with maxNumberOfEdges edges is not extended, so that no reported subgraph has more
        than maxNumberOfEdges edges.
-    5. *Termination.* The thread stops when ``_candidates`` is empty or when its next subgraph has a support below the
-       threshold it received when it was started. :meth:`getSubgraphsList` returns the content of ``_kSubgraphs``
+    5. *Termination.* The search stops when ``_candidates`` is empty; a subgraph whose support has fallen below the
+       current minSup is not extended. :meth:`getSubgraphsList` returns the content of ``_kSubgraphs``
        sorted by decreasing support, and :meth:`getMinSupport` returns the final minSup.
 
     *Pruning.* An extension whose support is below the current minSup is discarded, since the support of a code is
@@ -195,7 +195,7 @@ class TKG(_ab._TKG):
     ELIMINATE_INFREQUENT_EDGE_LABELS = True
     EDGE_COUNT_PRUNING = True
     DYNAMIC_SEARCH = True
-    THREADED_DYNAMIC_SEARCH = True
+    THREADED_DYNAMIC_SEARCH = False
 
     def __init__(self, iFile, k, maxNumberOfEdges=float('inf'), outputSingleVertices=True, outputGraphIds=False):
         self._memoryRSS = None
@@ -279,7 +279,7 @@ class TKG(_ab._TKG):
         graphs, self._labelMapping, self._edgeLabelMapping = _basic._readGraphLines(path)
         self._reverseLabelMapping = {v: k for k, v in self._labelMapping.items()}
         self._reverseEdgeLabelMapping = {v: k for k, v in self._edgeLabelMapping.items()}
-        graphDatabase = []
+        graphDatabase, self._graphIds = [], []
         for gId, vertices, edges in graphs:
             vMap = {vId: _ab.Vertex(vId, vLabel) for vId, vLabel in vertices}
             for v1, v2, eLabel in edges:
@@ -287,7 +287,8 @@ class TKG(_ab._TKG):
                 vMap[v1].addEdge(edge)
                 vMap[v2].addEdge(edge)
             if vMap:
-                graphDatabase.append(_ab.Graph(gId, vMap))
+                graphDatabase.append(_ab.Graph(len(graphDatabase), vMap))
+                self._graphIds.append(gId)
 
         self._graphCount = len(graphDatabase)
         return graphDatabase
@@ -339,7 +340,7 @@ class TKG(_ab._TKG):
             for ee in dfsCode.eeList:
                 lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
         if self._outputGraphIds and subgraph.setOfGraphsIds:
-            lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
+            lines.append("x " + " ".join(str(self._graphIds[i]) for i in subgraph.setOfGraphsIds))
         return lines
 
     def _subgraphBlocks(self):
@@ -385,27 +386,14 @@ class TKG(_ab._TKG):
             isoms.append({0: vId})
         
         for ee in c.getEeList():
-            v1, v2, v2Label, eLabel = ee.v1, ee.v2, ee.vLabel2, ee.edgeLabel
-            updateIsoms = []
-            for iso in isoms:
-                mappedV1 = iso[v1]
-                if v1 < v2:
-                    mappedVertices = set(iso.values())
-                    for mappedV2 in g.getAllNeighbors(mappedV1):
-                        if v2Label == mappedV2.getLabel() and mappedV2.getId() not in mappedVertices and eLabel == g.getEdgeLabel(mappedV1, mappedV2.getId()):
-                            tempIso = iso.copy()
-                            tempIso[v2] = mappedV2.getId()
-                            updateIsoms.append(tempIso)
-                else:
-                    mappedV2 = iso[v2]
-                    if g.isNeighboring(mappedV1, mappedV2) and eLabel == g.getEdgeLabel(mappedV1, mappedV2):
-                        updateIsoms.append(iso)
-            isoms = updateIsoms
+            isoms = self._extendIsomorphisms(isoms, ee, g)
+            if not isoms:
+                break
         return isoms
 
 
 
-    def rightMostPathExtensionsFromSingle(self, c, g):
+    def rightMostPathExtensionsFromSingle(self, c, g, isoms=None):
         """Return the rightmost path extensions of a DFS code in one graph."""
         gid = g.getId()
         extensions = {}
@@ -422,7 +410,7 @@ class TKG(_ab._TKG):
                     extensions.setdefault(ee1, set()).add(gid)
         else:
             rightMost = c.getRightMost()
-            isoms = self.subgraphIsomorphisms(c, g)
+            isoms = self.subgraphIsomorphisms(c, g) if isoms is None else isoms
             for iso in isoms:
                 invertedIsom = {v: k for k, v in iso.items()}
                 mappedRm = iso[rightMost]
@@ -582,21 +570,43 @@ class TKG(_ab._TKG):
         self._candidates.put((-subgraph.support, subgraph))
 
     
+    @staticmethod
+    def _extendIsomorphisms(isoms, ee, g):
+        """The isomorphisms of a code extended by the edge ee, from those of the code."""
+        v1, v2, v2Label, eLabel = ee.v1, ee.v2, ee.vLabel2, ee.edgeLabel
+        extended = []
+        for iso in isoms:
+            mappedV1 = iso[v1]
+            if v1 < v2:
+                mapped = iso.values()
+                for x, label, edgeLabel in g.adjacency.get(mappedV1, ()):
+                    if label == v2Label and edgeLabel == eLabel and x not in mapped:
+                        new = iso.copy()
+                        new[v2] = x
+                        extended.append(new)
+            else:
+                mappedV2 = iso[v2]
+                if g.isNeighboring(mappedV1, mappedV2) and eLabel == g.getEdgeLabel(mappedV1, mappedV2):
+                    extended.append(iso)
+        return extended
+
     def isCanonical(self, c: _ab.DfsCode):
         """Return True if a DFS code is the minimum DFS code of its graph."""
-        canC = _ab.DfsCode()
+        # the graph of the code is built once, and the isomorphisms of the growing code are extended by one edge
+        g = _ab.Graph(-1, None, c)
+        canC, isoms = _ab.DfsCode(), None
         for i in range(c.size):
-            extensions = self.rightMostPathExtensionsFromSingle(canC, _ab.Graph(-1, None, c))
             minEe = None
-            for ee in extensions.keys():
+            for ee in self.rightMostPathExtensionsFromSingle(canC, g, isoms):
                 if minEe is None or ee.smallerThan(minEe):
                     minEe = ee
-
             if minEe is not None and minEe.smallerThan(c.getAt(i)):
                 return False
-            
             if minEe is not None:
                 canC.add(minEe)
+                if i == 0:
+                    isoms = [{0: v} for v in g.findAllWithLabel(minEe.vLabel1)]
+                isoms = self._extendIsomorphisms(isoms, minEe, g)
         return True
 
 
@@ -749,7 +759,7 @@ class TKG(_ab._TKG):
 
     def getSubgraphsList(self):
         """Creates a copy of the queue's contents without emptying the original queue."""
-        subgraphsList = list(self._kSubgraphs.queue)
+        subgraphsList = list(self._kSubgraphs.queue) if self._kSubgraphs is not None else []
         subgraphsList.sort(key=lambda sg: sg.support, reverse=True)
         return subgraphsList
 

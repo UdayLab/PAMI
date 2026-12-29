@@ -6,6 +6,7 @@ This module is an older variant of :mod:`PAMI.extras.dbStats.SequentialDatabase`
 ``-2``.
 """
 
+import os
 import statistics
 import pandas as pd
 import validators
@@ -123,7 +124,7 @@ class sequentialDatabase:
     """
 
     def __init__(self, inputFile, sep='\t'):
-        self.inputFile = inputFile
+        self.inputFile = os.fspath(inputFile) if isinstance(inputFile, os.PathLike) else inputFile
         self.lengthList = []
         self.sep = sep
         self.database = {}
@@ -149,6 +150,7 @@ class sequentialDatabase:
         """
         # self.creatingItemSets()
         numberOfTransaction = 0
+        self.database, self.NumOfSeqList = {}, []
         if isinstance(self.inputFile, pd.DataFrame):
             i = self.inputFile.columns.values.tolist()
             if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
