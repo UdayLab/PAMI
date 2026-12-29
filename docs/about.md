@@ -6,7 +6,7 @@ PAMI stands for **PA**ttern **MI**ning. It is free software under the [AGPL-3.0-
 
 Many algorithms had been published for finding patterns in large data, but few could be used from Python, the language of most data scientists. RAGE Uday Kiran began PAMI to change that. The idea arose at the [Kitsuregawa Lab](https://www.tkl.iis.u-tokyo.ac.jp/new/resources?lang=en) of the University of Tokyo. Most algorithms were written by students and interns, some of them by the students of Prof. P. Krishna Reddy, IIIT Hyderabad.
 
-With **PAMI Agent-AI**, the project turns to a second barrier: knowing which algorithm to choose, and how to trust its result.
+With **PAMI Agent-AI**, the project turns to a second barrier: knowing which algorithm to choose, and how to trust its result. The framework of its agent is called [CertiPAMI](agent/framework.md), *Certified PAttern MIning*.
 
 ## People
 

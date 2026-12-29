@@ -11,7 +11,7 @@
 - **PAMI**, a Python library with **159 algorithms** for **47 families of patterns** in transactions, time series, locations, sequences, graphs and other data. It runs on ordinary computers, NVIDIA GPUs and Apache Spark clusters.
 - **Agent-AI**, an agent and two chats on top of it. Say in your own words what you want to learn; it examines your data, proposes an algorithm with its thresholds, waits for your approval, and explains the result. The language model only advises: PAMI computes the patterns, and the model never sees the rows of your data.
 
-For 34 of the 47 families, the agent also checks the result exactly: it proves that no pattern is wrong or missing, or names those that are. PAMI was started in 2020 and is developed at the [University of Aizu](https://u-aizu.ac.jp/en/), Japan.
+For 34 of the 47 families, the agent also checks the result exactly: it proves that no pattern is wrong or missing, or names those that are. The framework of the agent is called **CertiPAMI** (Certified PAttern MIning): it reads a request twice, lets the data decide between two readings, and certifies the result. [How it works](https://udaylab.github.io/PAMI/agent/framework.html) PAMI was started in 2020 and is developed at the [University of Aizu](https://u-aizu.ac.jp/en/), Japan.
 
 ![Overview: five ways to work, 159 algorithms for nine kinds of data and tasks, the results, and the optional language model](images/pamiOverview.jpg)
 

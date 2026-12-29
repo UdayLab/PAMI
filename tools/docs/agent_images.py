@@ -73,6 +73,35 @@ def request():
         ("teal", "leaf", "4", "What you leave out", "&ldquo;Show only the largest groups.&rdquo;", "")])
 
 
+def framework():
+    """CertiPAMI, the framework of the agent: (kind, x, y, width, height, heading, lines)."""
+    boxes = [
+        ("u", 2, 147, 120, 96, "You", ["ask"]),
+        ("m", 186, 102, 178, 86, "At once", ["fill in one form"]),
+        ("m", 186, 220, 178, 86, "In steps", ["read, try, correct"]),
+        ("s", 390, 163, 126, 66, "Different?", []),
+        ("m", 564, 147, 206, 98, "Judge examples", ["patterns that only one", "reading returns"]),
+        ("m", 816, 147, 206, 98, "Review", ["Is every condition", "of the request met?"]),
+        ("s", 1068, 147, 126, 98, "Clear?", ["every number", "has its place"]),
+        ("s", 1014, 400, 182, 92, "2. Prepare, plan", ["steps you approve,", "trials on samples"]),
+        ("u", 842, 400, 130, 92, "You", ["approve", "the plan"]),
+        ("s", 618, 400, 182, 92, "3. Mine", ["an algorithm", "of PAMI counts"]),
+        ("c", 346, 400, 210, 92, "4. Check", ["exact checker: nothing", "missing, nothing wrong"]),
+        ("m", 122, 400, 182, 92, "5. Explain", ["every number is", "compared"]),
+        ("u", 2, 400, 98, 92, "You", ["judge"])]
+    drawn = ""
+    for kind, x, y, width, height, heading, lines in boxes:
+        middle, top = x + width / 2, y + height / 2 - 11 * len(lines) + 7
+        drawn += (f'<rect class="{kind}" x="{x}" y="{y}" width="{width}" height="{height}" rx="14"/>'
+                  f'<text class="h" x="{middle}" y="{top}">{heading}</text>')
+        drawn += "".join(f'<text x="{middle}" y="{top + 23 * number}">{line}</text>' for number, line in enumerate(lines, 1))
+    legend = "".join(f'<rect class="{kind}" x="{x}" y="0" width="34" height="24" rx="6"/>'
+                     f'<text class="l" x="{x + 46}" y="18" style="text-anchor:start">{text}</text>' for kind, x, text in (
+                         ("u", 120, "you decide"), ("m", 330, "language model"), ("s", 580, "program without a language model"),
+                         ("c", 950, "exact checker")))
+    return fill("framework", {"BOXES": drawn, "LEGEND": legend})
+
+
 class ScriptedModel(ChatProvider):
     """The words of the model in ``conversation.gif``. The numbers are taken from the answers of PAMI's tools."""
 
@@ -158,7 +187,8 @@ def modelDialog(browser):
     end()
 
 
-STILLS = {"words.jpg": words, "roles.jpg": roles, "models.jpg": models, "privacy.jpg": privacy, "request.jpg": request}
+STILLS = {"words.jpg": words, "roles.jpg": roles, "models.jpg": models, "privacy.jpg": privacy, "request.jpg": request,
+          "framework.jpg": framework}
 
 
 def main():

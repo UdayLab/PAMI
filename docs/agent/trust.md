@@ -42,7 +42,7 @@ A conversation sends the earlier messages again with every question. To keep the
 | A pattern is only chance | **You**, with the help of the test of significance |
 | A pattern is taken for a cause | **You**: patterns show *that*, not *why* |
 
-To misunderstand you less often, the agent reads a question twice: at once, and in steps in which it tries its reading on your data. If the two differ, it looks for patterns that only one of them returns and judges these cases. If it is still not clear what you mean, or if a number of your question has no place in the plan, it asks you.
+To misunderstand you less often, the agent reads a question twice: at once, and in steps in which it tries its reading on your data. If the two differ, it looks for patterns that only one of them returns and judges these cases. If it is still not clear what you mean, or if a number of your question has no place in the plan, it asks you. [CertiPAMI: how the agent works inside](framework.md) shows it with an example.
 
 The exact checker covers 34 of the 47 kinds of patterns: those that are sets of items. The others are examined by recomputing the measures, by comparing with a plain enumeration on a part of the data, and by a second algorithm where there is one.
 

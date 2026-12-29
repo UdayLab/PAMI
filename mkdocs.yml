@@ -74,6 +74,7 @@ nav:
           - 🎓 Learn and teach: agent/learn.md
           - How to ask: agent/ask.md
           - Privacy, cost and trust: agent/trust.md
+          - CertiPAMI, the framework inside: agent/framework.md
           - Help: agent/help.md
   - Patterns:
       - patterns/index.md

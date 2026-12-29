@@ -105,6 +105,7 @@ PAMI is a free Python library with 159 algorithms that find what occurs together
     | Does it cost money? | Not with a free model on your computer. [How to get one](agent/setup.md) |
     | Who sees my data? | The model never sees the rows. [Privacy, cost and trust](agent/trust.md) |
     | What do I write? | [How to ask](agent/ask.md), with examples |
+    | Why can I trust a result? | An exact checker examines it. [CertiPAMI, the framework inside](agent/framework.md) |
 
     [Discover Agent-AI](agent/index.md){ .md-button .md-button--primary }
 

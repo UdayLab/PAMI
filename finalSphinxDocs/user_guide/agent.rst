@@ -47,6 +47,9 @@ stops in ``REQUIRES_USER_INPUT``. Where no question can be answered, as in a not
 allows a provider with :func:`~PAMI.agent.allowRemote` or ``--allow-remote``. The option ``--yes``, which approves the
 steps of a run, answers neither question, and a language model that calls the agent must leave both to the user.
 
+The framework that these components form is called CertiPAMI (Certified PAttern MIning). The website
+`explains it with an example <https://udaylab.github.io/PAMI/agent/framework.html>`_.
+
 A run consists of the following steps.
 
 #. **Profiling.** The Data Profiling agent (:func:`~PAMI.agent.profile`) describes the database in one pass: its kind
@@ -63,7 +66,13 @@ A run consists of the following steps.
 #. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
    ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
    the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built
-   from the registry and which is instructed never to invent a threshold but to list a missing one. A database whose
+   from the registry and which is instructed never to invent a threshold but to list a missing one. The language model reads a request
+   twice, at once and in at most eight steps, in which it reads definitions and tries specifications on the
+   database. If the two readings return different patterns, the model judges witnesses, that is, patterns that only
+   one reading returns, in both orders of the readings. The accepted specification is then compared with the nearest
+   other family, and every condition and number of the request must have its place in it; otherwise the experiment
+   stops in ``REQUIRES_USER_INPUT`` with a question. ``Policy(explore=False)`` or ``--read-once`` omits the second
+   reading. A database whose
    kind the family cannot read, such as a transactional database given to the family ``subgraphMining`` or a graph
    database given to the family ``frequentPattern``, stops the experiment in ``REQUIRES_USER_INPUT`` with the reason.
 #. **Discovery.** The Algorithm Discovery agent finds in the registry (:func:`~PAMI.agent.registry`,
