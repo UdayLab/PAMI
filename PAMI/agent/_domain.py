@@ -19,9 +19,11 @@ is never read as an instruction, and no address in it is opened.
 """
 
 import io
+import ipaddress
 import json
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -240,10 +242,29 @@ def isAddress(text):
     return bool(re.match(r"https?://[^\s/]+", str(text).strip(), re.I))
 
 
+def _inside(host):
+    """Whether a host belongs to this computer or to a local network; False if its name cannot be resolved here."""
+    try:
+        found = socket.getaddrinfo(host, None)
+    except (OSError, UnicodeError):
+        return False
+    return any(not ipaddress.ip_address(entry[4][0].split("%")[0]).is_global for entry in found)
+
+
+class _Redirect(HTTPRedirectHandler):
+    """Follows a redirection, but not from the Internet to this computer or a local network: the user has not named that."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urlsplit(newurl).hostname
+        if target != urlsplit(req.full_url).hostname and _inside(target) and not _inside(urlsplit(req.full_url).hostname):
+            raise URLError("it leads to an address in the local network")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _open(address, timeout=20):
     """Open a web address. Only http and https are known, also after a redirection, so that no local file is read."""
     opener = OpenerDirector()
-    for handler in (ProxyHandler, UnknownHandler, HTTPHandler, HTTPSHandler, HTTPDefaultErrorHandler, HTTPRedirectHandler,
+    for handler in (ProxyHandler, UnknownHandler, HTTPHandler, HTTPSHandler, HTTPDefaultErrorHandler, _Redirect,
                     HTTPErrorProcessor):
         opener.add_handler(handler())
     try:
@@ -255,7 +276,10 @@ def _open(address, timeout=20):
                           f"{getattr(error, 'reason', error)}") from None
 
 
-def _page(address):
+def readAddress(address):
+    """Read a web address as :func:`readSource` does. A path of this computer is refused."""
+    if not isAddress(address):
+        raise DomainError("the address must begin with http:// or https://")
     address = address.strip()
     parts = urlsplit(address)
     if parts.username or parts.password:
@@ -269,7 +293,8 @@ def _page(address):
         data = response.read(MAX_BYTES // 4 + 1)
     if len(data) > MAX_BYTES // 4:
         raise DomainError(f"the page is larger than {MAX_BYTES // 4 // 2 ** 20} MB")
-    if suffix not in FORMATS and suffix != "zip":
+    suffix = next((known for known in (*FORMATS, "zip") if known == suffix), None)     # one of ours, not a text of the page
+    if suffix is None:
         raise DomainError(f"PAMI does not read a page of the kind {kind}")
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / f"page.{suffix}"
@@ -301,7 +326,7 @@ def readSource(source):
         reason.
     """
     if isAddress(source):
-        return _page(str(source))
+        return readAddress(str(source))
     path = Path(source).expanduser()
     if path.is_dir():
         return _folder(path)

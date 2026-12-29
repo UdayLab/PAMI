@@ -28,6 +28,12 @@ def addSource(chat, source):
     return _keep(chat, documents, skipped, str(source) if _domain.isAddress(source) else Path(source).name), skipped
 
 
+def addAddress(chat, address):
+    """The same for an address of the web only; a path of this computer is refused."""
+    documents, skipped = _domain.readAddress(address)
+    return _keep(chat, documents, skipped, address), skipped
+
+
 def addUpload(chat, name, source, size, limit):
     """The same for the stream of an uploaded file."""
     name = _mining.safeName(name)

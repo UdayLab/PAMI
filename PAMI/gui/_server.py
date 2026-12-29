@@ -365,7 +365,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not isinstance(source, str) or not _domain.isAddress(source):
                 raise ValueError("the address must begin with http:// or https://")
             try:
-                _knowledge.addSource(chat, source.strip())
+                _knowledge.addAddress(chat, source.strip())
             except _documents.MissingPackage as error:
                 raise _Refused(409, str(error), package=error.package) from None
             return self._view(chat)

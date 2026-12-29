@@ -145,7 +145,8 @@ def test_the_content_of_a_zip_file_is_limited(tmp_path, monkeypatch):
 @pytest.fixture
 def web():
     answers = {"/shop": ("text/html; charset=utf-8", "<html><title>Our shop</title><body><p>Rye bread is baked at night.</p>"),
-               "/codes.csv": ("text/csv", CODES), "/away": (302, "file:///etc/passwd"), "/video": ("video/mp4", "x")}
+               "/codes.csv": ("text/csv", CODES), "/away": (302, "file:///etc/passwd"),
+               "/router": (302, "http://localhost:PORT/shop"), "/video": ("video/mp4", "x")}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *arguments):
@@ -153,6 +154,7 @@ def web():
 
         def do_GET(self):
             kind, body = answers.get(self.path, (404, ""))
+            body = body.replace("PORT", str(self.server.server_address[1]))
             self.send_response(kind if isinstance(kind, int) else 200)
             self.send_header("Location" if kind == 302 else "Content-Type", body if kind == 302 else str(kind))
             self.end_headers()
@@ -163,6 +165,21 @@ def web():
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
     server.server_close()
+
+
+def test_a_page_of_the_internet_does_not_lead_into_the_local_network(web, monkeypatch):
+    assert _domain._inside("127.0.0.1") and _domain._inside("192.168.0.1") and not _domain._inside("8.8.8.8")
+    assert _domain.readAddress(web + "/router")[0][0]["name"] == "Our shop"     # the user named a local address
+    monkeypatch.setattr(_domain, "_inside", lambda host: host == "localhost")   # 127.0.0.1 stands for the Internet
+    with pytest.raises(_domain.DomainError, match="local network"):
+        _domain.readAddress(web + "/router")
+
+
+def test_a_path_is_no_address(tmp_path):
+    (tmp_path / "a.txt").write_text("Rye bread is baked at night.")
+    for path in (tmp_path / "a.txt", "file:///etc/passwd", "a.txt"):
+        with pytest.raises(_domain.DomainError, match="must begin with http"):
+            _domain.readAddress(str(path))
 
 
 def test_links(web):
