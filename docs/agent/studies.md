@@ -51,7 +51,7 @@ python -m PAMI.agent --accept-terms
 claude mcp add pami -- python -m PAMI.agent --mcp --data ~/shop
 ```
 
-The other agent can add files from this folder only. It sees statistics and patterns, never the rows. Its own language model receives what it reads, so register PAMI only if you may share the patterns with that service. The runs appear in PAMI.gui as a chat.
+The other agent can add files from this folder only. Of a dataset it sees statistics and patterns, not the rows. A document or a table that it adds as domain knowledge is different: it can read that text, row by row, and it can add any such file of the folder. Keep files that it must not read in another folder. Its own language model receives what it reads, so register PAMI only if you may share the patterns with that service. The runs appear in PAMI.gui as a chat.
 
 ## In the terminal
 

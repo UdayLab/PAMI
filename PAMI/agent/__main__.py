@@ -94,6 +94,7 @@ def _downloadApproved(provider, yes):
 def _explore(agent, result, args):
     """Search the patterns, and explain them from what the user knows about the data."""
     from PAMI.agent import _search
+    from PAMI.chat._choose import clean
 
     sources, web, knowledge, found = list(args.knowledge), args.web, None, None
     if args.explain and not sources and not web and sys.stdin and sys.stdin.isatty():
@@ -113,11 +114,11 @@ def _explore(agent, result, args):
                                 f"{len(found)} patterns for {args.search!r}"]))
         found = dict(sorted(found.items(), key=lambda row: -row[1][0] if row[1] and isinstance(row[1][0], (int, float)) else 0))
         for items, values in list(found.items())[:20]:
-            print(f"  {', '.join(items)}: {', '.join(map(str, values))}")
+            print(f"  {clean(', '.join(items))}: {', '.join(map(str, values))}")
         if len(found) > 20:
             print(f"  ... and {len(found) - 20} more")
     if args.explain and (found or found is None):
-        print("\n" + agent.explain(result, found and dict(list(found.items())[:5]), web=web, language=args.language))
+        print("\n" + clean(agent.explain(result, found and dict(list(found.items())[:5]), web=web, language=args.language)))
         print(f"Saved in {result.folder / 'explanation.md'}")
 
 
@@ -226,7 +227,8 @@ def main(argv=None):
     parser.add_argument("--save", metavar="FILE", help="write the lesson or quiz to a docx, html, md or ipynb file, or a "
                         "quiz to a gift file for Moodle")
     parser.add_argument("--mcp", action="store_true", help="serve PAMI to another agent through the Model Context Protocol "
-                        "on the standard input and output; the agent sees statistics and patterns, not the rows")
+                        "on the standard input and output; the agent sees statistics and patterns, not the rows of a "
+                        "dataset, and the text of the documents that it adds")
     parser.add_argument("--data", action="append", metavar="FOLDER", help="with --mcp, a folder whose files the agent may "
                         "add; repeat it for several folders")
     parser.add_argument("--accept-terms", action="store_true",

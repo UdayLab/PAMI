@@ -110,7 +110,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
     timestamps = []
     problems = Counter()
     examples = {}
-    allIntegers = True
+    known = {}                                                         # one object for all occurrences of an item
     valuesInUnit = True
     lines = blank = 0
     truncated = False
@@ -129,7 +129,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
                 problems["malformed lines"] += 1
                 examples.setdefault("malformed lines", number)
                 continue
-            tokens = _split(parts[0], sep)
+            tokens = [known.setdefault(token, token) for token in _split(parts[0], sep)]
             if shape == "valued":
                 values = _split(parts[1], sep)
                 if not all(_NUMBER.match(value) for value in values):
@@ -137,11 +137,11 @@ def profile(path, sep=None, kind=None, maxLines=None):
                     examples.setdefault("non-numeric values", number)
                 elif any(not 0 <= float(value) <= 1 for value in values):
                     valuesInUnit = False
-            allIntegers = allIntegers and all(_INTEGER.match(token) for token in tokens)
             timestamps.append(int(tokens[0]) if tokens and _INTEGER.match(tokens[0]) else None)
             lengths.append(tokens)
     if not lengths:
         raise ProfileError(f"the database {str(path)!r} has no transactions")
+    allIntegers = all(map(_INTEGER.match, known))
     if blank:
         problems["blank lines"] = blank
 
