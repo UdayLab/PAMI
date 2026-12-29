@@ -284,13 +284,24 @@ def readAddress(address):
     parts = urlsplit(address)
     if parts.username or parts.password:
         raise DomainError("the address holds a user name or a password; save the page and add it as a file")
+    try:
+        host = parts.hostname.encode("idna").decode() if parts.hostname else ""
+    except UnicodeError:
+        raise DomainError("the address holds no valid name of a computer") from None
+    if host and not parts.netloc.isascii():
+        address = parts._replace(netloc=host + (f":{parts.port}" if parts.port else "")).geturl()
     address = quote(address, safe="%/:=&?~#+!$,;'@()*[]")
+    end = time.monotonic() + 60
     with _open(address) as response:
         kind = response.headers.get_content_type()
         suffix = _TYPES.get(kind) or _suffix(urlsplit(response.geturl()).path)
         if kind == "text/plain" and _suffix(parts.path) in FORMATS:
             suffix = _suffix(parts.path)
-        data = response.read(MAX_BYTES // 4 + 1)
+        data = b""
+        while len(data) <= MAX_BYTES // 4 and (part := response.read1(2 ** 16)):
+            data += part
+            if time.monotonic() > end:
+                raise DomainError("the page was not read within a minute")
     if len(data) > MAX_BYTES // 4:
         raise DomainError(f"the page is larger than {MAX_BYTES // 4 // 2 ** 20} MB")
     suffix = next((known for known in (*FORMATS, "zip") if known == suffix), None)     # one of ours, not a text of the page

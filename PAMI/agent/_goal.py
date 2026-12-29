@@ -144,7 +144,7 @@ def upperBound(control, database, transactions, separator="\t"):
     if control != "minUtil":
         return max(1, transactions)
     total = 0.0
-    with open(database, errors="replace") as file:
+    with open(database, encoding="utf-8-sig", errors="replace") as file:
         for line in file:
             fields = line.split(":")
             if len(fields) >= 3:

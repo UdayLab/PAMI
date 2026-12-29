@@ -344,7 +344,7 @@ def seemsHeader(path, sep=None):
     """The first line of a file that is mined as a database, if it may be a header: every line has the same number of
     cells, and no item of the first line occurs again in the first lines. Otherwise None."""
     try:
-        with open(path, encoding="utf-8", errors="replace", newline="") as file:
+        with open(path, encoding="utf-8-sig", errors="replace", newline="") as file:
             found = _parse(list(itertools.islice(file, 300)), (sep,) if sep else (",", "\t", ";", "|"))
     except (OSError, csv.Error, TypeError):
         return None

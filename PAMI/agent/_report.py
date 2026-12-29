@@ -184,7 +184,7 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
               f"`manifest.json` holds the versions, the machine and the database checksum; `ledger.jsonl` holds every "
               f"call (chain of SHA-256, verified: {experiment.ledger.verify()}).", ""]
     report = experiment.path("report.md")
-    report.write_text("\n".join(lines))
+    report.write_text("\n".join(lines), encoding="utf-8")
     experiment.path("manifest.json").write_text(json.dumps(manifest(experiment, profile, parameters, algorithm,
                                                                     provider), indent=1, default=str))
     return report
