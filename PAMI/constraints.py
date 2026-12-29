@@ -262,7 +262,7 @@ RULES = {
     "faultTolerance": Rule("nonNegativeInt", unit="items that a transaction may miss"),
     "minUtil": Rule("positive", unit="a utility"), "minWeight": Rule("positive"), "minWS": Rule("positive"),
     "minRec": Rule("range", low=1, unit="periodic-intervals; it is not a proportion"),
-    "X": Rule("positive"),
+    "X": Rule("range", low=0),
     "minUR": Rule("range", low=0, high=100, lowOpen=True, unit="percent"),
     "minLev": Rule("range", low=-0.25, high=0.25),
     "minLift": Rule("range", low=0, lowOpen=True),
@@ -270,8 +270,8 @@ RULES = {
     "threads": Rule("optionalPositiveInt", unit="threads; None reads the environment variable GFP_THREADS"),
     "fastIO": Rule("flag"), "outputSingleVertices": Rule("flag"), "outputGraphIds": Rule("flag"),
     "maxLength": Rule("positiveIntOrInf", unit="itemsets; inf, the default, sets no limit"),
-    "maxGap": Rule("positiveIntOrInf", unit="itemsets; 1 admits no extension by a new itemset; inf, the default, sets "
-                                          "no limit"),
+    "maxGap": Rule("positiveIntOrInf", unit="itemsets; with 1 the itemsets of a pattern match consecutive itemsets; inf, "
+                                          "the default, sets no limit"),
     "maxNumberOfEdges": Rule("positiveIntOrInf", unit="edges; inf, the default, sets no limit"),
     "sepSeq": Rule("separator"),
     "dbLen": Rule("optionalPositiveInt", unit="transactions; None counts the lines of dbFile"),
@@ -310,7 +310,9 @@ OVERRIDES = {
                                                        "proportion"),
     ("cuFGPFPMiner", "numRegions"): Rule("optionalNonNegativeInt", unit="fuzzy regions kept per item; None or 0, the "
                                                                         "default, keeps every region"),
-    ("GTCP", "minSup"): Rule("countOrFraction", unit="graphs"),
+    ("GTCP", "minSup"): Rule("countOrFraction", unit="graphs"), ("GTCP", "iFile"): Rule("localFile"),
+    ("spatialPrefixSpan", "maxGap"): Rule("positiveIntOrInf", unit="itemsets; 1 admits no extension by a new itemset; "
+                                                                   "inf, the default, sets no limit"),
     # TUFP names the number of patterns to keep minSup
     ("TUFP", "minSup"): Rule("positiveInt", unit="the number k of patterns to keep; no proportion is accepted"),
     # PositionMining counts start positions and has its own default length

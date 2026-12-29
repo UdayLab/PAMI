@@ -275,34 +275,11 @@ class bitSPADE(_ab._sequentialPatterns):
         """
 
         idDatabase={}
-        alreadyInData=[]
-        lineNumber=0
-        alreadyInLine={}
-        for line in self._Database:
-            seqNumber=0
-            for seq in line:
-
+        for lineNumber, line in enumerate(self._Database):
+            for seqNumber, seq in enumerate(line):
                 for data in seq:
-                    if data in alreadyInData:
-                        if lineNumber in alreadyInLine[data]:
-                            idDatabase[data][lineNumber]=idDatabase[data][lineNumber]|2**seqNumber
-                        else:
-                            idDatabase[data][lineNumber] = 0b0
-                            idDatabase[data][lineNumber]=idDatabase[data][lineNumber]|2**seqNumber
-                            alreadyInLine[data].append(lineNumber)
-                    else:
-                        idDatabase[data]={}
-                        idDatabase[data][lineNumber]=0b0
-                        idDatabase[data][lineNumber]=idDatabase[data][lineNumber]|2**seqNumber
-                        alreadyInData.append(data)
-                        alreadyInLine[data]=[]
-                        alreadyInLine[data].append(lineNumber)
-
-
-
-                seqNumber+=1
-            lineNumber+=1
-
+                    ids = idDatabase.setdefault(data, {})
+                    ids[lineNumber] = ids.get(lineNumber, 0) | 1 << seqNumber
         self._recordCandidates((item,) for item in idDatabase)
         self._Database={i :idDatabase[i] for i in idDatabase.keys() if len(idDatabase[i]) >=self._minSup}
         
@@ -339,7 +316,9 @@ class bitSPADE(_ab._sequentialPatterns):
         object
             SStepDatabase: dict database converted by sStep.
         """
-        sStepDatabase={k:self._transformBinary(v) for k,v in database.items() if self._transformBinary(v)!=0}
+        mask = self._fullMask
+        # the bits above the lowest set bit; n & -n is the lowest set bit
+        sStepDatabase = {k: later for k, v in database.items() if v and (later := mask & ~(((v & -v) << 1) - 1))}
         
         return sStepDatabase
 
