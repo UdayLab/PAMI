@@ -25,7 +25,7 @@ python evaluation/check.py --solve
 The answers were computed from the definitions by the exact checker of `PAMI.agent`. `check.py --solve` finds them again with the algorithms of PAMI, which share no mining code with the checker.
 
 ## Who wrote the questions
-All questions were written by the authors of PAMI Agent-AI with the help of Claude, an AI assistant, and not by independent users. The questions of `2-everyday` and `3-new` were fixed before any model was run on them. Those of `3-new` were written after the results of the other two sets were known and after a first correction of the agent, but before the corrected agent was run on them. The checksum of the file with the 55 new questions was recorded at 14:17 JST on 29 December 2026: `643975b4ee33d365cd9a4f3dd9e148e96bd42e40f6079e8754ccc0c9294febd2`.
+All questions were written by Claude, an AI assistant that also helped to develop PAMI Agent-AI, at the request of the authors, and not by independent users. The questions of `2-everyday` and `3-new` were fixed before any model was run on them. Those of `3-new` were written after the results of the other two sets were known and after a first correction of the agent, but before the corrected agent was run on them. The checksum of the file with the 55 new questions was recorded at 14:17 JST on 29 December 2026: `643975b4ee33d365cd9a4f3dd9e148e96bd42e40f6079e8754ccc0c9294febd2`.
 
 ## Data
 - `retail` and `orders`: transactions 1 to 5,000 and 20,001 to 25,000 of Retail, the receipts of a Belgian supermarket (Brijs et al., 1999).
@@ -34,3 +34,11 @@ All questions were written by the authors of PAMI Agent-AI with the help of Clau
 - `air`: 1,846 hours of air pollution (PM2.5) at 40 sensors in Japan. The sensors have numbers in place of their locations.
 
 The timestamps, utilities and probabilities were added at random with fixed seeds, and the stories of the questions (orders, loans, points) are invented.
+
+## Add your own questions
+Questions from people who do not know the agent are especially welcome. Please write them **before** you look at the questions in this folder, in your own words, and say for each one:
+1. the question, as you would ask a colleague;
+2. the database, and what its lines and items mean;
+3. the kind of pattern and the thresholds that you had in mind, so that the right answer can be computed.
+
+Open an [issue](https://github.com/UdayLab/PAMI/issues) or a pull request with them.

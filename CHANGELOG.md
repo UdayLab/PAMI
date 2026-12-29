@@ -3,6 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **Questions and answers for the agent.** The folder [evaluation](evaluation/README.md) has 155 questions about pattern mining in natural language, their databases, the right answers of the 122 complete questions, and a program that compares patterns with them.
   - **A notebook for every algorithm.** Each of the 159 algorithms and 85 data generators, converters, statistics and plots has a notebook that opens in Google Colab: what it finds, an example that can be checked by hand, other thresholds, the parameters with their valid values, the steps and the references. `tools/docs/notebooks.py` writes them from the docstrings and runs them, except those for GPUs, whose expected results are shown as text and marked as not run. [notebooks/README.md](notebooks/README.md) lists all of them. The notebooks of earlier versions stay in their folders.
   - **A shorter way through the README.** Banner, badges, what PAMI Agent-AI is, the installation options and what each one adds, manuals for users, documentation for coders, a sample program, and menus of the website, the documentation and all notebooks.
   - **A start page with tabs.** The first page of the website answers six questions in tabs: Start, Use it, Agent-AI, Find my pattern, Help and Cite. Each tab has its own address, and the buttons of the README lead to them. Long parts of the README stay closed until the reader opens them.
