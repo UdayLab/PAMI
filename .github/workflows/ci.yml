@@ -140,7 +140,7 @@ jobs:
       # with the place where it hangs; -v names every test, also when the tests end early.
       - run: >-
           python -m pytest -p no:cacheprovider -v -rs --tb=short -o faulthandler_timeout=600
-          -o faulthandler_exit_on_first_timeout=true tests
+          -o faulthandler_exit_on_timeout=true tests
         timeout-minutes: 75
 
   minimal:
