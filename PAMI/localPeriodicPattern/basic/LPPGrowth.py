@@ -27,7 +27,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.localPeriodicPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
-from PAMI._thresholds import proportion as _proportion
+from PAMI._thresholds import commonUnit as _commonUnit, proportion as _proportion
 
 def _rowsOfBits(bits: int) -> List[int]:
     """
@@ -52,7 +52,7 @@ def _bitsOfRows(rows: List[int], size: int) -> int:
     return int.from_bytes(bytes(vector), 'little')
 
 
-def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPer: float, minDur: float) -> Set[Tuple[int, int]]:
+def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPer: float, minDur: float, unit: int = 1) -> Set[Tuple[int, int]]:
     """
     Periodic time-intervals (PTL) of a pattern from its timestamps (Fournier-Viger et al., Information Sciences 2020).
 
@@ -74,7 +74,7 @@ def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPe
     soPer = 0
     tsPre = stamps[0]
     for ts in stamps[1:]:
-        per = ts - tsPre
+        per = (ts - tsPre) * unit
         if start is None:
             if per > maxPer:
                 tsPre = ts
@@ -88,7 +88,7 @@ def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPe
             start = None
         tsPre = ts
     if start is not None:
-        soPer = max(0, soPer + tsMax - tsPre - maxPer)
+        soPer = max(0, soPer + (tsMax - tsPre) * unit - maxPer)
         if soPer > maxSoPer:
             if tsPre - start >= minDur:
                 PTL.add((start, tsPre))
@@ -441,6 +441,7 @@ class LPPGrowth(_ab._localPeriodicPatterns):
         self._maxPer = self.__convert(getattr(self, '_maxPerInput', self._maxPer))
         self._maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._maxSoPer))
         self._minDur = self.__convert(getattr(self, '_minDurInput', self._minDur))
+        self.__limits = _commonUnit(self._maxPer, self._maxSoPer)
         itemRows = {}
         for r, (_, items) in enumerate(rows):
             for item in items:
@@ -459,8 +460,8 @@ class LPPGrowth(_ab._localPeriodicPatterns):
         :rtype: set
         """
         times = self.__times
-        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._maxPer,
-                                      self._maxSoPer, self._minDur)
+        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self.__limits[1],
+                                      self.__limits[2], self._minDur, self.__limits[0])
 
     def __search(self, itemRows: Dict[str, List[int]]) -> None:
         """

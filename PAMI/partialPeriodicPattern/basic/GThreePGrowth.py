@@ -125,7 +125,7 @@ class _Tree(object):
                 currentNode = newNode
             else:
                 currentNode = currentNode.children[transaction[i]]
-        currentNode.timeStamps = currentNode.timeStamps + tid
+        currentNode.timeStamps.extend(tid)
 
     def _getConditionalPatterns(self, alpha, pattern) -> Tuple[list, list, dict]:
         """
@@ -161,7 +161,7 @@ class _Tree(object):
         :type nodeValue : node
         """
         for i in self.summaries[nodeValue]:
-            i.parent.timeStamps = i.parent.timeStamps + i.timeStamps
+            i.parent.timeStamps.extend(i.timeStamps)
             del i.parent.children[nodeValue]
 
     def _getTimeStamps(self, alpha) -> list:
@@ -216,9 +216,9 @@ class _Tree(object):
         for i in range(len(conditionalPatterns)):
             for j in conditionalPatterns[i]:
                 if j in data1:
-                    data1[j] = data1[j] + conditionalTimeStamps[i]
+                    data1[j].extend(conditionalTimeStamps[i])
                 else:
-                    data1[j] = conditionalTimeStamps[i]
+                    data1[j] = list(conditionalTimeStamps[i])
         # the periodic support of every item of the conditional database is computed and tested: each is a
         # candidate temp + [m]
         candidates = miner._candidatePatterns

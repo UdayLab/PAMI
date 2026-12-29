@@ -238,3 +238,15 @@ def proportion(value, size):
         if exact.denominator == 1:
             return float(exact.numerator)
     return product
+
+
+def commonUnit(*values):
+    """The smallest unit u for which every threshold times u is a whole number, and these whole numbers.
+
+    Durations that are added up along a pattern, such as the lability, are computed in 1/u of a time unit, so that no
+    rounding error of a proportional threshold can exceed the limit, as 5 * (1 - 0.8) = 1.0000000000000002 exceeds 1.
+    """
+    exact = [Fraction(value).limit_denominator(10 ** 9) if isinstance(value, float) and math.isfinite(value) else value
+             for value in values]
+    unit = math.lcm(*(value.denominator for value in exact if isinstance(value, (int, Fraction))))
+    return (unit, *(int(value * unit) if isinstance(value, (int, Fraction)) else value for value in exact))

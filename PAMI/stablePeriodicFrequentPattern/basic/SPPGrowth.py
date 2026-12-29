@@ -26,7 +26,7 @@ __copyright__ = """
 from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
-from PAMI._thresholds import proportion as _proportion
+from PAMI._thresholds import commonUnit as _commonUnit, proportion as _proportion
 
 
 def _countCandidates(tree, pattern, items):
@@ -86,6 +86,7 @@ class _Tree:
         self._maxPer = None
         self._maxLa = None
         self._last = None
+        self._unit = 1
 
     def addTransaction(self, transaction, tid):
         """
@@ -110,7 +111,7 @@ class _Tree:
                 currentNode = newNode
             else:
                 currentNode = currentNode.children[transaction[i]]
-        currentNode.timeStamps = currentNode.timeStamps + tid
+        currentNode.timeStamps.extend(tid)
 
     def getConditionalPatterns(self, alpha, pattern=()):
         """
@@ -157,7 +158,7 @@ class _Tree:
         """
 
         for i in self.summaries[nodeValue]:
-            i.parent.timeStamps = i.parent.timeStamps + i.timeStamps
+            i.parent.timeStamps.extend(i.timeStamps)
             del i.parent.children[nodeValue]
 
     def getTimeStamps(self, alpha):
@@ -184,14 +185,14 @@ class _Tree:
         tsList = sorted(timeStamps)
         laList = []
         for ts in tsList:
-            la = max(0, la + ts - previous - self._maxPer)
+            la = max(0, la + (ts - previous) * self._unit - self._maxPer)
             laList.append(la)
             previous = ts
-        la = max(0, la + self._last - previous - self._maxPer)
+        la = max(0, la + (self._last - previous) * self._unit - self._maxPer)
         laList.append(la)
 
         maxla = max(laList)
-        return len(timeStamps), maxla
+        return len(timeStamps), maxla if self._unit == 1 else maxla / self._unit
 
     def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps, pattern=()):
         """
@@ -210,9 +211,9 @@ class _Tree:
         for i in range(len(conditionalPatterns)):
             for j in conditionalPatterns[i]:
                 if j in data1:
-                    data1[j] = data1[j] + conditionalTimeStamps[i]
+                    data1[j].extend(conditionalTimeStamps[i])
                 else:
-                    data1[j] = conditionalTimeStamps[i]
+                    data1[j] = list(conditionalTimeStamps[i])
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
@@ -246,6 +247,7 @@ class _Tree:
             conditionalTree._store, conditionalTree._names = self._store, self._names
             conditionalTree._minSup, conditionalTree._maxPer = self._minSup, self._maxPer
             conditionalTree._maxLa, conditionalTree._last = self._maxLa, self._last
+            conditionalTree._unit = self._unit
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -523,16 +525,18 @@ class SPPGrowth(_ab._stablePeriodicFrequentPatterns):
             ts = int(transaction[0])
             for item in transaction[1:]:
                 if item not in self._sppList:
-                    la[item] = max(0, ts - self._maxPer)
+                    la[item] = max(0, ts * self._unit - self._scaledMaxPer)
                     self._sppList[item] = [1, la[item]]
                 else:
                     s = self._sppList[item][0] + 1
-                    la[item] = max(0, la[item] + ts - tidLast.get(item) - self._maxPer)
+                    la[item] = max(0, la[item] + (ts - tidLast.get(item)) * self._unit - self._scaledMaxPer)
                     self._sppList[item] = [s, max(la[item], self._sppList[item][1])]
                 tidLast[item] = ts
         for item in self._sppList:
-            la[item] = max(0, la[item] + self._last - tidLast[item] - self._maxPer)
+            la[item] = max(0, la[item] + (self._last - tidLast[item]) * self._unit - self._scaledMaxPer)
             self._sppList[item][1] = max(la[item], self._sppList[item][1])
+            if self._unit > 1:
+                self._sppList[item][1] /= self._unit
         self._recordCandidates((item,) for item in self._sppList)
         self._sppList = {k: v for k, v in self._sppList.items() if v[0] >= self._minSup and v[1] <= self._maxLa}
         self._sppList = {k: v for k, v in sorted(self._sppList.items(), key=lambda x: x[1][0], reverse=True)}
@@ -638,6 +642,8 @@ class SPPGrowth(_ab._stablePeriodicFrequentPatterns):
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
         self._maxLa = self._convert(self._maxLaInput)
+        self._unit, self._scaledMaxPer, maxLa = _commonUnit(self._maxPer, self._maxLa)
+        self._maxLa = maxLa / self._unit
         self._rankedUp = {}
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
@@ -646,7 +652,8 @@ class SPPGrowth(_ab._stablePeriodicFrequentPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         Tree._store, Tree._names = self._candidateStore(), self._rankedUp
-        Tree._minSup, Tree._maxPer, Tree._maxLa, Tree._last = self._minSup, self._maxPer, self._maxLa, self._last
+        Tree._minSup, Tree._maxPer, Tree._maxLa, Tree._last = self._minSup, self._scaledMaxPer, self._maxLa, self._last
+        Tree._unit = self._unit
         patterns = Tree.generatePatterns([])
         self._finalPatterns = {}
         for i in patterns:

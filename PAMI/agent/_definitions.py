@@ -22,7 +22,7 @@ import time
 from fractions import Fraction
 
 from PAMI import constraints
-from PAMI._thresholds import proportion
+from PAMI._thresholds import commonUnit, proportion
 from PAMI.agent._execute import canonicalParameters
 from PAMI.agent._profile import blankLinesAreTransactions
 
@@ -181,10 +181,11 @@ def periodicSupport(stamps, maxPer):
 
 def largestLability(stamps, last, maxPer):
     largest = lability = 0
+    unit, limit = commonUnit(maxPer)                            # in ints, so that no rounding error adds up
     for period in periods(stamps, last):
-        lability = max(0, lability + period - maxPer)
+        lability = max(0, lability + period * unit - limit)
         largest = max(largest, lability)
-    return largest
+    return largest if unit == 1 else largest / unit
 
 
 def periodicIntervals(stamps, maxPer):
@@ -200,17 +201,18 @@ def periodicIntervals(stamps, maxPer):
 
 def localIntervals(stamps, last, maxPer, maxSoPer, minDur):
     """[(start, end)] of the periodic time-intervals of a local periodic pattern."""
-    found, start, spill = [], None, maxSoPer
+    unit, perLimit, spillLimit = commonUnit(maxPer, maxSoPer)            # in ints, so that no rounding error adds up
+    found, start, spill = [], None, spillLimit
     for index, after in enumerate([*stamps[1:], last]):
         before = stamps[index]
         if start is None:
             # the last occurrence cannot open an interval, since no further one follows it
             if after - before <= maxPer and index < len(stamps) - 1:
-                start, spill = before, maxSoPer
+                start, spill = before, spillLimit
             else:
                 continue
-        spill = max(0, spill + after - before - maxPer)
-        if spill > maxSoPer:
+        spill = max(0, spill + (after - before) * unit - perLimit)
+        if spill > spillLimit:
             if before - start >= minDur:
                 found.append((start, before))
             start = None
