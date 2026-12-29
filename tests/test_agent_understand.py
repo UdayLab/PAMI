@@ -1,0 +1,113 @@
+"""How a request becomes a specification: what the model is told, and which answers are returned to it."""
+import json
+
+import pytest
+
+from PAMI.agent import PAMIAgent, Policy, _understand
+from PAMI.agent._providers import ModelProvider
+
+pytestmark = pytest.mark.pami_group("general")
+
+
+def spec(family, output="all", missing=(), **parameters):
+    return {"family": family, "output": output, "parameters": parameters, "missing": list(missing), "goal": None}
+
+
+class Script(ModelProvider):
+    """Gives the answers one after another and keeps what it was asked."""
+    name = "script"
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def structured(self, messages, schema, system=None, maxTokens=4096):
+        self.asked.append(messages)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return dict(answer, primary="runtime",
+                    parameters=[{"name": name, "value": value} for name, value in answer["parameters"].items()])
+
+
+@pytest.fixture
+def database(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PAMI_ACCEPT_TERMS", "yes")
+    path = tmp_path / "sales.txt"
+    path.write_text("bread\tmilk\nbread\tbutter\tmilk\nbread\tbutter\nbread\tmilk\tjam\nbread\tbutter\tmilk\n")
+    return path
+
+
+def mined(tmp_path, database, request, *answers, **options):
+    script = Script(*answers)
+    agent = PAMIAgent(provider=script, policy=Policy(autonomy="full"), folder=tmp_path / "experiments")
+    result = agent.run(request, database=str(database), **options)
+    return result, script, result.experiment.path("ledger.jsonl").read_text()
+
+
+def test_the_menu_has_the_thresholds_of_every_family():
+    from PAMI.agent._registry import compatible
+    menu = _understand.menu()
+    assert menu["partialPeriodicFrequentPattern"]["thresholds"]["all"] == ["maxPer", "minPR", "minSup"]
+    for family, item in menu.items():
+        for output, names in item["thresholds"].items():
+            assert set(names) == {name for entry in compatible(family, output) for name in entry["thresholds"]}
+
+
+@pytest.mark.parametrize("wrong, words", [
+    (spec("partialPeriodicPattern", minPS=20, maxPer=4, minPR=0.8), "has no threshold minPR"),
+    (spec("highUtilityPattern", minUtil=10, minSup=90), "has no threshold minSup"),
+    (spec("partialPeriodicFrequentPattern", minSup=12, maxPer=200), "needs minPR"),
+    (spec("highUtilityPattern", "maximal", minUtil=10), "has no output maximal")])
+def test_what_no_algorithm_can_run_is_named(wrong, words):
+    assert words in "; ".join(_understand.problems(wrong))
+
+
+@pytest.mark.parametrize("right", [
+    spec("partialPeriodicFrequentPattern", minSup=12, maxPer=200, minPR=0.5),
+    spec("partialPeriodicFrequentPattern", missing=["minPR"], minSup=12, maxPer=200),
+    dict(spec("frequentPattern"), goal={"minPatterns": 10, "maxPatterns": 20}),
+    spec("frequentPattern", "topk", k=5)])
+def test_a_specification_that_fits_or_says_what_is_missing_has_no_problem(right):
+    assert _understand.problems(right) == []
+
+
+def test_a_threshold_that_the_request_does_not_state_is_questioned():
+    asked = spec("correlatedPattern", minSup=1200, minAllConf=0.9)
+    assert len(_understand.unstated(asked, "Groups in at least 1,200 rows")) == 1
+    assert not _understand.unstated(asked, "Groups in at least 1,200 rows, 90% of them")
+    assert not _understand.unstated(asked, "Groups in at least 1200 rows and nine tenths of them")
+
+
+def test_a_wrong_threshold_is_corrected_by_the_model(tmp_path, database):
+    result, script, ledger = mined(tmp_path, database, "What is bought together in at least 3 receipts?",
+                                   spec("frequentPattern", minSup=3, minPR=0.5), spec("frequentPattern", minSup=3))
+    assert result.state == "COMPLETED" and result.spec["parameters"] == {"minSup": 3}
+    assert len(script.asked) == 2 and "has no threshold minPR" in script.asked[1][-1]["content"]
+    assert '"correction"' in ledger
+
+
+def test_a_right_answer_is_asked_for_only_once(tmp_path, database):
+    result, script, ledger = mined(tmp_path, database, "What is bought together in at least 3 receipts?",
+                                   spec("frequentPattern", minSup=3))
+    assert result.state == "COMPLETED" and len(script.asked) == 1 and '"correction"' not in ledger
+    assert "minPR" in json.dumps(script.asked[0]) and "bread" not in json.dumps(script.asked[0])
+
+
+def test_the_corrections_end_and_nothing_wrong_is_run(tmp_path, database):
+    wrong = spec("frequentPattern", minSup=3, minPR=0.5)
+    result, script, _ = mined(tmp_path, database, "Bought together in at least 3 receipts?", *[wrong] * 9)
+    assert result.state == "REQUIRES_USER_INPUT" and "minPR" in result.reason
+    assert len(script.asked) == 1 + _understand.CORRECTIONS
+
+
+def test_a_failed_correction_keeps_the_first_answer(tmp_path, database):
+    result, _, _ = mined(tmp_path, database, "What is bought together often?", spec("frequentPattern", minSup=3),
+                         RuntimeError("no answer"))
+    assert result.state == "COMPLETED" and result.spec["parameters"] == {"minSup": 3}
+
+
+def test_thresholds_of_the_user_are_not_questioned(tmp_path, database):
+    result, script, _ = mined(tmp_path, database, "What is bought together?", spec("frequentPattern"),
+                              parameters={"minSup": 3})
+    assert result.state == "COMPLETED" and len(script.asked) == 1
