@@ -58,6 +58,8 @@ class visualizeFuzzyPatterns:
 
     Examples
     --------
+    >>> _ = open("spatialPatterns.txt", "w").write(
+    ...     "Point(139.93 37.49)\\tPoint(140.47 37.76):12\\nPoint(140.10 36.08):9\\n")
     >>> from PAMI.extras.graph.visualizeFuzzyPatterns import visualizeFuzzyPatterns
     >>> visualizeFuzzyPatterns("spatialPatterns.txt", 10).visualize(width=1000, height=900)  # doctest: +SKIP
 

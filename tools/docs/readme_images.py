@@ -155,7 +155,7 @@ def quickStart():
     import contextlib
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    program = re.search(r"## Quick start.*?```python\n(.*?)```", readme, re.S).group(1).rstrip()
+    program = re.search(r"## A sample program.*?```python\n(.*?)```", readme, re.S).group(1).rstrip()
     output = io.StringIO()
     folder = os.getcwd()
     with tempfile.TemporaryDirectory() as empty, contextlib.redirect_stdout(output):
