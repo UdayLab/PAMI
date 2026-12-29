@@ -104,6 +104,8 @@ def _imported(path):
 def _needs(path):
     """The first optional package of NEEDS that a module needs."""
     imported = _imported(path)
+    if "extras" in path.parts and re.search(r"\b(?:to|read)_parquet\(", path.read_text(encoding="utf-8")):
+        imported.add("pyarrow")                              # pandas needs it for these files
     return next((name for name in NEEDS if name in imported), None)
 
 
