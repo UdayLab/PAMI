@@ -24,9 +24,13 @@ import types
 import numpy as np
 import tempfile
 
-CACHE = os.environ.get("PAMI_CUDASHIM_CACHE") or os.path.join(tempfile.gettempdir(), "pami_cudashim_%d" % os.getuid())
+CACHE = os.environ.get("PAMI_CUDASHIM_CACHE") or os.path.join(tempfile.gettempdir(), "pami_cudashim_%s" % getattr(os, "getuid", os.getpid)())
 
 SHIM = r'''
+#ifdef __APPLE__             /* macOS declares ucontext only for _XOPEN_SOURCE, which hides the rest without the other */
+#define _XOPEN_SOURCE 700
+#define _DARWIN_C_SOURCE
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
