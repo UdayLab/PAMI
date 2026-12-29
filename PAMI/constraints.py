@@ -326,6 +326,8 @@ OVERRIDES = {
     # the graph miners open the file by its name, whereas PositionMining reads a table from a file or a URL
     ("Muse", "iFile"): Rule("localFile"), ("GSpan", "iFile"): Rule("localFile"),
     ("TKG", "iFile"): Rule("localFile"), ("PositionMining", "iFile"): Rule("fileOrUrl"),
+    # Spark reads the file itself
+    ("parallelPFPGrowth", "iFile"): Rule("fileOrUrl"), ("parallel3PGrowth", "iFile"): Rule("fileOrUrl"),
 }
 
 #: The rules of the arguments of ``mine()``, by class name, for the algorithms whose ``mine()`` takes arguments other

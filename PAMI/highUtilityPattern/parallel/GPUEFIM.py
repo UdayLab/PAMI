@@ -399,6 +399,8 @@ class GPUEFIM(_TabularPatternMiner):
         indexesStart.pop()
 
         self._items = cp.array(items, dtype=np.uint32)
+        if sum(map(int, utils)) >= 2 ** 32:
+            raise OverflowError('the total utility of the database must stay below 2**32 (32-bit counters)')
         self._utils = cp.array(utils, dtype=np.uint32)
         self._indexesStart = cp.array(indexesStart, dtype=np.uint32)
         self._indexesEnd = cp.array(indexesEnd, dtype=np.uint32)

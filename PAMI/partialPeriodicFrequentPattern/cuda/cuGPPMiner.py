@@ -499,7 +499,7 @@ class cuGPPMiner(partialPeriodicPatterns):
                                   values, np.uint32(self._arraySize),
                                   newKeys, np.uint32(numberOfKeys), np.uint32(keySize),
                                   period, support,
-                                  np.uint32(int(self._maxPer)), np.uint32(self._maxTS),
+                                  np.uint32(min(int(self._maxPer), 0xFFFFFFFF)), np.uint32(self._maxTS),
                                   self._timeStamps
                               )
       )
