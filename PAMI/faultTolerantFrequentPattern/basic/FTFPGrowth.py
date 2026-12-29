@@ -337,7 +337,7 @@ class FTFPGrowth(_fp._faultTolerantFrequentPatterns):
         items are added, a pattern that fails the check has no fault-tolerant frequent superset.
         """
         mask = presentCount >= length - self._faultTolerance
-        return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
+        return all(_np.count_nonzero(matrix[:, column] & mask) >= self._itemSup for column in columns)
 
     def mine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns from the input database.
@@ -387,7 +387,7 @@ class FTFPGrowth(_fp._faultTolerantFrequentPatterns):
                             keep.setdefault(tuple(items[col] for col in prefix + [x]), None)
                     newCount = presentCount + matrix[:, x]
                     length = len(prefix) + 1
-                    support = int((newCount >= length - c).sum())
+                    support = int(_np.count_nonzero(newCount >= length - c))
                     if support < minSup or not self._itemSupported(prefix + [x], newCount, length, matrix):
                         continue  # downward closure: no superset of this itemset can be frequent
                     prefix.append(x)

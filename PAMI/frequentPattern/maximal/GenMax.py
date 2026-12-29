@@ -300,7 +300,11 @@ class GenMax(TextSaveMixin, FrequentPatternMiner):
                 else:
                     setXY = setX & setY
                     supportXY = size(setXY)
-                if supportXY >= minSup:
+                if supportXY == supportX:          # y occurs wherever the pattern does: every maximal superset has it
+                    pattern += (y,)
+                    mask |= 1 << y
+                    union |= 1 << y
+                elif supportXY >= minSup:
                     children.append((y, supportXY, setXY))
                     union |= 1 << y
             if _subsumed(union, local):

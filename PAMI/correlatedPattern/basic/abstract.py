@@ -26,6 +26,7 @@ from urllib.request import urlopen as _urlopen
 import sys as _sys
 import math as _math
 from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
+from PAMI._thresholds import number as _number
 
 
 class _correlatedPatterns(_TabularPatternMiner):
@@ -103,7 +104,7 @@ class _correlatedPatterns(_TabularPatternMiner):
         self._minSup = minSup
         # the user's minSup; mine() converts it again at every run, so that a float is not scaled twice
         self._minSupInput = minSup
-        self._minAllConf = minAllConf
+        self._minAllConf = _number(minAllConf)            # a str is read as a number
         self._finalPatterns = {}
         self._oFile = str()
         self._memoryRSS = float()

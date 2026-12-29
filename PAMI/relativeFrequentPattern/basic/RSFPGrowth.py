@@ -60,6 +60,7 @@ class _Node:
         self.counter = 1
         self.parent = None
         self.child = []
+        self.childOf = {}
         self.nodeLink = None
 
     def getChild(self, itemName: int) -> Union[None, '_Node']:
@@ -72,10 +73,7 @@ class _Node:
         :rtype: None or Node
 
         """
-        for i in self.child:
-            if i.itemId == itemName:
-                return i
-        return None
+        return self.childOf.get(itemName)
 
 
 class _Tree:
@@ -131,6 +129,7 @@ class _Tree:
                 newNode.itemId = i
                 newNode.parent = current
                 current.child.append(newNode)
+                current.childOf[i] = newNode
                 self.fixNodeLinks(i, newNode)
                 current = newNode
             else:
@@ -184,12 +183,7 @@ class _Tree:
         :return: None
         """
         # the frequentPatternTree always maintains the header table to start the mining from leaf nodes
-        t1 = []
-        for x, y in __mapSupport.items():
-            if y >= minSup:
-                t1.append(x)
-        __itemSetBuffer = [k for k, v in sorted(__mapSupport.items(), key=lambda _x: _x[1], reverse=True)]
-        self.headerList = [i for i in t1 if i in __itemSetBuffer]
+        self.headerList = [x for x, y in __mapSupport.items() if y >= minSup]
 
     def addPrefixPath(self, prefix: List['_Node'], __mapSupportBeta: Dict[int, int], minSup: float) -> None:
         """
@@ -216,6 +210,7 @@ class _Tree:
                     newNode.parent = current
                     newNode.counter = pathCount
                     current.child.append(newNode)
+                    current.childOf[pathItem.itemId] = newNode
                     current = newNode
                     self.fixNodeLinks(pathItem.itemId, newNode)
                 else:
@@ -728,10 +723,10 @@ class RSFPGrowth(_ab._frequentPatterns):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(self._itemFrame(), outFile, fileFormat)
             return
         self.__oFile = outFile
-        with open(self.__oFile, 'w+') as writer:
+        with open(self.__oFile, 'w+', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():
                 pattern = str()
                 for i in x:

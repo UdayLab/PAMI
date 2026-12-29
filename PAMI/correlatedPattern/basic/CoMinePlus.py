@@ -482,7 +482,8 @@ class CoMinePlus(_ab._correlatedPatterns):
             # an item j with sup(j) > sup(item) / minAllConf cannot form a correlated pattern with item, since
             # allConf({item, j}) <= sup(item) / sup(j) < minAllConf
             if self._minAllConf > 0:
-                bound = max(itemNode[item][1] / self._minAllConf, self._minSup)
+                # the quotient is rounded: the margin keeps an item whose allConf equals minAllConf
+                bound = max(itemNode[item][1] / self._minAllConf * (1 + 1e-12), self._minSup)
             else:
                 bound = float("inf")
             nroot = _Node([item], 0, None)

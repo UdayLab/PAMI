@@ -1341,6 +1341,9 @@ def convertDatabase(iFile, oFile, databaseType='transactional', sep='\t', fileFo
     if databaseType not in databaseSchemas:
         raise ValueError("Unknown database type '%s'. The supported database types are: %s"
                          % (databaseType, ', '.join(databaseSchemas)))
+    if databaseType == 'transactional':             # an item may hold a colon, which separates no section here
+        convertTransactionalDatabase(iFile, oFile, sep, fileFormat)
+        return
     with openDatabase(iFile, sep) as f:
         records = [_lineToRecord(line, databaseSchemas[databaseType], sep) for line in f]
     writeDatabase(records, oFile, databaseType, fileFormat, sep)

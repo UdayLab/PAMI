@@ -218,6 +218,7 @@ class CPPG(_ab._coveragePatterns):
        $ python -m PAMI.coveragePattern.basic.CPPG inputFile outputFile minRF minCS maxOR [sep]
     """
     _resultsTitle = 'Total number of Coverage Patterns'
+    _frameStyle = 'key'           # the keys join the items by a space already
     _startTime = float()
     _endTime = float()
     _minRF = str()
@@ -364,7 +365,7 @@ class CPPG(_ab._coveragePatterns):
             self._recordCandidate(tuple(prefix + [item]))
             support = self._mapSupport[item]
             gain = newCover.get(item, 0)
-            if support - gain <= self._maxOR * support:
+            if (support - gain) / support <= self._maxOR:
                 pattern = prefix + [item]
                 if (coverage + gain) / len(self._Database) >= self._minCS:
                     self._finalPatterns[" ".join(pattern)] = coverage + gain
@@ -451,8 +452,8 @@ class CPPG(_ab._coveragePatterns):
             self._memoryRSS = process.memory_info().rss
             print("Coverage patterns were generated successfully using CPPG algorithm")
             return
-        if not (0 <= self._minRF <= 1 and 0 <= self._minCS <= 1 and 0 <= self._maxOR <= 1):
-            raise Exception("Please enter the constraints in range between 0 to 1")
+        if not (0 <= self._minRF and 0 <= self._minCS and 0 <= self._maxOR <= 1):
+            raise ValueError("minRF and minCS must not be negative, and maxOR must lie between 0 and 1")
         generatedItems, pfList = self._coverageOneItem()
         self._mapSupport = {k: len(v) for k, v in generatedItems.items()}
         self._finalPatterns = {k: v for k, v in self._mapSupport.items() if v / len(self._Database) >= self._minCS}
