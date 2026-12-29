@@ -205,7 +205,11 @@ class PositionMining(_TabularPatternMiner):
 
     def readData(self):
         """Read the input table into ``_data``, one row per sequence."""
-        df=_dbIO.readDataFrame(self._dataPath)
+        # a sequence is text: 001 and NA must not become a number or a missing value
+        text = _dbIO.isTextFile(self._dataPath)
+        df=_dbIO.readDataFrame(self._dataPath, **({'dtype': str, 'keep_default_na': False} if text else {}))
+        if df.shape[1] < 2:
+            raise ValueError("PositionMining needs a table of two columns, the name and the sequence, separated by a comma")
         vals=df.values
         self._seqPrefixes = {}
         # prev=0
@@ -340,15 +344,16 @@ class PositionMining(_TabularPatternMiner):
         :type length: positive integer
         """
         # a pattern may be joined with itself, e.g. A with A into AA, or AA with AA into AAA
+        byPrefix = {}
+        for seq2, positions in db.items():
+            byPrefix.setdefault(seq2[:-1], []).append((seq2[-1], {i - 1 for i in positions}))
         for seq1 in db:
-            for seq2 in db:
-                if length == 1 or seq1[1:] == seq2[:-1]:
-                    word = seq1 + seq2[-1]
-                    self._recordCandidate(word)
-                    minus_1 = {i - 1 for i in db[seq2]}
-                    positions = db[seq1].intersection(minus_1)
-                    if len(positions) >= self._minSup:
-                        self._table[length + 1].update({word: positions})
+            for last, minus_1 in byPrefix.get(seq1[1:], ()):
+                word = seq1 + last
+                self._recordCandidate(word)
+                positions = db[seq1] & minus_1
+                if len(positions) >= self._minSup:
+                    self._table[length + 1][word] = positions
 
     def _mineNextCandidates(self):
         """

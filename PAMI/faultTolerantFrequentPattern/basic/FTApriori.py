@@ -341,7 +341,7 @@ class FTApriori(_ab._faultTolerantFrequentPatterns):
         level: List[Tuple[int, ...]] = []
         for j in range(len(items)):
             presentCount = matrix[:, j]
-            support = int((presentCount >= 1 - c).sum())
+            support = int(_np.count_nonzero(presentCount >= 1 - c))
             if support >= minSup:
                 level.append((j,))
                 allFrequent[(j,)] = support
@@ -370,7 +370,7 @@ class FTApriori(_ab._faultTolerantFrequentPatterns):
                                for idx in range(len(candidate))):
                             continue
                         presentCount = countA + matrix[:, candidate[-1]]
-                        support = int((presentCount >= len(candidate) - c).sum())
+                        support = int(_np.count_nonzero(presentCount >= len(candidate) - c))
                         if support >= minSup and self._itemSupported(candidate, presentCount, len(candidate), matrix):
                             nextLevel.append(candidate)
                             allFrequent[candidate] = support
@@ -388,7 +388,7 @@ class FTApriori(_ab._faultTolerantFrequentPatterns):
         items are added, a pattern that fails the check has no fault-tolerant frequent superset.
         """
         mask = presentCount >= length - self._faultTolerance
-        return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
+        return all(_np.count_nonzero(matrix[:, column] & mask) >= self._itemSup for column in columns)
 
     def mine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns from the input database.

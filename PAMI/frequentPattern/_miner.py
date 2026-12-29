@@ -300,10 +300,10 @@ class TextSaveMixin:
             frame of :meth:`getPatternsAsDataFrame`.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.savePatterns({tuple(self._items(k)): v for k, v in self._finalPatterns.items()}, outFile, fileFormat)
             return
         self._oFile = outFile
-        with open(outFile, 'w') as writer:
+        with open(outFile, 'w', encoding='utf-8') as writer:
             for key, support in self._finalPatterns.items():
                 writer.write('\t'.join(self._items(key)) + ':' + str(support) + ' \n')
 

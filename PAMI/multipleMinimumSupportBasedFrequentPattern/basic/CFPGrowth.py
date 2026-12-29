@@ -486,6 +486,10 @@ class CFPGrowth(_fp._frequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
+                    if not temp:
+                        continue
+                    if len(temp) != 2:
+                        raise ValueError(f'CFPGrowth: a line of MIS must hold an item and its minimum support, but {line!r} was read')
                     self._MISValues[temp[0]] = temp[1]
             else:
                 try:
@@ -494,6 +498,10 @@ class CFPGrowth(_fp._frequentPatterns):
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
+                            if not temp:
+                                continue
+                            if len(temp) != 2:
+                                raise ValueError(f'CFPGrowth: a line of MIS must hold an item and its minimum support, but {line!r} was read')
                             self._MISValues[temp[0]] = temp[1]
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
@@ -535,8 +543,8 @@ class CFPGrowth(_fp._frequentPatterns):
         # items without an MIS value are ignored, and items below the least MIS cannot be in a frequent pattern
         # the support of every item with an MIS value is computed and tested in the first scan
         self._recordCandidates((k,) for k in self.__mapSupport if k in self._MISValues)
-        self.__mapSupport = {k: v for k, v in self.__mapSupport.items()
-                             if k in self._MISValues and v >= min(self._MISValues.values())}
+        least = min(self._MISValues.values())
+        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if k in self._MISValues and v >= least}
         # for x, y in self.__mapSupport.items():
         #     print(x, y)
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
@@ -558,7 +566,7 @@ class CFPGrowth(_fp._frequentPatterns):
             # an item repeated in a transaction is counted once
             tr = list(dict.fromkeys(tr))
             for i in range(len(tr)):
-                if tr[i] in itemSet:
+                if tr[i] in self.__rank:
                     list2.append(self.__rank[tr[i]])
             if len(list2) >= 1:
                 list2.sort()

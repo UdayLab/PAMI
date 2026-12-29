@@ -332,9 +332,9 @@ def _fromDataFrame(dataFrame, sep, algorithm=None, shown=None):
 
 def _readText(source, sep):
     if isinstance(source, str):
-        with open(source, 'r', encoding='utf-8') as f:
+        with open(source, 'r', encoding='utf-8-sig') as f:
             return [_textTransaction(line, sep) for line in f]
-    return [_textTransaction(line.decode('utf-8'), sep) for line in source]
+    return [_textTransaction(line.decode('utf-8-sig'), sep) for line in source]
 
 
 def _readParquet(source, sep, algorithm=None, shown=None):
@@ -946,7 +946,7 @@ def openDatabase(iFile, sep='\t'):
         return _io.StringIO(''.join([line + '\n' for line in _frameToLines(iFile, sep)]))
     fileFormat = getFileFormat(iFile)
     if fileFormat in textFormats:
-        return open(iFile, 'r', encoding='utf-8')
+        return open(iFile, 'r', encoding='utf-8-sig')              # without the byte order mark of Excel or Notepad
     if not _os.path.isfile(iFile):
         raise FileNotFoundError("File Not Found: %s" % iFile)
     return _io.StringIO(''.join([line + '\n' for line in _nativeLines(fileFormat, iFile, sep)]))
@@ -1293,6 +1293,9 @@ def convertDatabase(iFile, oFile, databaseType='transactional', sep='\t', fileFo
     if databaseType not in databaseSchemas:
         raise ValueError("Unknown database type '%s'. The supported database types are: %s"
                          % (databaseType, ', '.join(databaseSchemas)))
+    if databaseType == 'transactional':             # an item may hold a colon, which separates no section here
+        convertTransactionalDatabase(iFile, oFile, sep, fileFormat)
+        return
     with openDatabase(iFile, sep) as f:
         records = [_lineToRecord(line, databaseSchemas[databaseType], sep) for line in f]
     writeDatabase(records, oFile, databaseType, fileFormat, sep)

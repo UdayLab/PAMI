@@ -3,6 +3,15 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **Frequent, correlated and coverage miners, and shared code, after a review of the package.**
+    - `save()` as parquet, feather, json, jsonl or xlsx keeps items that hold a space, such as `Point(145.65 43.35)`; they were split. Text files are written in UTF-8 on every system.
+    - CoMinePlus keeps a pattern whose all-confidence equals `minAllConf`, and CPPG one whose overlap ratio equals `maxOR`.
+    - A proportion that was computed from a support, such as `minSup=15/29`, stands for this support. A ratio may be given as text, such as `'0.5'` and `'50%'`.
+    - PositionMining reads sequences as text: `001` became `1`, and `NA` a missing value. MSECLAT strips the items of a data frame. `convertDatabase` keeps what follows a colon. A file with a byte order mark is read without the mark.
+    - lift and leverage count the empty lines of `dbFile`, as the miners do.
+    - FAE no longer tests exponentially many candidates if many supports are equal, and GenMax finds patterns of more than a thousand items.
+    - Empty lines in a file of minimum supports are ignored. A list given as the database raises a `TypeError`; most miners found nothing. A binary file with one column may have a name with a space.
+    - Faster with the same patterns, on examples: CorrelatedECLAT up to 40 times, CFPGrowth, CFPGrowthPlus, MSECLAT, FAE and PositionMining 2 to 8 times, the fault-tolerant miners 1.6 to 2.6 times.
   - **CertiPAMI.** The framework inside `PAMI.agent` has a name, CertiPAMI (Certified PAttern MIning), and a page on the website that explains it with a figure, an example and its limits. The software is still called PAMI Agent-AI, and no command changes.
   - **A request is read twice, and the data decide.** `PAMI.agent` lets the language model read a request at once and, after the scheme of ReAct, in steps, in which it reads definitions and tries specifications on the database. If the two readings differ, PAMI looks for patterns that only one of them returns, and the model judges these cases instead of two definitions, in both orders. The nearest other definition is tested in the same way. Every condition and every number of the request must have its place in the specification. Whatever stays unclear is a question to the user and no answer. The model sees counts and measures, but no items and no rows. `Policy(explore=False)` or `--read-once` reads the request once, with about a third of the calls.
   - **Conditions in a request.** A request may say which patterns to show: with or without certain items, with a minimum or maximum number of items, or only the strongest ones, as in "which products are bought together with bread" or "the ten most frequent pairs". `PAMI.agent` finds and checks the complete result first and selects then, so that the certificate still covers everything. In a specification, this is `conditions`, with `items`, `minLength`, `maxLength` and `top`.
