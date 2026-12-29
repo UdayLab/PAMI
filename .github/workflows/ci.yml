@@ -135,7 +135,13 @@ jobs:
           python-version: '3.11'
           conda-remove-defaults: true
       - run: pip install -e . --no-deps --no-build-isolation
-      - run: python -m pytest -p no:cacheprovider -q -rs tests
+      # The limit is on the step: a job that reaches its own limit counts as cancelled, which continue-on-error does not
+      # cover, so that the run and the badge of the README would fail. A test that hangs for ten minutes ends the tests
+      # with the place where it hangs; -v names every test, also when the tests end early.
+      - run: >-
+          python -m pytest -p no:cacheprovider -v -rs --tb=short -o faulthandler_timeout=600
+          -o faulthandler_exit_on_first_timeout=true tests
+        timeout-minutes: 75
 
   minimal:
     name: minimal dependencies
