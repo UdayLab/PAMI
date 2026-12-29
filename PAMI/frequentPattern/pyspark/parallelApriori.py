@@ -348,9 +348,10 @@ class parallelApriori(_ab._frequentPatterns):
         :return: frequent items which length is 1
         :rtype: dict
         """
+        minSup = self._minSup                    # local: a closure must not pickle self
         frequentItems = dict(database.flatMap(lambda x: [(item, 1) for item in x])
                              .reduceByKey(lambda x, y: x + y)
-                             .filter(lambda c: c[1] >= self._minSup)
+                             .filter(lambda c: c[1] >= minSup)
                              .collect())
         self._recordCandidates((item,) for item in database.flatMap(lambda row: row).distinct().collect())
         return frequentItems
@@ -367,14 +368,15 @@ class parallelApriori(_ab._frequentPatterns):
         # Get candidate patterns that length is 2
         candidates = [tuple(sorted(pair)) for pair in _ab._c(frequentItems.keys(), 2)]
         length = 3
+        minSup, mapper = self._minSup, self._Mapper        # locals: a closure must not pickle self
         while len(candidates) != 0:
             # if each itemset of candidates is in each transaction, then create (itemset,1)
             self._recordCandidates(candidates)
-            mappedDatabase = database.flatMap(lambda transaction: self._Mapper(transaction, candidates))
+            mappedDatabase = database.flatMap(lambda transaction: mapper(transaction, candidates))
 
             # aggregate the values by key by reduceByKey() method
             frequentPatterns = dict(
-                mappedDatabase.reduceByKey(lambda x, y: x + y).filter(lambda c: c[1] >= self._minSup).collect())
+                mappedDatabase.reduceByKey(lambda x, y: x + y).filter(lambda c: c[1] >= minSup).collect())
             self._finalPatterns.update(frequentPatterns)
             candidates = self._genCandidateItemsets(list(frequentPatterns.keys()), length)
             length += 1
@@ -420,39 +422,41 @@ class parallelApriori(_ab._frequentPatterns):
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
         self._iFile = _storage.normalize(self._iFile)
         sc, createdContext = _storage.sparkContext("parallelApriori", None, [self._iFile])
-        # sc.addFile("file:///home/hadoopuser/Spark_code/abstract.py")
+        try:
+            # sc.addFile("file:///home/hadoopuser/Spark_code/abstract.py")
 
-        # read database from iFile
-        # the closures of this run pickle self: the patterns of an earlier run must not be part of it
-        self._finalPatterns = {}
-        sep = self._sep
-        # items are kept as strings (as by the other miners), so that items that are not integers can be mined
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            _dbIO.checkColumns(self._iFile, 'parallelApriori', 'transactional')
-            # a column Transactions of lists of items, or of strings of items separated by sep
-            rows = self._iFile['Transactions'].tolist() if 'Transactions' in self._iFile.columns else []
-            rows = [{str(y) for y in (x if isinstance(x, (list, tuple, set, frozenset)) else str(x).split(sep))
-                     if str(y).strip()} for x in rows]
-            database = sc.parallelize(rows, max(1, int(self._numPartitions)))
-        else:
-            database = sc.textFile(self._iFile, self._numPartitions).map(
-                lambda x: {y for y in x.rstrip().split(sep) if y})
-        self._lno = database.count()
-        # Calculating minSup as a percentage, from the value given by the user (a second run must not convert the
-        # converted value again)
-        self._minSup = self._convert(self._minSupInput)
+            # read database from iFile
+            # the closures of this run pickle self: the patterns of an earlier run must not be part of it
+            self._finalPatterns = {}
+            sep = self._sep
+            # items are kept as strings (as by the other miners), so that items that are not integers can be mined
+            if isinstance(self._iFile, _ab._pd.DataFrame):
+                _dbIO.checkColumns(self._iFile, 'parallelApriori', 'transactional')
+                # a column Transactions of lists of items, or of strings of items separated by sep
+                rows = self._iFile['Transactions'].tolist() if 'Transactions' in self._iFile.columns else []
+                rows = [{str(y) for y in (x if isinstance(x, (list, tuple, set, frozenset)) else str(x).split(sep))
+                         if str(y).strip()} for x in rows]
+                database = sc.parallelize(rows, max(1, int(self._numPartitions)))
+            else:
+                database = sc.textFile(self._iFile, self._numPartitions).map(
+                    lambda x: {y for y in map(str.rstrip, x.split(sep)) if y})
+            self._lno = database.count()
+            # Calculating minSup as a percentage, from the value given by the user (a second run must not convert the
+            # converted value again)
+            self._minSup = self._convert(self._minSupInput)
 
-        oneFrequentItems = self._genFrequentItems(database)
-        self._finalPatterns = oneFrequentItems
-        self._getAllFrequentPatterns(database, oneFrequentItems)
+            oneFrequentItems = self._genFrequentItems(database)
+            self._finalPatterns = oneFrequentItems
+            self._getAllFrequentPatterns(database, oneFrequentItems)
 
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Frequent patterns were generated successfully using Parallel Apriori algorithm")
-        if createdContext:
-            sc.stop()
+            self._endTime = _ab._time.time()
+            process = _ab._psutil.Process(_ab._os.getpid())
+            self._memoryUSS = process.memory_full_info().uss
+            self._memoryRSS = process.memory_info().rss
+            print("Frequent patterns were generated successfully using Parallel Apriori algorithm")
+        finally:
+            if createdContext:
+                sc.stop()
 
 
 if __name__ == "__main__":

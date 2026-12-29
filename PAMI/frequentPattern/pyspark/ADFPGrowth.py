@@ -214,10 +214,10 @@ class _frequentPatterns(_ABC):
 # ======================================================================================================================
 
 def _parseLine(line, sep):
-    """Converts one line "item1<sep>item2..." into a list of distinct items. Returns None for an empty line."""
+    """Converts one line "item1<sep>item2..." into a list of distinct items, which is empty for an empty line."""
     items = [t.strip() for t in line.strip().split(sep)]
     items = list(dict.fromkeys(t for t in items if t))
-    return items or None
+    return items
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1595,14 +1595,14 @@ def _javaQuote(sep):
 def _sqlItemsFrame(spark, path, sep):
     """
     Text database as a DataFrame with one column items (array<string>): every line is split at sep in the JVM, the
-    items are trimmed, empty items and duplicates are dropped and empty transactions are removed, as _parseLine does
-    in Python.
+    items are trimmed, and empty items and duplicates are dropped, as _parseLine does in Python. An empty
+    transaction stays: it holds no item, but it counts for a minSup that is a proportion of the database.
     """
     from pyspark.sql import functions as F
     line = F.regexp_replace('value', '^\\s+|\\s+$', '')
     items = F.array_distinct(F.filter(F.transform(F.split(line, _javaQuote(sep)), lambda x: F.trim(x)),
                                       lambda x: x != F.lit('')))
-    return spark.read.text(path).select(items.alias('items')).where(F.size('items') > 0)
+    return spark.read.text(path).select(items.alias('items'))
 
 
 def _sqlItemScan(txFrame, minSup, allItems=None):
@@ -1776,7 +1776,7 @@ def _sumCostTables(rows, n):
     for blob in rows.column('stats').to_pylist():
         a = _np.frombuffer(blob, dtype=_np.int64)
         total = a.copy() if total is None else total + a
-    if total is None:
+    if total is None or not n:
         return {}
     total = total.reshape(-1, n)
     k = total.shape[0]
@@ -1934,6 +1934,19 @@ def _deletePath(sc, path):
     fs = p.getFileSystem(sc._jsc.hadoopConfiguration())
     if fs.exists(p):
         fs.delete(p, True)
+
+
+def _clearOutputDir(sc, path):
+    """Deletes the output of an earlier run in outputDir; refuses a directory that holds anything else."""
+    hadoopPath = sc._jvm.org.apache.hadoop.fs.Path(path)
+    fs = hadoopPath.getFileSystem(sc._jsc.hadoopConfiguration())
+    if fs.exists(hadoopPath):
+        names = [status.getPath().getName() for status in fs.listStatus(hadoopPath)]
+        other = [name for name in names if not name.startswith(('round-', 'split-', '_arrow-round-', 'singles', '.'))]
+        if other:
+            raise ValueError("outputDir %r holds files of another origin (%s), which would be deleted; give a new or "
+                             "empty directory" % (path, ', '.join(sorted(other)[:3])))
+    _deletePath(sc, path)
 
 
 def _number(text):
@@ -2097,7 +2110,7 @@ def _rowToItems(values, mode, sep):
     else:                                                        # wide
         items = values
     items = _cleanItems(items)
-    return items or None
+    return items
 
 
 def _rowsToTransactions(rdd, mode):
@@ -2590,6 +2603,12 @@ def _shipPackageModule(sc, moduleName, path):
                     source = fh.read()
             z.writestr(name, source + "\n__path__ = __import__('pkgutil').extend_path(__path__, __name__)\n")
         z.write(path, '/'.join(parts) + '.py')
+        held = {'/'.join(parts[:k]) + '/__init__.py' for k in range(1, len(parts))} | {'/'.join(parts) + '.py'}
+        for source in sorted({m.__file__ for k, m in list(_sys.modules.items()) if k.split('.')[0] == 'PAMI' and
+                      (getattr(m, '__file__', None) or '').endswith('.py')}):
+            name = _os.path.relpath(source, root).replace(_os.sep, '/')
+            if name not in held:
+                z.write(source, name)
     sc.addPyFile(archive)
 
 @_deprecatedAttributes(keepCandidates='_keepCandidates')
@@ -2657,7 +2676,8 @@ class ADFPGrowth(_frequentPatterns):
     outputDir : str or None, default=None
         Directory in which the executors write the patterns (one sub-directory per mining round, lines
         ``item1<tab>item2:support``) instead of collecting them on the driver; :meth:`getPatterns` then reads them
-        back on request.
+        back on request. The output of an earlier run in this
+        directory is deleted; a directory that holds other files is refused with a ``ValueError``.
     unitVolumeBudget : int, 'auto' or None, default='auto'
         Largest input (prefix items plus counts) of a work unit; larger units are refined before mining. 'auto'
         derives it from the memory limit of a Python worker (``spark.executor.pyspark.memory`` divided by the cores
@@ -3598,7 +3618,7 @@ class ADFPGrowth(_frequentPatterns):
         P = self._numPartitions
         namesB = sc.broadcast(rankToItem) if self._outputDir else None
         if self._outputDir:
-            _deletePath(sc, self._outputDir)           # no stale output of an earlier run
+            _clearOutputDir(sc, self._outputDir)       # no stale output of an earlier run
         if self._arrowShuffle and not noMining:
             self._tokens = _hashTokens(self._spark(sc), P)
         stats, singles, roundPlan, attempt = [], set(plan['singles']), plan, 0

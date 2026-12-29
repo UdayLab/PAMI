@@ -91,8 +91,9 @@ def _raplDomains():
                 kind = f.read().strip()
         except OSError:
             continue
-        # a top-level zone (intel-rapl:0) is a package; of its sub-zones only dram is not part of the package
-        if name.count(':') == 1 or kind == 'dram':
+        # a top-level zone (intel-rapl:0) is a package; of its sub-zones only dram is not part of the package;
+        # psys, the whole platform, contains the packages
+        if kind == 'dram' or (name.count(':') == 1 and kind != 'psys'):
             counter = _os.path.join(zone, 'energy_uj')
             try:
                 with open(counter) as f:

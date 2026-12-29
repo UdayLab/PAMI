@@ -351,7 +351,7 @@ class CMine(_ab._coveragePatterns):
             self._recordCandidate(tuple(item_set.split("\t")) + (tidData[i][0],))
             tid = prefix[1] & tidData[i][1]
             andCount = tid.bit_count()
-            if andCount <= self._maxOR * self._mapSupport[tidData[i][0]]:
+            if andCount / self._mapSupport[tidData[i][0]] <= self._maxOR:
                 tid1 = prefix[1] | tidData[i][1]
                 orCount = tid1.bit_count()
                 coverageItem_set = item_set + '\t' + tidData[i][0]

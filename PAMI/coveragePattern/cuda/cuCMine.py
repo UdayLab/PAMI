@@ -325,7 +325,7 @@ extern "C" __global__ void unionBits(
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
+                    temp = list(dict.fromkeys(x for x in temp if x))
                     self._Database.append(temp)
                     self._lno += 1
             else:
@@ -334,7 +334,7 @@ extern "C" __global__ void unionBits(
                         for line in f:
                             self._lno += 1
                             splitter = [i.rstrip() for i in line.split(self._sep)]
-                            splitter = [x for x in splitter if x]
+                            splitter = list(dict.fromkeys(x for x in splitter if x))
                             self._Database.append(splitter)
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
@@ -397,7 +397,6 @@ extern "C" __global__ void unionBits(
         self._recordCandidates((item,) for item in itemNames)
         itemCount = len(itemNames)
         words = itemBits.shape[1]
-        minCoverage = self._minCS * self._lno
 
         frontBits = itemBits
         frontUnion = support
@@ -452,7 +451,7 @@ extern "C" __global__ void unionBits(
                 )
 
                 # sorted closure property: only the overlap ratio limits the growth
-                keep = overlap <= self._maxOR * support[candItem]
+                keep = overlap / support[candItem] <= self._maxOR
                 survivor = _ab._cp.flatnonzero(keep)
                 if survivor.shape[0] == 0:
                     continue
@@ -477,7 +476,7 @@ extern "C" __global__ void unionBits(
                 rows = _ab._np.concatenate(
                     [prefix[nodeHost], itemHost.reshape(-1, 1).astype(_ab._np.int32)], axis=1)
 
-                reported = _ab._cp.asnumpy(_ab._cp.flatnonzero(union >= minCoverage))
+                reported = _ab._cp.asnumpy(_ab._cp.flatnonzero(union / self._lno >= self._minCS))
                 unionHost = _ab._cp.asnumpy(union)
                 for r in reported:
                     name = '\t'.join(itemNames[c] for c in rows[r])
