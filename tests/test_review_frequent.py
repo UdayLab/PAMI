@@ -144,3 +144,10 @@ def test_a_list_is_no_database():
 def test_the_binary_column_whose_name_holds_a_space(tmp_path):
     path = _write(tmp_path / "d.txt", "whole milk\n1\n0\n1\n")
     assert len(_mined(_class("frequentPattern.binary.BinaryECLAT")(path, 1)).getPatterns()) == 1
+
+
+def test_coverage_of_more_transactions_than_there_are():
+    miner = _mined(_class("coveragePattern.basic.CPPG")(_frame([["a", "b"], ["a"]]), 1, 3, 0.5))
+    assert miner.getPatterns() == {} == _mined(miner).getPatterns()
+    with pytest.raises(ValueError, match="range"):
+        _mined(_class("coveragePattern.basic.CPPG")(_frame([["a", "b"], ["a"]]), 0.5, 1.5, 0.5))
