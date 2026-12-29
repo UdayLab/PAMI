@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 import secrets
+import signal
 import tempfile
 import threading
 import webbrowser
@@ -115,11 +116,27 @@ class Server(ThreadingHTTPServer):
 
     def server_close(self):
         self.download.stop()
+        _mining.stopAll()
         self.models.close()
         super().server_close()
 
     def handle_error(self, request, client_address):
         pass                                                           # a browser that closed its connection
+
+
+class _Counted:
+    """The stream of a request, which knows how much of an upload is still to come."""
+
+    def __init__(self, file):
+        self._file, self.left = file, 0
+
+    def read(self, size):
+        data = self._file.read(size)
+        self.left = max(0, self.left - len(data))
+        return data
+
+    def __getattr__(self, name):
+        return getattr(self._file, name)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -140,11 +157,14 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _json(self, value, status=200):
-        self._send(status, json.dumps(value, ensure_ascii=False, default=str).encode())
+        self._send(status, json.dumps(value, default=str).encode())
 
     def _handle(self):
-        self._unread = int(self.headers.get("Content-Length") or 0) if (
-            self.headers.get("Content-Length") or "0").isdigit() else 0
+        if not isinstance(self.rfile, _Counted):
+            self.rfile = _Counted(self.rfile)
+        self.rfile.left = 0
+        length = self.headers.get("Content-Length") or "0"
+        self._unread = int(length) if length.isascii() and length.isdigit() else 0
         try:
             host = urlsplit("//" + (self.headers.get("Host") or "")).hostname
             if host not in ("127.0.0.1", "localhost"):                 # any port, for a tunnel of ssh
@@ -174,10 +194,16 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as error:
             self._json({"error": f"{type(error).__name__}: {error}"}, 500)
         finally:
-            if self._unread > _MAX_JSON:                               # a refused upload
-                self.close_connection = True
+            if self._unread > _MAX_JSON or self.rfile.left:            # a refused upload: read it, or the browser
+                self._discard()                                        # reports a broken connection and not the reason
             elif self._unread:                                         # a body that no route needed
                 self.rfile.read(self._unread)
+
+    def _discard(self):
+        self.close_connection = True
+        left = self._unread or self.rfile.left
+        while left > 0 and (block := self.rfile.read(min(left, 2 ** 20))):
+            left -= len(block)
 
     do_GET = do_POST = do_PATCH = do_DELETE = _handle
 
@@ -338,7 +364,7 @@ class _Handler(BaseHTTPRequestHandler):
             return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))
 
     def _chat(self, chat, rest, method, query):
-        reading = method in ("GET", "DELETE") and rest[:1] != ["datasets"] or method == "GET"
+        reading = method == "GET" or method == "DELETE" and not rest
         if not reading and rest[-1:] not in (["stop"], ["cancel"]):
             chat.requireFree()                                         # before the file of an upload is written
         if not rest:
@@ -404,6 +430,7 @@ class _Handler(BaseHTTPRequestHandler):
         size, self._unread = self._unread, 0
         wanted = {"document": True, "knowledge": True, "dataset": False}.get(query.get("as"))
         try:
+            self.rfile.left = size
             _teaching.addFile(chat, query.get("name", ""), self.rfile, size, self.server.maxUpload, wanted)
         except _documents.MissingPackage as error:                     # the whole file has been read
             raise _Refused(409, str(error), package=error.package) from None
@@ -461,6 +488,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not rest and method == "POST":
             size, self._unread = self._unread, 0
             try:
+                self.rfile.left = size
                 _mining.addDataset(chat, query.get("name", ""), self.rfile, size, self.server.maxUpload)
             except BaseException:
                 self.close_connection = True                           # a part of the file may still be on its way
@@ -564,7 +592,7 @@ class _Handler(BaseHTTPRequestHandler):
             for event in events:
                 if connected:
                     try:
-                        self.wfile.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+                        self.wfile.write(json.dumps(event).encode() + b"\n")
                         self.wfile.flush()
                     except OSError:                                    # the page was closed: finish and keep the answer
                         connected = False
@@ -602,6 +630,9 @@ def launch(port=0, browser=True, maxUploadMB=2048):
           "Ctrl-C ends the program.", flush=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    # end as with Ctrl-C, and stop the runs; only the main thread of a program can set this
+    before = signal.signal(signal.SIGTERM, signal.default_int_handler) \
+        if threading.current_thread() is threading.main_thread() else None
     try:
         if browser:
             page = _openBrowser(server.url)
@@ -612,5 +643,7 @@ def launch(port=0, browser=True, maxUploadMB=2048):
     finally:
         server.shutdown()
         server.server_close()
+        if before is not None:
+            signal.signal(signal.SIGTERM, before)
         if page:
             Path(page).unlink(missing_ok=True)

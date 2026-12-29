@@ -15,7 +15,7 @@ import subprocess
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, Request, build_opener, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 def isRemote(url):
@@ -29,12 +29,18 @@ def isRemote(url):
         return True
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    """A redirected request would carry the API key to a host that the user did not name."""
+
+    def redirect_request(self, *arguments):
+        return None
+
+
 def _open(request, timeout):
     """Open ``request``; one to a server on this machine never goes through a proxy (``http_proxy``), which would
     send the conversation to another machine."""
-    if isRemote(request.full_url):
-        return urlopen(request, timeout=timeout)
-    return build_opener(ProxyHandler({})).open(request, timeout=timeout)
+    handlers = [_NoRedirect()] + ([] if isRemote(request.full_url) else [ProxyHandler({})])
+    return build_opener(*handlers).open(request, timeout=timeout)
 
 
 class ChatServer:

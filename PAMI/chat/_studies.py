@@ -187,7 +187,7 @@ def explain(chat, run, number=None, rows=False, items=None):
     if not _definitions.defined(entry) or _definitions._class(entry) is not _definitions.ItemModel:
         raise unable
     _, arguments = _mining._checked(chat, dataset, entry, run["parameters"])
-    separator = dataset["profile"]["separator"]
+    separator = run.get("separator") or dataset["profile"]["separator"]      # as it was read in the run
     try:
         header, records = _definitions.read(entry, chat.folder / dataset["file"], separator)
         reported = {tuple(parts): values for _, parts, values in _mining._read(chat, dict(run, significance=None))} \
@@ -521,7 +521,7 @@ def _code(chat, run):
     known = {item["name"] for item in entry["parameters"]}
     given = {"iFile": dataset["name"] if dataset else run["dataset"], **{k: v for k, v in values.items() if k not in ofMine}}
     if "sep" in known and dataset:
-        given["sep"] = dataset["profile"].get("separator") or "\t"
+        given["sep"] = run.get("separator") or dataset["profile"].get("separator") or "\t"
     module, name = run["algorithm"].rsplit(".", 1)
 
     def listed(arguments):
