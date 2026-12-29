@@ -221,6 +221,25 @@ request unless you may send it to this provider.""")
     return True
 
 
+def mayUseDocuments(provider):
+    """Whether passages of the user's documents may be sent to ``provider``, asking in the terminal before the first time."""
+    if not provider.remote:
+        return True
+    name = providerId(provider) + " documents"
+    if remoteAllowed(name):
+        return True
+    if not _interactive():
+        return False
+    print(f"""
+The language model of {providerId(provider)} is remote. To explain the patterns, PAMI.agent will send to it your request,
+the patterns with the names of their items and their measures, and the passages of your documents that name these items.
+Allow this only if you may share the documents and the names of the items.""")
+    if not _yes("Send these data to the provider?"):
+        return False
+    allowRemote(name)
+    return True
+
+
 def notAllowed(provider):
     """The reason that a run stops when the user has not allowed ``provider``, with the ways to continue."""
     name = providerId(provider)

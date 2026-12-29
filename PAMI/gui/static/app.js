@@ -133,6 +133,7 @@ const TOOLS = {list_algorithms: "Looked at the algorithms", describe_algorithm: 
   propose_study: "Planned a study", compare_runs: "Compared two results", explain_pattern: "Looked up why a pattern was found",
   get_lesson: "Read a step of the lesson", make_quiz: "Made a quiz", write_quiz: "Wrote a quiz",
   get_quiz: "Read your answers", search_documents: "Searched your documents", get_learner: "Looked at your progress",
+  get_domain_knowledge: "Read what is known about the items", propose_lookup: "Proposed a lookup",
   set_learning_preferences: "Kept your preferences (see Progress)"};
 const toolLine = (name, error) => el("div", {className: "note",
   textContent: (TOOLS[name] || name) + (error ? " (not successful)" : "")});
@@ -181,12 +182,12 @@ function render() {
   const time = item => (studies[item.study] || item).added;
   const cards = [...chat.studies.map(item => [item, studyCard]),
     ...chat.runs.filter(run => !run.study || run.status !== "proposed").map(item => [item, card]), ...chat.lessons.map(item => [item, lessonCard]),
-    ...chat.quizzes.map(item => [item, quizCard])].sort((a, b) => time(a[0]) < time(b[0]) ? -1 : time(a[0]) > time(b[0]) ? 1 : 0);
+    ...chat.lookups.map(item => [item, lookupCard]), ...chat.quizzes.map(item => [item, quizCard])].sort((a, b) => time(a[0]) < time(b[0]) ? -1 : time(a[0]) > time(b[0]) ? 1 : 0);
   const at = fits => cards.filter(([item]) => fits(item.position)).map(([item, make]) => make(item));
   chat.messages.forEach((message, index) => {
     nodes.push(...at(position => position === index));
     if (message.role === "user") nodes.push(el("div", {className: "user", textContent: message.text}));
-    else if (message.role === "tool" && (message.error || !["propose_run", "propose_study", "teach", "make_quiz", "write_quiz"].includes(
+    else if (message.role === "tool" && (message.error || !["propose_run", "propose_study", "propose_lookup", "teach", "make_quiz", "write_quiz"].includes(
       message.name)))
       nodes.push(toolLine(message.name, message.error));
     else if (message.role === "assistant" && message.text) nodes.push(el("div",
@@ -238,7 +239,7 @@ async function send(text) {
   clearTimeout(poll);
   render();
   const live = el("div", {className: "assistant"}), status = el("div", {className: "note", textContent: "Waiting ..."});
-  if (![chat.messages, chat.runs, chat.studies, chat.lessons, chat.quizzes].some(list => list.length)) $("log").replaceChildren();
+  if (![chat.messages, chat.runs, chat.studies, chat.lessons, chat.quizzes, chat.lookups].some(list => list.length)) $("log").replaceChildren();
   $("log").append(el("div", {className: "user", textContent: text}), live, status);
   $("log").scrollTop = $("log").scrollHeight;
   $("send").textContent = "Stop";
@@ -296,8 +297,10 @@ async function send(text) {
 
 // ---- files: datasets and documents
 
-async function addFile(file, as = "") {
-  const send = () => api("POST", chatPath(`files?name=${encodeURIComponent(file.name)}&as=${as}`), file, true);
+const addFile = (file, as = "") => withPackage(() =>
+  api("POST", chatPath(`files?name=${encodeURIComponent(file.name)}&as=${as}`), file, true));
+
+async function withPackage(send) {
   try { return await send(); } catch (error) {
     if (!error.package) throw error;
     if (!await ask("Install a package?", `PAMI needs the free Python package ${error.package} to read a PDF. It is ` +
@@ -308,9 +311,69 @@ async function addFile(file, as = "") {
   }
 }
 
+// What the user knows about the data: files, a folder, a zip file or a link. PAMI cannot know the application.
+function knowledgeDialog() {
+  const link = el("input", {type: "url", placeholder: "https://", "aria-label": "Address of a page"});
+  const problem = el("p", {className: "error"}), run = chat.runs.filter(item => item.status === "ok" && item.patterns).at(-1);
+  const add = async event => {
+    event.preventDefault();
+    problem.textContent = "Reading ...";
+    try {
+      chat = await withPackage(() => api("POST", chatPath("knowledge"), {source: link.value.trim()}));
+      close(); redraw();
+    } catch (error) { problem.textContent = error.message; }
+  };
+  dialog("What do the items mean?", el("div", {className: "stack"},
+    el("p", {textContent: "PAMI finds the patterns, but it cannot know what your data are about. Give it a source, and the " +
+      "explanations will say what the items mean and where that is written."}),
+    el("ul", {}, el("li", {textContent: "a table with one row per item, such as a price list or a code book (csv, xlsx, json);"}),
+      el("li", {textContent: "documents about your application (PDF, Word, PowerPoint, web pages, text), subtitles of a video, " +
+        "or pictures with text;"}), el("li", {textContent: "a folder or a zip file with any of these, or a link."})),
+    el("div", {className: "row"}, el("button", {textContent: "Files or a zip file", className: "primary",
+      onclick: () => { close(); $("knowledge").click(); }}),
+      el("button", {textContent: "A folder", onclick: () => { close(); $("folder").click(); }})),
+    el("form", {className: "row", onsubmit: add}, link, el("button", {textContent: "Add the link"})), problem,
+    run ? el("div", {className: "stack"}, el("p", {className: "note", textContent: "No source? PAMI can look the items up in " +
+      "Wikipedia. You see the search terms before anything is sent."}), el("div", {className: "row"},
+      el("button", {textContent: `Look up the items of ${run.id}`, onclick: async () => {
+        try { chat = await api("POST", chatPath(`runs/${run.id}/lookup`), {}); close(); render();
+          $("log").scrollTop = $("log").scrollHeight;
+        } catch (error) { problem.textContent = error.message; }}}))) : null,
+    el("div", {className: "row"}, el("button", {textContent: "Close", onclick: close}))));
+}
+
+function lookupCard(item) {
+  const fields = Object.entries(item.terms).map(([name, words]) => [name, el("input", {value: words,
+    disabled: item.status !== "proposed", "aria-label": `Search terms for ${name}`})]);
+  const problem = el("p", {className: "error"}), box = el("div", {className: "card", "data-item": item.id},
+    el("h2", {textContent: `${item.id}: look up ${fields.length} items in Wikipedia (${item.language})`}));
+  if (item.status !== "proposed") {
+    const source = chat.documents.find(one => one.id === item.document);
+    box.append(el("p", {className: "note", textContent: item.status === "declined" ? "Declined; nothing was sent."
+      : source ? `${source.passages} articles were found; they are kept as ${source.id}.` +
+        (item.missing.length ? ` Nothing was found for ${item.missing.join(", ")}.` : "") : "No article was found."}));
+    return box;
+  }
+  const act = (action, body) => async event => {
+    event.target.disabled = true;
+    problem.textContent = "";
+    try { chat = await api("POST", chatPath(`lookups/${item.id}/${action}`), body()); redraw(); }
+    catch (error) { problem.textContent = error.message; event.target.disabled = false; }
+  };
+  box.append(el("p", {textContent: "Only these search terms will be sent to Wikipedia. Change them, or empty a field to leave " +
+    "an item out. An article may be about another meaning of a word."}),
+    el("div", {className: "fields"}, ...fields.map(([name, input]) => el("label", {}, name, input))), problem,
+    el("div", {className: "row"}, el("button", {textContent: "Send these terms", className: "primary",
+      onclick: act("start", () => ({terms: Object.fromEntries(fields.map(([name, input]) => [name, input.value]))}))}),
+      el("button", {textContent: "Do not send", onclick: act("decline", () => ({}))})));
+  return box;
+}
+
 function showDocument(item) {
   dialog(`${item.id} ${item.name}`, el("div", {className: "stack"},
     el("p", {textContent: `${item.characters.toLocaleString()} characters, from ${item.begins} to ${item.ends}.`}),
+    item.columns ? el("p", {textContent: `A table with the columns ${item.columns.join(", ")}.`}) : null,
+    item.address ? el("p", {textContent: item.address}) : null,
     el("p", {className: "note", textContent: "The language model is not trained with it. It searches the document and reads " +
       "the passages that fit your question, so that it can name the page."}),
     el("div", {className: "row"},
@@ -505,14 +568,21 @@ async function showProgress(found) {
 
 // ---- datasets
 
-const upload = guard(async files => {
+const upload = guard(async (files, as = "") => {
+  const skipped = [];
   for (const file of files) {
     if (file.size > state.maxUpload) throw new Error(`${file.name} is larger than the limit of ` +
       `${state.maxUpload / 2 ** 20} MB; start PAMI.gui with a larger --max-upload.`);
     banner(`Reading ${file.name} ...`);
-    chat = await addFile(file);
+    const known = chat.documents.length;
+    try { chat = await addFile(file, as); } catch (error) {
+      if (!as || files.length === 1) throw error;                      // one unreadable file of a folder stops nothing
+      skipped.push(`${file.name}: ${error.message}`);
+    }
+    if (!as && chat.documents.length > known && chat.documents.at(-1).columns) skipped.push(
+      `${file.name} was read as a description of the items of your data, not as a dataset.`);
   }
-  banner();
+  banner(skipped.slice(0, 5).join(" "), ...(skipped.length ? [el("button", {textContent: "Close", onclick: () => banner()})] : []));
   redraw();
 });
 
@@ -621,7 +691,7 @@ function card(run) {
       check === "validated" ? el("span", {className: "good", textContent: "The result agrees with the definition."})
         : check === "failed" ? el("strong", {className: "error", textContent: "The result does not agree with the " +
           "definition of the patterns; do not rely on it."}) : null));
-    const key = chat.id + run.id + JSON.stringify(run.significance || null);         // a test adds a measure
+    const key = chat.id + run.id + JSON.stringify([run.significance || null, chat.documents.map(item => item.id)]);         // a test adds a measure
     if (run.patterns) box.append(tables[key] ||= patternTable(run));
     const others = chat.runs.filter(other => other.status === "ok" && other.id !== run.id);
     if (others.length) {
@@ -694,7 +764,21 @@ function studyCard(study) {
 function patternTable(run) {
   const path = chatPath(`runs/${run.id}`), selected = new Set();
   let sort = "", descending = true, offset = 0, waiting = null;
-  const search = el("input", {type: "search", placeholder: "Items to search for", "aria-label": "Search patterns"});
+  const names = el("datalist", {id: `items-${run.id}`}), notes = el("div", {className: "note"});
+  const search = el("input", {type: "search", placeholder: "bread, milk", "aria-label": "Search patterns", size: 34,
+    title: "bread, milk: both items\nbread | milk: one of them\nbread, -beer: without beer\nonly: bread, milk: no other items\n" +
+      "=bread, milk: exactly these\nchoc*: the beginning of a name\nbread => milk: rules, and sequences in this order"});
+  search.setAttribute("list", names.id);
+  let items = null;
+  // the browser compares a suggestion with the whole field, so that each one repeats what stands before the last comma
+  const suggest = guard(async () => {
+    items ||= (await api("GET", `${path}/items`)).items;
+    const [, before, last] = search.value.match(/^(.*(?:[,|:]|=>)\s*|=?)(.*)$/), typed = last.trim().toLowerCase();
+    names.replaceChildren(...items.filter(([item, name]) => `${item} ${name}`.toLowerCase().includes(typed)).slice(0, 40)
+      .map(([item, name]) => el("option", {value: before + (/[,|"]/.test(item) ? `"${item}"` : item), textContent: name})));
+  });
+  search.addEventListener("focus", suggest);
+  search.addEventListener("input", suggest);
   const least = el("input", {type: "number", min: 1, value: 1, "aria-label": "Least number of items"});
   const body = el("div", {className: "scroll"}), pages = el("div", {className: "row"});
   const format = el("select", {"aria-label": "File format"}, ...state.formats.map(name =>
@@ -718,6 +802,16 @@ function patternTable(run) {
     significant: Boolean(only && only.checked)});
   const load = guard(async () => {
     const page = await api("GET", `${path}/patterns?${query()}&offset=${offset}`);
+    notes.replaceChildren(...page.notes.map(text => el("div", {textContent: text})));
+    if (search.value && !page.matching && !/[|*:]|=>|(^|,)\s*-/.test(search.value)) notes.append(el("button", {
+      textContent: "Why was it not found?", onclick: guard(async () => showText("Why was it not found?",
+        await api("GET", `${path}/why?items=${encodeURIComponent(search.value)}`)))}));
+    const named = item => page.meanings[item] ? el("span", {className: "note", textContent: ` (${page.meanings[item]})`}) : "";
+    const cell = parts => page.single ? parts.flatMap((item, index) => [index ? ", " : "", el("button", {className: "item",
+      textContent: item, title: "Search with this item", onclick: () => {
+        const quoted = /[,|"]/.test(item) ? `"${item}"` : item;
+        search.value = search.value.trim() ? `${search.value.trim()}, ${quoted}` : quoted; changed(); }}), named(item)])
+      : [parts.join(", ")];
     const heading = (name, key) => el("th", {}, el("button", {
       textContent: name + (sort === key ? (descending ? " \u2193" : " \u2191") : ""),
       onclick: () => { descending = sort === key ? !descending : true; sort = key; offset = 0; load(); }}));
@@ -729,7 +823,7 @@ function patternTable(run) {
           event.target.checked ? selected.add(number) : selected.delete(number);
           why.disabled = selected.size !== 1;
           explain.textContent = selected.size ? `Explain ${selected.size} selected` : "Explain the patterns"; }})),
-        el("td", {className: "number", textContent: number}), el("td", {textContent: items.join(", ")}),
+        el("td", {className: "number", textContent: number}), el("td", {}, ...cell(items)),
         el("td", {className: "number", textContent: items.length}), ...values.map(value =>
           el("td", {className: "number", textContent: value === null ? "" : Number.isInteger(value) ? value
             : Number(value.toPrecision(6))})))))));
@@ -742,8 +836,10 @@ function patternTable(run) {
   search.addEventListener("input", changed);
   least.addEventListener("input", changed);
   load();
-  return el("div", {}, el("div", {className: "fields"}, el("label", {}, "Search", search),
-    el("label", {}, "Items at least", least)), tested ? el("label", {className: "check"}, only,
+  const inquiry = chat.documents.length ? null : el("p", {className: "note"}, "PAMI does not know what these items mean in " +
+    "your application. ", el("button", {textContent: "Tell PAMI what they mean", onclick: knowledgeDialog}));
+  return el("div", {}, el("div", {className: "fields"}, el("label", {}, "Patterns with the items", search),
+    el("label", {}, "Items at least", least)), names, notes, inquiry, tested ? el("label", {className: "check"}, only,
     `Only the ${tested.significant} significant of ${tested.tested} tested patterns (at ${tested.alpha}, corrected ` +
     `for multiple testing)` + (tested.untested ? `; ${tested.untested} were not tested` : "")) : null,
   body, pages, el("div", {className: "row"}, explain, why, test,
@@ -1007,6 +1103,13 @@ $("text").onkeydown = event => {
 $("newChat").onclick = guard(newChat);
 $("attach").onclick = () => $("file").click();
 $("file").onchange = async () => { const files = [...$("file").files]; $("file").value = ""; await upload(files); };
+$("about").onclick = knowledgeDialog;
+for (const id of ["knowledge", "folder"]) $(id).onchange = async () => {
+  const files = [...$(id).files].filter(file => !(file.webkitRelativePath || file.name).split("/").some(part =>
+    part.startsWith(".") || part.startsWith("~$")));
+  $(id).value = "";
+  await upload(files, "knowledge");
+};
 $("manual").onclick = guard(manualRun);
 $("memory").onclick = guard(showMemory);
 $("learn").onclick = guard(learnDialog);

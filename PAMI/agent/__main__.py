@@ -6,6 +6,8 @@ Examples::
     python -m PAMI.agent --database Mushroom.tsv --family frequentPattern            # minSup is advised
     python -m PAMI.agent --database T10I4D100K.txt "frequent patterns, use little memory" --local
     python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
+    python -m PAMI.agent --database shop.txt --family frequentPattern --minSup 0.1 --search "bread, milk"
+    python -m PAMI.agent --database shop.txt --family frequentPattern --minSup 0.1 --explain --knowledge products.csv --local
     python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
     python -m PAMI.agent --teach periodic --level advanced --save lesson.docx
     python -m PAMI.agent --mcp --data ~/shop                          # a server for another agent, such as Claude Code
@@ -89,6 +91,36 @@ def _downloadApproved(provider, yes):
     return False
 
 
+def _explore(agent, result, args):
+    """Search the patterns, and explain them from what the user knows about the data."""
+    from PAMI.agent import _search
+
+    sources, web, knowledge, found = list(args.knowledge), args.web, None, None
+    if args.explain and not sources and not web and sys.stdin and sys.stdin.isatty():
+        answer = input("\nPAMI does not know what the items of your data mean. Name a file, a folder, a zip file or a web "
+                       "address that says it, write web to look the items up in Wikipedia, or press Enter: ").strip()
+        web = answer.lower() == "web"
+        sources = [answer] if answer and not web else []
+    if sources:
+        knowledge = agent.knowledge(result, sources)
+        print(f"\n{len(knowledge.documents)} documents, which describe {len(knowledge.meanings)} of {len(knowledge.items)} "
+              "items of the patterns")
+        for name, why in knowledge.skipped:
+            print(f"Skipped {name}: {why}")
+    if args.search:
+        found = result.search(args.search, knowledge)
+        print("\n" + "\n".join([*_search.describe(found.terms, knowledge.names() if knowledge else None),
+                                f"{len(found)} patterns for {args.search!r}"]))
+        found = dict(sorted(found.items(), key=lambda row: -row[1][0] if row[1] and isinstance(row[1][0], (int, float)) else 0))
+        for items, values in list(found.items())[:20]:
+            print(f"  {', '.join(items)}: {', '.join(map(str, values))}")
+        if len(found) > 20:
+            print(f"  ... and {len(found) - 20} more")
+    if args.explain and (found or found is None):
+        print("\n" + agent.explain(result, found and dict(list(found.items())[:5]), web=web, language=args.language))
+        print(f"Saved in {result.folder / 'explanation.md'}")
+
+
 def _teach(args, parameters):
     """Print a lesson or a quiz, or write it to a file; a quiz keeps its solutions in a file of their own."""
     from pathlib import Path
@@ -170,6 +202,17 @@ def main(argv=None):
     parser.add_argument("--forget", metavar="ID", help="delete the experiment with this id and all its files, or all "
                                                        "experiments (--forget all), after a question")
     parser.add_argument("--constraints", metavar="ALGORITHM", help="print the validity constraints and exit")
+    parser.add_argument("--search", metavar="ITEMS", help="print the patterns with these items: \"bread, milk\" both, "
+                        "\"bread | milk\" one of them, \"bread, -beer\" without beer, \"only: bread, milk\", \"=bread, milk\" "
+                        "exactly, \"bread => milk\" for rules and sequences, \"choc*\"")
+    parser.add_argument("--explain", action="store_true", help="explain the found patterns, or the strongest ones, from what "
+                        "you know about the data; with --local, --url or --anthropic a language model words it, and its "
+                        "numbers and citations are checked")
+    parser.add_argument("--knowledge", action="append", default=[], metavar="SOURCE", help="what the items mean: a file, a "
+                        "folder, a zip file or a web address; repeat it for several sources")
+    parser.add_argument("--web", action="store_true", help="with --explain, look up items that no source describes in "
+                        "Wikipedia, after you have approved the search terms")
+    parser.add_argument("--language", default="en", help="the language of --web, such as en or ja")
     parser.add_argument("--teach", metavar="TOPIC", help="a lesson: frequent, closed, periodic, utility or sequential; "
                         "with --database on the first 20 rows of a file")
     parser.add_argument("--quiz", metavar="TOPIC", help="questions with computed answers on one of these topics")
@@ -252,9 +295,11 @@ def main(argv=None):
 
     from PAMI.agent import AnthropicProvider, LocalProvider, OpenAICompatibleProvider, PAMIAgent, Policy
     from PAMI.agent._agent import terminalApproval
+    from PAMI.agent._providers import ProviderError
+    from PAMI.agent.teaching import TeachingError
 
     provider = None
-    if args.request and not args.family:
+    if args.request and not args.family or args.explain and (args.local or args.url or args.anthropic):
         if args.local:
             try:
                 provider = LocalProvider(args.model if args.model != "default" else None)
@@ -266,7 +311,7 @@ def main(argv=None):
             provider = AnthropicProvider(args.model if args.model != "default" else "claude-opus-5-6")
         else:
             parser.error("a request in natural language needs --local, --url or --anthropic; or give --family")
-        if args.output or args.memory:
+        if not args.family and not args.again and (args.output or args.memory):
             parser.error("--output and --memory apply only with --family; with a request in natural language, state "
                          "the output (closed, maximal, ...) and the preference for memory in the request")
     if args.allow_remote and provider is not None and provider.remote:
@@ -312,6 +357,12 @@ def main(argv=None):
                        parameters=None if spec else parameters,
                        preparation=dict(option.split("=", 1) for option in args.prepare) or None)
     print(result.summary())
+    if result.patterns and (args.search or args.explain or args.knowledge):
+        try:
+            _explore(agent, result, args)
+        except (TeachingError, ValueError, ProviderError) as error:
+            print(error, file=sys.stderr)
+            return 2
     return 0 if result.state == "COMPLETED" else 1
 
 

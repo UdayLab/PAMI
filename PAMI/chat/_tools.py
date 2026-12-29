@@ -12,7 +12,7 @@ from PAMI.agent.teaching._lessons import LEVELS, TOPICS
 from PAMI.agent.teaching._questions import KINDS, SCHEMA
 from PAMI.agent.teaching._steps import TeachingError
 from PAMI.assistant import _tools as documentation
-from PAMI.chat import _mining, _studies, _teaching
+from PAMI.chat import _knowledge, _mining, _studies, _teaching
 from PAMI.chat._mining import MiningError
 from PAMI.chat._store import addNote
 
@@ -53,7 +53,19 @@ said what to find; do not ask for a permission in text, since the card does that
 algorithms, call propose_study once with all of them. The user approves the whole plan, PAMI executes it, and a note tells \
 you when it has ended. Then compare its runs with compare_runs, answer the question of the study in a few sentences that \
 name the runs, and say that the card of the study saves a report.
-- When the user asks why a pattern was found or what it rests on, call explain_pattern.
+- When the user asks why a pattern was found or what it rests on, call explain_pattern. Call it with the items, and without a \
+number, if the user asks for a combination that the result does not hold; it says how often the combination occurs and why it \
+was left out.
+- When the user asks for the patterns of an item or of a combination of items, call get_patterns with the conditions in items. \
+Read in "terms" how every name was understood, and say so if a name stood for several items or for none.
+- You do not know the application from which the data come. Before you explain what patterns mean, call \
+get_domain_knowledge for them: it returns what the user's files and links say about the items. Then keep three things apart in \
+your answer: what PAMI has computed; what the sources say, each with its document and place, such as (codes.csv, row 5); and \
+what you conclude yourself, marked as a possible reason. Call an item by its meaning together with its name in the data. \
+Never guess what a code stands for.
+- If there is no knowledge and the names do not explain themselves, ask the user once for a source of it: a file, a folder, a \
+zip file or a link. If the user has none or wants you to search, call propose_lookup: it looks the items up in Wikipedia after \
+the user has approved the search terms. Do not repeat the question.
 - To explain patterns, call get_patterns first, and use only the numbers that it returns. Explain what the measure of \
 a pattern means for the data in plain words, choose a few patterns that are informative, not only the most frequent \
 ones, and say when a pattern may be trivial. Call test_significance before you say that items belong together, since \
@@ -96,6 +108,8 @@ _PARAMETERS = {"type": "object", "description": "The parameters of the algorithm
                "Leave out the input file, the separator and the limits. A parameter that names another file, such as "
                "nFile, takes the id of a dataset."}
 
+_NAMES = {"type": "array", "items": {"type": "string"}}
+
 TOOLS = [
     _tool("list_algorithms", "The families of patterns and their available algorithms, with the definition of each "
           "kind of pattern, for one kind of database.",
@@ -134,7 +148,15 @@ TOOLS = [
           {"run": {"type": "string", "description": "The id of a run, such as R1."},
            "sort": {"type": "string", "description": f"Order: {_SORT}."},
            "descending": {"type": "boolean"},
-           "search": {"type": "string", "description": "Words that must occur in the items."},
+           "items": {"type": "object", "additionalProperties": False, "description": "Conditions on the items. An item is "
+                     "named as in the data, by its meaning in the user's files, or with * for any letters.", "properties": {
+                         "all": dict(_NAMES, description="Every one of these items is in the pattern."),
+                         "any": dict(_NAMES, description="At least one of these."),
+                         "without": dict(_NAMES, description="None of these."),
+                         "only": dict(_NAMES, description="No other items than these."),
+                         "exactly": dict(_NAMES, description="The pattern of just these items."),
+                         "then": dict(_NAMES, description="For rules: on the right side; for sequences: after the items of "
+                                                          "all.")}},
            "minLength": {"type": "integer", "minimum": 1, "description": "The least number of items of a pattern."},
            "numbers": {"type": "array", "items": {"type": "integer"},
                        "description": "The numbers of the patterns that the user selected."},
@@ -160,9 +182,26 @@ TOOLS = [
           ["first", "second"]),
     _tool("explain_pattern", "Why a pattern was found, computed again from the database: its measures and the thresholds, how "
           "many transactions hold it and each of its items, how much more often the items occur together than by chance, and "
-          "the gaps between its occurrences.",
+          "the gaps between its occurrences. For items that are no pattern of the result: how often they occur together and "
+          "which threshold they miss.",
           {"run": {"type": "string"}, "number": {"type": "integer", "minimum": 1, "description": "The number of the pattern, "
-                                                 "as get_patterns gives it."}}, ["run", "number"]),
+                                                 "as get_patterns gives it."},
+           "items": dict(_NAMES, description="Instead of the number: the items of the pattern.")}, ["run"]),
+    _tool("get_domain_knowledge", "What the user's files, folders and links, and approved lookups, say about the items of "
+          "patterns: the meaning of every item and passages about them, each with its document and place. Without numbers and "
+          "items, for the strongest patterns of the run.",
+          {"run": {"type": "string", "description": "The id of a run, such as R1."},
+           "numbers": {"type": "array", "items": {"type": "integer"}, "description": "The numbers of patterns."},
+           "items": _NAMES}, ["run"]),
+    _tool("propose_lookup", "Propose to look up items in Wikipedia, if the user has given no knowledge about them. The user sees "
+          "the search terms, can change them, and decides; a note tells you when the articles are there.",
+          {"run": {"type": "string", "description": "The id of a run, such as R1."},
+           "terms": {"type": "array", "description": "Left out: the items of the strongest patterns. At most 20.", "items": {
+               "type": "object", "properties": {"item": {"type": "string", "description": "The item as in the data."},
+                                                "words": {"type": "string", "description": "What to search for, such as "
+                                                          "the full word for an abbreviation. Nothing private."}},
+               "required": ["item", "words"], "additionalProperties": False}},
+           "language": {"type": "string", "description": "The code of the language, such as en or ja."}}, ["run"]),
     _tool("teach", "Open a lesson that the user sees and goes through step by step: motivation, definitions, example, every "
           "step of the algorithm with computed tables, the run of PAMI and the discussion. Topics: " + "; ".join(
               f"{key}: {topic['title']}" + (f" ({', '.join(topic['algorithms'])})" if len(topic["algorithms"]) > 1 else "")
@@ -275,12 +314,27 @@ def _testSignificance(chat, run, alpha=0.05):
         note="the test assumes that the transactions are independent of each other")
 
 
-def _getPatterns(chat, run, sort=None, descending=True, search="", minLength=1, numbers=None, limit=30,
+def _getPatterns(chat, run, sort=None, descending=True, items=None, minLength=1, numbers=None, limit=30,
                  significant=False):
-    found = _run(chat, run)
-    names, rows = _mining.patterns(chat, found, search, minLength, sort, descending, numbers, significant)
-    return {"run": found["id"], "matching": len(rows), "measures": names,
-            "patterns": [{"number": n, "items": items, "values": values} for n, items, values in rows[:limit]]}
+    found, notes = _run(chat, run), []
+    names, rows = _mining.patterns(chat, found, items, minLength, sort, descending, numbers, significant, notes)
+    result = {"run": found["id"], "matching": len(rows), "measures": names,
+              "patterns": [{"number": n, "items": items, "values": values} for n, items, values in rows[:limit]]}
+    if notes:
+        result["terms"] = [dict(note, items=note["items"][:20], standsFor=len(note["items"])) for note in notes]
+        if not rows:
+            result["note"] = "No pattern of the result fits. explain_pattern with these items says why."
+    held = _knowledge.knowledge(chat, found)
+    if held and held.meanings:
+        shown = dict.fromkeys(item for n, _, _ in rows[:limit] for item in sorted(_mining.searchable(chat, found).sets[n - 1]))
+        result["meanings"] = {item: held.meanings[item]["name"] or held.describe(item) for item in shown if item in held.meanings}
+    return result
+
+
+def _proposeLookup(chat, run, terms=None, language="en"):
+    lookup = _knowledge.proposeLookup(chat, run, None if terms is None else {
+        term["item"]: term["words"] for term in terms}, language)
+    return {"lookup": lookup["id"], "terms": lookup["terms"], "status": "waits for the approval of the user"}
 
 
 def _teach(chat, **arguments):
@@ -308,6 +362,7 @@ def _proposeStudy(chat, title, question, runs):
 
 _FUNCTIONS = {
     "propose_study": _proposeStudy, "compare_runs": _studies.compare, "explain_pattern": _studies.explain,
+    "get_domain_knowledge": _knowledge.about, "propose_lookup": _proposeLookup,
     "teach": _teach, "make_quiz": _makeQuiz, "write_quiz": _writeQuiz, "get_lesson": lambda chat, lesson, step=None: _teaching.readLesson(chat, lesson, step),
     "get_quiz": lambda chat, quiz: _teaching.readQuiz(chat, quiz), "search_documents": _teaching.searchDocuments,
     "get_learner": lambda chat: _teaching.readLearner(),
@@ -332,6 +387,11 @@ def call(chat, name, arguments, limit=20000):
         The result as JSON, cut at ``limit`` characters, and whether it is an error, which the model can correct.
     """
     schema = next((tool["parameters"] for tool in TOOLS if tool["name"] == name), None)
+    if name == "get_patterns" and isinstance(arguments, dict) and isinstance(arguments.get("search"), str):
+        # a chat that was begun with an earlier version has the condition search, words that occur in the items
+        arguments = dict(arguments)
+        words = arguments.pop("search").split()
+        arguments.setdefault("items", {"all": words})
     if schema is None:
         return json.dumps({"error": f"there is no tool {name!r}"}), True
     problems = validate(arguments, schema)

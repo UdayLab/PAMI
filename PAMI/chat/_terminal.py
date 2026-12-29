@@ -5,12 +5,13 @@ import shlex
 import time
 from pathlib import Path
 
+from PAMI.agent import _search
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.agent.teaching import _learner
 from PAMI.agent.teaching._documents import MissingPackage
 from PAMI.agent.teaching._questions import KINDS, answerText, asked
 from PAMI.assistant._install import installPackage
-from PAMI.chat import _mining, _studies, _teaching, _tools
+from PAMI.chat import _knowledge, _mining, _studies, _teaching, _tools
 from PAMI.chat._choose import ModelChooser, clean
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError
@@ -26,10 +27,15 @@ HELP = """Write what you want to know, or a command:
   /runs                   the runs of this chat
   /run R1                 start a proposed run, or run it again with other values
   /run D1 ALGORITHM minSup=0.1 ...   run an algorithm of your choice
-  /patterns R1 [WORDS]    show patterns, those that contain the words
+  /patterns R1 [ITEMS]    show patterns, those with these items: bread, milk (both); bread | milk (one of them);
+                          bread, -beer (without beer); only: bread, milk; =bread, milk (exactly these); choc* (beginning);
+                          bread => milk (rules and sequences)
   /significant R1 [FILE.csv]         show (and save) the patterns that are not due to chance
-  /save R1 FILE.csv [WORDS]          save patterns (csv, tsv, xlsx, json)
-  /why R1 3               why pattern No. 3 was found, computed from your data
+  /save R1 FILE.csv [ITEMS]          save patterns (csv, tsv, xlsx, json)
+  /why R1 3               why pattern No. 3 was found, computed from your data; /why R1 bread, milk says why a
+                          combination was not found
+  /knowledge SOURCE       say what your items mean: a file, a folder, a zip file or a web address
+  /lookup R1 [LANGUAGE]   look the items of the patterns up in Wikipedia, after you have approved the search terms
   /compare R1 R2          what is new, gone, stronger or weaker
   /study S1               start a proposed study of several runs; /report S1 FILE.docx saves its report
   /learn [TOPIC] [LEVEL] [D1]        a lesson, step by step: frequent, closed, periodic, utility, sequential
@@ -49,6 +55,14 @@ def shown(value):
     if value is None:
         return ""
     return str(int(value)) if float(value).is_integer() else f"{value:.6g}"
+
+
+def itemsIn(text):
+    """The names in a line such as ``bread, "salt, fine"``."""
+    query = _search.parse(text)
+    if query.any or query.without or query.only or query.then:
+        raise ValueError("name only the items of the combination, separated by commas")
+    return [term.lstrip('"') for term in query.all + query.exactly]
 
 
 class Terminal:
@@ -157,6 +171,8 @@ class Terminal:
                 self._decide(self._chat.find("runs", name))
             elif kind == "study":
                 self._study(name)
+            elif kind == "lookup":
+                self._lookup(_knowledge.findLookup(self._chat, name))
             elif kind == "lesson":
                 self._lesson(_teaching.find(self._chat, "lessons", name))
             elif kind == "quiz":
@@ -188,7 +204,7 @@ class Terminal:
                 proposed.append(("run", event["run"]))
             elif event["type"] == "preparation":
                 proposed.append(("preparation", event["dataset"]))
-            elif event["type"] in ("study", "lesson", "quiz"):
+            elif event["type"] in ("study", "lesson", "quiz", "lookup"):
                 proposed.append((event["type"], event[event["type"]]))
             elif event["type"] == "restart":
                 self._write("\n(the answer starts again)")
@@ -273,9 +289,69 @@ class Terminal:
         self._write(f"Saved {path.resolve()}")
 
     def _why(self, name, number):
-        if not number.isdigit():
-            raise ValueError("write /why R1 3, with the number of the pattern")
-        self._write(clean(self._plain(_studies.explanationText(_studies.explain(self._chat, name, int(number), rows=True)))))
+        if number.isdigit() and int(number) <= (self._run(name).get("patterns") or 0):
+            found = _studies.explain(self._chat, name, int(number), rows=True)
+        else:
+            found = _studies.explain(self._chat, name, rows=True, items=itemsIn(number))
+        self._write(clean(self._plain(_studies.explanationText(found))))
+
+    def _knowledge(self, source):
+        """Add what the user knows about the data, and say what it covers."""
+        while True:
+            try:
+                kept, skipped = _knowledge.addSource(self._chat, source)
+                break
+            except MissingPackage as missing:
+                self._write(f"PAMI needs the free package {missing.package} to read a PDF.")
+                if not self._yes("Install it now with pip?"):
+                    raise
+                installPackage(missing.package)
+        for item in kept[:20]:
+            self._describeDocument(item)
+        if len(kept) > 20:
+            self._write(f"... and {len(kept) - 20} more")
+        for file, why in skipped[:20]:
+            self._write(f"Skipped {clean(file)}: {clean(why)}")
+        for run in [run for run in self._chat.data["runs"] if run["status"] == "ok" and run["patterns"]][-1:]:
+            held = _knowledge.knowledge(self._chat, run)
+            self._write(f"The tables describe {len(held.meanings)} of the {len(held.items)} items in the patterns of {run['id']}.")
+
+    def _lookup(self, name, language="en"):
+        """Show the search terms, and send them only if the user agrees."""
+        lookup = name if isinstance(name, dict) else _knowledge.proposeLookup(self._chat, name, None, language)
+        self._write(f"\n{lookup['id']}: PAMI will send these search terms to Wikipedia ({lookup['language']}), and nothing else:")
+        for item, term in lookup["terms"].items():
+            self._write(f"  {clean(item)}: {clean(term)}")
+        choice = self._read("Send them? [y]es, [n]o, or the items to leave out, separated by commas: ").strip()
+        if choice.lower() in ("", "n", "no"):
+            _knowledge.declineLookup(self._chat, lookup)
+            self._write("Nothing was sent.")
+            return
+        out = set() if choice.lower() in ("y", "yes") else {part.strip().lower() for part in choice.split(",")}
+        unknown = out - {item.lower() for item in lookup["terms"]}
+        if unknown:                                                    # a typing error must not send an item after all
+            raise ValueError(f"nothing was sent: {', '.join(sorted(unknown))} is not in the list")
+        _knowledge.startLookup(self._chat, lookup, {item: term for item, term in lookup["terms"].items()
+                                                    if item.lower() not in out})
+        if lookup["document"]:
+            for passage in _teaching.library(self._chat).documents[lookup["document"]]["passages"]:
+                self._write(f"  {clean(passage['item'])}: {clean(passage['place'])}, {clean(passage['address'])}")
+        if lookup["missing"]:
+            self._write("Nothing was found for " + clean(", ".join(lookup["missing"])))
+
+    def _inquire(self, run):
+        """Ask once in a chat what the items mean, since PAMI cannot know the application of the user."""
+        if _teaching.items(self._chat, "documents") or self._chat.data.get("inquired"):
+            return
+        with self._chat.lock:
+            self._chat.data["inquired"] = True
+            self._chat.save()
+        source = self._read("What do the items of your data mean? Name a file, a folder, a zip file or a web address that says "
+                            "it, write web to look them up in Wikipedia, or press Enter if the names say enough: ").strip()
+        if source.lower() == "web":
+            self._guard(self._lookup, run["id"])
+        elif source:
+            self._guard(self._knowledge, source.strip("'\""))
 
     def _compare(self, one, other):
         self._write(clean(self._plain(_studies.comparisonText(_studies.compare(self._chat, one, other)))))
@@ -302,10 +378,14 @@ class Terminal:
             return
         self._table(run)
         if run["patterns"] and self._chat.data["model"] and self._yes("Shall the model explain them?"):
+            self._inquire(run)
             self._ask(f"Explain the most interesting patterns of {run['id']}.")
 
     def _table(self, run, search="", limit=15, significant=False):
-        names, rows = _mining.patterns(self._chat, run, search, significant=significant)
+        notes, texts = [], _knowledge.meanings(self._chat, run)
+        names, rows = _mining.patterns(self._chat, run, search, significant=significant, notes=notes)
+        for line in _search.describe(notes, texts):
+            self._write(clean(line))
         if names:
             _, rows = _mining.patterns(self._chat, run, search, sort=names[0], significant=significant)
         checked = run.get("check") or {}
@@ -324,6 +404,12 @@ class Terminal:
             self._write(f"{number:>6}  {text:<{width}}  {measures}")
         if len(rows) > limit:
             self._write(f"... and {len(rows) - limit} more")
+        if search and not rows and not any(sign in search for sign in "|*=:"):
+            self._write(f"/why {run['id']} {clean(search)} says why.")
+        shownItems = dict.fromkeys(item for number, _, _ in rows[:limit] for item in
+                                   sorted(_mining.searchable(self._chat, run).sets[number - 1])) if texts else {}
+        for item in [item for item in shownItems if texts.get(item)][:30]:
+            self._write(f"  {clean(item)}: {clean(', '.join(texts[item]))}")
         if rows:
             self._write(f"/save {run['id']} patterns.csv saves them.")
 
@@ -334,8 +420,10 @@ class Terminal:
         rest = rest.strip()
         if name == "/remember" and rest or name == "/add" and Path(rest).expanduser().is_file():
             arguments = [rest]                                         # as it is, with its apostrophes and spaces
-        elif name == "/patterns":
-            arguments = rest.split()
+        elif name in ("/patterns", "/why"):
+            arguments = rest.split(None, 1)
+        elif name == "/knowledge":
+            arguments = [rest.strip("'\"")] if rest else []
         else:
             arguments = shlex.split(rest)
         commands = {"/help": (0, 0, lambda: self._write(HELP)), "/add": (1, 2, self._add),
@@ -344,7 +432,7 @@ class Terminal:
                     "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
                     "/patterns": (1, 99, self._patterns), "/save": (2, 99, self._save),
                     "/significant": (1, 2, self._significant),
-                    "/why": (2, 2, self._why), "/compare": (2, 2, self._compare), "/study": (1, 1, self._study),
+                    "/why": (2, 2, self._why), "/knowledge": (1, 1, self._knowledge), "/lookup": (1, 2, self._lookup), "/compare": (2, 2, self._compare), "/study": (1, 1, self._study),
                     "/report": (2, 2, self._report),
                     "/learn": (0, 3, self._learn), "/quiz": (0, 3, self._quiz), "/export": (2, 3, self._export),
                     "/documents": (0, 0, self._documents), "/progress": (0, 0, self._progress),
@@ -355,7 +443,7 @@ class Terminal:
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
-        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant", "/study", "/learn", "/quiz"):
+        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant", "/study", "/learn", "/quiz", "/knowledge", "/lookup"):
             self._chat.requireFree()
         low, high, function = commands[name]
         if not low <= len(arguments) <= high:
@@ -638,6 +726,7 @@ class Terminal:
     def _save(self, name, path, *words, significant=False):
         path = Path(path).expanduser()
         run = self._run(name)
+        words = [f'"{word}"' if " " in word and "," in word else word for word in words]     # it was in quotation marks
         names, rows = _mining.patterns(self._chat, run, " ".join(words), significant=significant)
         data = _mining.export(names, rows, path.suffix.lstrip(".").lower() or "csv")
         if path.exists() and not self._yes(f"{path} exists. Replace it?"):

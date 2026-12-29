@@ -34,7 +34,7 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_certify, _definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select,
+from PAMI.agent import (_certify, _definitions, _domain, _execute, _goal, _interpret, _memory, _prepare, _profile, _report, _search, _select,
                         _significance, _terms, _understand, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
@@ -158,6 +158,12 @@ def terminalApproval(request):
     return input("Approve? [y/N] ").strip().lower() in ("y", "yes")
 
 
+class Found(dict):
+    """Patterns that a search has found, ``{tuple(items): [values]}``; ``terms`` says how its terms were read."""
+
+    terms = ()
+
+
 @dataclass
 class Result:
     """The outcome of :meth:`PAMIAgent.run`.
@@ -226,6 +232,38 @@ class Result:
         file with their corrected p-values and the file with all patterns.
         """
         return _execute.readPatterns(self.patterns) if self.patterns else {}
+
+    def search(self, query, knowledge=None):
+        """The patterns with an item or with a combination of items.
+
+        Parameters
+        ----------
+        query : str or dict
+            ``"bread, milk"`` finds the patterns with both items, ``"bread | milk"`` with one of them, ``"bread, -beer"``
+            without beer, ``"only: bread, milk"`` of no other items, ``"=bread, milk"`` exactly this one, ``"choc*"``
+            items that begin so, and ``"bread => milk"`` rules with these sides or sequences in this order. A dict has
+            the keys ``all``, ``any``, ``without``, ``only``, ``exactly`` and ``then``.
+        knowledge : object or None
+            What :meth:`PAMIAgent.knowledge` has returned; an item is then also found by its meaning. None takes the
+            knowledge given to :meth:`PAMIAgent.run`.
+
+        Returns
+        -------
+        Found
+            A dict ``{tuple(items): [values]}`` in the order of the result, whose attribute ``terms`` says for which
+            items every term of the query stands.
+        """
+        patterns = self.getPatterns()
+        if not patterns:
+            return Found()
+        entry = registry()[self.algorithm]
+        held = _search.Patterns([list(items) for items in patterns], _execute.form(entry), "uzzy" in entry["family"])
+        knowledge = knowledge or self.extra.get("knowledge")
+        positions, terms = held.search(query, knowledge.names() if knowledge else None)
+        rows = list(patterns.items())
+        found = Found(rows[position] for position in positions)
+        found.terms = terms
+        return found
 
     def summary(self):
         """A few lines on what happened."""
@@ -611,6 +649,121 @@ class PAMIAgent:
         return result, entry, algorithm, chosen, {"goal": goal, "met": met, "why": why, "rounds": rounds}
 
     # -- the workflow ----------------------------------------------------------------------------------------------
+    def knowledge(self, result, sources):
+        """Read what the user knows about the data and connect it with the items of a result.
+
+        Parameters
+        ----------
+        result : Result
+            The result of :meth:`run`.
+        sources : str, pathlib.Path or list
+            Files, folders, zip files or addresses of the web: tables with one row per item, such as a price list, and
+            documents about the application.
+
+        Returns
+        -------
+        object
+            The knowledge (an instance of ``PAMI.agent._domain.Knowledge``), also kept in ``result.extra["knowledge"]``.
+            Files that could not be read are named in its attribute ``skipped`` with the reason.
+        """
+        documents, skipped = {}, []
+        for source in [sources] if isinstance(sources, (str, Path)) else sources:
+            found, left = _domain.readSource(source)
+            skipped += left
+            for document in found:
+                documents[f"B{len(documents) + 1}"] = document
+        return self._connect(result, documents, skipped)
+
+    @staticmethod
+    def _connect(result, documents, skipped=()):
+        entry = registry()[result.algorithm]
+        held = _search.Patterns([list(items) for items in result.getPatterns()], _execute.form(entry),
+                                "uzzy" in entry["family"])
+        found = _domain.Knowledge(documents, held.vocabulary, held.fuzzy)
+        found.skipped = list(skipped)
+        result.extra["knowledge"] = found
+        result.experiment.ledger.record("user", "knowledge", {}, {
+            "documents": {key: {"name": document["name"], "passages": len(document["passages"])}
+                          for key, document in documents.items()},
+            "describedItems": len(found.meanings), "skipped": [list(one) for one in skipped]})
+        return found
+
+    def explain(self, result, patterns=None, knowledge=None, web=False, language="en", top=5):
+        """Explain what patterns mean, from the user's knowledge about the data.
+
+        Without ``knowledge`` and ``web`` the explanation can rest only on the names of the items. PAMI does not know
+        the application, so give a source whenever the names are not ordinary words.
+
+        Parameters
+        ----------
+        result : Result
+            The result of :meth:`run`.
+        patterns : dict, list or None
+            The patterns, as :meth:`Result.search` returns them, or a list of tuples of items; None takes the ``top``
+            patterns with the largest first measure among those of two or more items.
+        knowledge : str, pathlib.Path, list or None
+            The sources, as for :meth:`knowledge`.
+        web : bool
+            Look the items up in Wikipedia if no source describes them. The search terms leave the computer, so that the
+            approval function is asked first, in every mode.
+        language : str
+            The language of the Wikipedia, such as ``en`` or ``ja``.
+        top : int
+            The number of patterns, at most 20.
+
+        Returns
+        -------
+        str
+            The explanation as Markdown, also written to ``explanation.md`` in the folder of the experiment. With a
+            language model, every number and citation of its text was checked; without one, it lists the measures and
+            what the sources say.
+        """
+        if not result.patterns:
+            raise ValueError("the experiment has no patterns that could be explained")
+        known, experiment = result.getPatterns(), result.experiment
+        if patterns is None:
+            chosen = [row for row in known.items() if len(row[0]) > 1] or list(known.items())
+            chosen = sorted(chosen, key=lambda row: -(row[1][0] if row[1] and isinstance(row[1][0], (int, float)) else 0))
+        else:
+            sets = {frozenset(items): (items, values) for items, values in known.items()}
+            chosen = [(tuple(items), known[tuple(items)]) if tuple(items) in known else sets.get(frozenset(items))
+                      for items in patterns]
+            if None in chosen:
+                raise ValueError("a pattern to explain is not in the result")
+        chosen = chosen[:max(1, min(20, top if patterns is None else 20))]
+        held = self.knowledge(result, knowledge) if knowledge else result.extra.get("knowledge")
+        items = list(dict.fromkeys(item for row in chosen for item in row[0] if item != "=>"))
+        if web:
+            held = self._lookUp(result, held, items, language) or held
+        provider = self.provider
+        if provider is not None and not (_terms.mayUse(provider) and _terms.mayUseDocuments(provider)):
+            provider = None
+            experiment.ledger.record("orchestrator", "explanation", {}, {"model": "not allowed by the user"})
+        found = _interpret.interpret(result, chosen, held, provider, experiment.objective, lambda answer, problems:
+                                     experiment.ledger.record("interpreter", "explanation", {
+                                         "provider": provider.metadata()}, {"answer": answer, "rejected": problems}))
+        text = _interpret.explanationText(found, held)
+        experiment.path("explanation.md").write_text("# What the patterns mean\n\n" + text, encoding="utf-8")
+        return text
+
+    def _lookUp(self, result, held, items, language):
+        """Ask for the approval to look up the items that nothing describes, and add the articles to the knowledge."""
+        unknown = held.about(items)["unknown"] if held else items
+        names = held.names() if held else {}
+        terms = {item: term for item in unknown if (term := _domain.searchTerm(names.get(item, [item])[0]))}
+        terms = dict(list(terms.items())[:20])
+        if not terms or not self._gate(result.experiment, "Send these search terms to Wikipedia "
+                                       f"({language}): " + ", ".join(terms.values()), {"lookUp": terms}):
+            return None
+        document, missing = _domain.lookUp(terms, language)
+        result.experiment.ledger.record("interpreter", "lookUp", {"terms": terms, "language": language}, {
+            "articles": [passage["address"] for passage in document["passages"]] if document else [], "missing": missing})
+        if document is None:
+            return None
+        documents = dict(held.documents) if held else {}
+        documents[f"B{len(documents) + 1}"] = document
+        return self._connect(result, documents, getattr(held, "skipped", ()))
+
     def run(self, objective=None, database=None, spec=None, sep=None, kind=None, parameters=None,
             preparation=None):
         """Run an experiment; returns a :class:`Result` whatever its outcome.

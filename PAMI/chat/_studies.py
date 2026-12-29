@@ -13,11 +13,12 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from PAMI.agent import _definitions, _execute
+from PAMI.agent import _definitions, _domain, _execute
+from PAMI.agent._search import Patterns
 from PAMI.agent.teaching._export import FORMATS, save
 from PAMI.agent.teaching._lessons import _sequence
 from PAMI.agent.teaching._steps import sequenceName, table
-from PAMI.chat import _mining
+from PAMI.chat import _mining, _teaching
 from PAMI.chat._mining import P_VALUE, MiningError
 from PAMI.chat._store import now, thisProcess
 
@@ -163,16 +164,23 @@ def comparisonText(found):
 
 # ---- why a pattern was found
 
-def explain(chat, run, number, rows=False):
-    """The reason why a pattern satisfies the thresholds, computed again from the database.
+def explain(chat, run, number=None, rows=False, items=None):
+    """The reason why a pattern satisfies the thresholds, or why a combination of ``items`` is not in the result, computed
+    again from the database. What the user's documents say about the items is added.
 
     ``rows`` adds the numbers and timestamps of the transactions that hold the pattern, which only the user sees.
     """
     run = _runOf(chat, run)
-    _, found = _mining.patterns(chat, dict(run, significance=None), numbers=[number])
-    if not found:
-        raise MiningError(f"{run['id']} has no pattern No. {number}")
-    items, entry, dataset = found[0][1], _mining.resolve(run["algorithm"]), chat.find("datasets", run["dataset"])
+    if (number is None) == (not items):
+        raise MiningError("give the number of a pattern or the items of a combination")
+    _, found = _mining.patterns(chat, dict(run, significance=None), numbers=None if items else [number])
+    if not items:
+        if not found:
+            raise MiningError(f"{run['id']} has no pattern No. {number}")
+        items = found[0][1]
+    else:
+        number = 0
+    entry, dataset = _mining.resolve(run["algorithm"]), chat.find("datasets", run["dataset"])
     if dataset is None:
         raise MiningError("the dataset of this run was removed")
     unable = MiningError("PAMI can explain only patterns that are sets of items and whose type has an independent definition")
@@ -185,17 +193,25 @@ def explain(chat, run, number, rows=False):
         reported = {tuple(parts): values for _, parts, values in _mining._read(chat, dict(run, significance=None))} \
             if entry["output"] == "topk" else None
         model = _definitions.model(entry, header, records, arguments, separator, reported)
+        documents = _teaching.items(chat, "documents")
+        fuzzy = "uzzy" in run["family"]
+        held = _domain.Knowledge(_teaching.library(chat).documents if documents else {}, model.items, fuzzy)
+        if not number:
+            items = _named(items, model.items, held, fuzzy)
+            number = next((position for position, known in enumerate(_mining.searchable(chat, run).sets, 1)
+                           if known == set(items)), None)
         verdict = model.evaluate(tuple(items))
     except _definitions.Unsupported:
         raise unable from None
-    if verdict is None:
+    if verdict is None and number:
         raise MiningError("the pattern does not occur in the database by its definition; do not rely on this result")
     names = _mining.columns(dict(run, significance=None), found)
     cover = sorted(model.cover(tuple(items)))
     share = len(cover) / max(1, model.size)
     alone = {item: model.support(item) for item in items}
     result = {"run": run["id"], "number": number, "items": items, "patternType": run["family"],
-              "satisfiesTheDefinition": verdict.ok, "measures": dict(zip(names, map(_round, verdict.values))),
+              "satisfiesTheDefinition": bool(verdict and verdict.ok),
+              "measures": dict(zip(names, map(_round, verdict.values))) if verdict else {},
               "thresholds": {name: _round(value) for name, value in model.t.items()
                              if isinstance(value, (int, float)) and not isinstance(value, bool)},
               "transactions": model.size, "transactionsWithPattern": len(cover), "share": round(share, 6),
@@ -211,6 +227,18 @@ def explain(chat, run, number, rows=False):
         gaps = _definitions.gaps(stamps)
         if gaps:
             result["gaps"] = {"shortest": min(gaps), "median": statistics.median(gaps), "longest": max(gaps)}
+    if number is None:
+        result["inTheResult"] = False
+        # a closed or maximal result leaves out patterns that satisfy the thresholds
+        thresholds = model._verdict(tuple(items), cover) if verdict and entry["output"] in ("closed", "maximal") else verdict
+        result["satisfiesTheThresholds"] = bool(thresholds and thresholds.ok)
+        if result["satisfiesTheThresholds"]:
+            result["largerPatternsInTheResult"] = [
+                {"number": position, "items": sorted(known)} for position, known in
+                enumerate(_mining.searchable(chat, run).sets, 1) if known > set(items)][:5]
+    known = held.about(items, 4)
+    if known["items"] or known["passages"]:
+        result["knowledge"] = known
     if rows:
         result["rows"] = [row + 1 for row in cover[:20]]
         if "temporal" in model.options:
@@ -218,9 +246,44 @@ def explain(chat, run, number, rows=False):
     return result
 
 
+def _named(names, known, held, fuzzy):
+    """The items of the data for the names that a user or a model wrote; each must stand for one item."""
+    patterns, items = Patterns([known], fuzzy=fuzzy), []
+    for name in names:
+        found, _ = patterns.read(str(name), held.names())
+        if not found:
+            raise MiningError(f"the data have no item like {name!r}", "the data have no item of this name")
+        if len(found) > 1:
+            raise MiningError(f"{name!r} may be any of these items: {', '.join(found[:10])}; name one")
+        items.append(found[0])
+    return sorted(set(items))
+
+
 def explanationText(found):
     """The reason as Markdown."""
+    text = _reasonText(found)
+    return text + ("\n\n**What your documents say**\n\n" + _domain.knowledgeText(found["knowledge"]) if found.get("knowledge") else "")
+
+
+def _reasonText(found):
     pattern, size = ", ".join(found["items"]), found["transactions"]
+    if found.get("inTheResult") is False:
+        lines = [f"**{pattern}** is not in the result of {found['run']} ({found['patternType']}).", ""]
+        if found["satisfiesTheThresholds"]:
+            larger = found.get("largerPatternsInTheResult")
+            reason = "It satisfies the thresholds, but " + (
+                "the result keeps only larger patterns that contain it: " + "; ".join(
+                    f"No. {item['number']} ({', '.join(item['items'])})" for item in larger) if larger else
+                "the kind of the result, such as closed, maximal or the best k patterns, leaves it out") + "."
+        else:
+            reason = "It does not satisfy the thresholds." if found["transactionsWithPattern"] else \
+                "The items never occur together."
+        lines += [reason, "", f"{found['transactionsWithPattern']} of {size} transactions hold it ({found['share']:.2%})."]
+        if found["measures"]:
+            lines += ["", table(["Measure", "Value"], found["measures"].items())]
+        lines += ["", table(["Threshold", "Value that the algorithm used"], found["thresholds"].items()), "",
+                  table(["Item", "Transactions with it"], found["transactionsWithItem"].items())]
+        return "\n".join(lines)
     lines = [f"**{pattern}** is No. {found['number']} of {found['run']} ({found['patternType']}).", "",
              f"{found['transactionsWithPattern']} of {size} transactions hold it ({found['share']:.2%})."]
     lines += ["", table(["Measure of the pattern", "Value"], found["measures"].items()), "",

@@ -264,7 +264,7 @@ def test_another_agent_mines_with_pami(tmp_path, monkeypatch):
         assert done.returncode == 0, done.stderr
         answers = {answer["id"]: answer for answer in map(json.loads, done.stdout.splitlines())}
         assert answers[0]["result"]["protocolVersion"] == "2025-06-18" and answers[99]["error"]["code"] == -32601
-        assert answers[None]["error"]["code"] == -32700 and len(answers[1]["result"]["tools"]) == 13
+        assert answers[None]["error"]["code"] == -32700 and len(answers[1]["result"]["tools"]) == 16
         return [answers[2 + i]["result"] for i in range(len(calls))]
 
     assert talk(("list_algorithms", {"database": "transactional"}))[0]["isError"]     # the terms are not accepted yet
