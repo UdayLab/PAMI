@@ -166,6 +166,7 @@ class GeoReferentialTransactionalDatabaseByTriangle:
         self.databaseSize = databaseSize
         self.avgItemsPerTransaction = avgItemsPerTransaction
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.db = []
         self.__tx = [0]
         self.__ty = [0]
@@ -249,7 +250,7 @@ class GeoReferentialTransactionalDatabaseByTriangle:
         values = self.generateArray(self.databaseSize, self.avgItemsPerTransaction, self.numItems)
 
         for value in tqdm.tqdm(values):
-            line = np.random.choice(range(1, self.numItems + 1), value, replace=False)
+            line = np.random.choice(self._itemIds, value, replace=False)
             nline = [self.itemPoint[i] for i in line]
             # print(line, nline)
             # for i in range(len(line)):

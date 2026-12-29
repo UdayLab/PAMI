@@ -42,8 +42,8 @@ class FindNeighboursUsingEuclidean:
     ----------
     iFile : str
         Name of the input file. With ``DBtype='temp'`` (default), every line is a spatio-temporal (or geo-referenced
-        transactional) transaction ``ts<sep>Point(x y)<sep>Point(x y)...``: the first field is skipped and every other
-        field is a point whose first two numbers, signs included, are its x and y coordinates. With ``DBtype='csv'``, the
+        transactional) transaction ``ts<sep>Point(x y)<sep>Point(x y)...``. A first field that is a plain number is the
+        time stamp and is skipped, and every other field is a point whose first two numbers, signs included, are its x and y coordinates. With ``DBtype='csv'``, the
         file is read by :func:`pandas.read_csv` with ``sep``, the first two columns are the x and y coordinates and a
         point is named ``Point(x y)``.
     maxDist : int or float
@@ -145,8 +145,10 @@ class FindNeighboursUsingEuclidean:
             return
 
         # Compute Euclidean distances
-        dists = np.linalg.norm(self.coords[:, None, :] - self.coords[None, :, :], axis=2)
-        self.within_dist = (dists <= float(self.maxEucledianDistance)) & (dists > 0)
+        self.within_dist = np.zeros((len(self.coords),) * 2, dtype=bool)
+        for start in range(0, len(self.coords), 256):                      # in blocks: the distances need 24 bytes a pair
+            dists = np.linalg.norm(self.coords[start:start + 256, None, :] - self.coords[None, :, :], axis=2)
+            self.within_dist[start:start + 256] = (dists <= float(self.maxEucledianDistance)) & (dists > 0)
 
         print(f"Number of points: {self.coords.shape[0]}")
         print(f"Number of neighbors: {self.within_dist.sum()}")

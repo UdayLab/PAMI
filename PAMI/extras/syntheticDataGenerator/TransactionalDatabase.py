@@ -93,6 +93,7 @@ class TransactionalDatabase:
         self.databaseSize = databaseSize
         self.avgItemsPerTransaction = avgItemsPerTransaction
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.sep = sep
         self.db = []
         self._startTime = float()
@@ -149,7 +150,7 @@ class TransactionalDatabase:
         # A transaction cannot hold more distinct items than exist.
         noofItemsperTrans = np.clip(noofItemsperTrans, 1, self.numItems)
         for i in range(self.databaseSize):
-            self.db.append(np.random.choice(range(1,self.numItems+1), noofItemsperTrans[i], replace=False))
+            self.db.append(np.random.choice(self._itemIds, noofItemsperTrans[i], replace=False))
         self._endTime = time.time()
         process = psutil.Process(os.getpid())
         self._memoryUSS = process.memory_full_info().uss

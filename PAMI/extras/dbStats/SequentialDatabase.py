@@ -151,6 +151,7 @@ class SequentialDatabase:
         """
         # self.creatingItemSets()
         numberOfTransaction = 0
+        self.database, self.NumOfSeqList = {}, []
         if isinstance(self.inputFile, pd.DataFrame):
             i = self.inputFile.columns.values.tolist()
             if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):

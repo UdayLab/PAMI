@@ -20,6 +20,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import re
 import statistics
 import validators
 from urllib.request import urlopen
@@ -132,11 +133,12 @@ class sequentialDatabase:
             with open(self.inputFile, 'r') as f:
                 lines = f.readlines()
         rowNum = 0
+        self.database, self.seqLengthList, self.subSeqLengthList = {}, [], []
         for line in lines:
             rowNum += 1
             seq = []
-            for part in line.split('-1'):
-                tokens = part.strip(self.sep).split()
+            for part in re.split(r'(?<!\S)-1(?!\S)', line):
+                tokens = part.split()
                 if '-2' in tokens:
                     tokens = tokens[:tokens.index('-2')]
                 if tokens:
@@ -281,7 +283,7 @@ class sequentialDatabase:
         """
         allList=[]
         for i in self.subSeqLengthList:
-            allList=allList+i
+            allList.extend(i)
         return statistics.pstdev(allList)
 
     def getVarianceSubsequenceLength(self) -> float:
@@ -294,7 +296,7 @@ class sequentialDatabase:
         """
         allList = []
         for i in self.subSeqLengthList:
-            allList = allList + i
+            allList.extend(i)
         return statistics.pvariance(allList)
 
     def getSortedListOfItemFrequencies(self) -> Dict[str, int]:

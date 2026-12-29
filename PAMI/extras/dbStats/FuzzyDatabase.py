@@ -186,6 +186,7 @@ class FuzzyDatabase:
         None
         """
         numberOfTransaction = 0
+        self.database, self.utility = {}, {}
         self.creatingItemSets()
         for k in range(len(self.Database)):
             numberOfTransaction += 1

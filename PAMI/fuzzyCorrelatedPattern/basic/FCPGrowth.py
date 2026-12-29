@@ -466,8 +466,8 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
                     parts[1] = parts[1].strip()
                     items = parts[0].split(self._sep)
                     quantities = parts[1].split(self._sep)
-                    self._transactions.append([x for x in items])
-                    self._fuzzyValues.append([x for x in quantities])
+                    self._transactions.append([x for x in items if x])
+                    self._fuzzyValues.append([x for x in quantities if x])
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -478,8 +478,8 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
                             parts = line.split(":")
                             items = parts[0].strip().split(self._sep)
                             quantities = parts[1].strip().split(self._sep)
-                            self._transactions.append([x for x in items])
-                            self._fuzzyValues.append([x for x in quantities])
+                            self._transactions.append([x for x in items if x])
+                            self._fuzzyValues.append([x for x in quantities if x])
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 

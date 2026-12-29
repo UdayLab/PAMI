@@ -23,17 +23,10 @@ import PAMI.extras.convert.denseDF2DB as dense
 import PAMI.extras.convert.sparseDF2DB as sparse
 import sys,psutil,os,time
 from typing import Union
-import operator
 import pandas as pd
+from PAMI.extras.convert._cells import (condition_operator, requireCondition as _requireCondition,
+                                         satisfying as _satisfying, utilityLines as _utilityLines)
 
-condition_operator = {
-    '<': operator.lt,
-    '>': operator.gt,
-    '<=': operator.le,
-    '>=': operator.ge,
-    '==': operator.eq,
-    '!=': operator.ne
-}
 
 class DF2DB:
     r"""Conversion of a data frame into a PAMI database.
@@ -160,12 +153,9 @@ class DF2DB:
             raise ValueError(method + ' needs a dense data frame; it is not available for DFtype="sparse"')
 
     def _transactions(self, condition: str, thresholdValue: Union[int, float]):
-        """Yield (row label, items satisfying the condition) for every row with at least one such item."""
-        for tid in self.tids:
-            transaction = [item for item in self.items if
-                           condition_operator[condition](self.inputDF.at[tid, item], thresholdValue)]
-            if transaction:
-                yield tid, transaction
+        """Yield the row position, the row label and the column positions of the items of every non-empty transaction."""
+        for row, columns in _satisfying(self.inputDF, condition, thresholdValue):
+            yield row, self.tids[row], columns
 
     def convert2SequentialDatabase(self,
                                    sep: str = '\t',
@@ -237,8 +227,7 @@ class DF2DB:
             Name of the output file.
         condition : str
             Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
-            ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file
-            empty (for a sparse frame it raises ``ValueError``).
+            ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -247,15 +236,14 @@ class DF2DB:
         None
         """
         self._startTime = time.time()
+        names = [str(item) for item in self.items]
         if self.DFtype == 'sparse':
             self.DF2DB.convert2TransactionalDatabase(oFile, condition, thresholdValue)
         else:
+            _requireCondition(condition)
             with open(oFile, 'w') as f:
-                if condition not in condition_operator:
-                    print('Condition error')
-                else:
-                    for tid, transaction in self._transactions(condition, thresholdValue):
-                        f.write('\t'.join(str(item) for item in transaction) + '\n')
+                for row, tid, columns in self._transactions(condition, thresholdValue):
+                    f.write('\t'.join(names[k] for k in columns) + '\n')
         self._measure()
 
     def convert2TemporalDatabase(self, oFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
@@ -271,8 +259,7 @@ class DF2DB:
             Name of the output file.
         condition : str
             Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
-            ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file
-            empty (for a sparse frame it raises ``ValueError``).
+            ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -281,15 +268,14 @@ class DF2DB:
         None
         """
         self._startTime = time.time()
+        names = [str(item) for item in self.items]
         if self.DFtype == 'sparse':
             self.DF2DB.convert2TemporalDatabase(oFile, condition, thresholdValue)
         else:
+            _requireCondition(condition)
             with open(oFile, 'w') as f:
-                if condition not in condition_operator:
-                    print('Condition error')
-                else:
-                    for tid, transaction in self._transactions(condition, thresholdValue):
-                        f.write(f'{tid + 1}\t' + '\t'.join(str(item) for item in transaction) + '\n')
+                for row, tid, columns in self._transactions(condition, thresholdValue):
+                    f.write(f'{tid + 1}\t' + '\t'.join(names[k] for k in columns) + '\n')
         self._measure()
 
     def convert2UtilityDatabase(self, oFile: str) ->None:
@@ -314,14 +300,7 @@ class DF2DB:
             self._measure()
             return
         with open(oFile, 'w') as f:
-            for tid in self.tids:
-                df = self.inputDF.loc[tid].dropna()
-                if df.empty:
-                    continue
-                f.write('\t'.join(str(item) for item in df.index))
-                f.write(f':{df.sum()}:')
-                f.write('\t'.join(str(df.at[item]) for item in df.index))
-                f.write('\n')
+            f.writelines(_utilityLines(self.inputDF))
         self._measure()
 
     def convert2geoReferencedTransactionalDatabase(self, oFile: str, condition: str, thresholdValue: Union[int, float]) -> str:
@@ -335,8 +314,7 @@ class DF2DB:
             Name of the output file; the column names should be points such as ``Point(x y)``.
         condition : str
             Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
-            ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file
-            empty.
+            ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -359,8 +337,7 @@ class DF2DB:
             Name of the output file; the column names should be points such as ``Point(x y)``.
         condition : str
             Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
-            ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file
-            empty.
+            ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -409,10 +386,10 @@ class DF2DB:
         with open(oFile, 'w') as writer:
             for start in range(0, len(self.tids), interval):
                 positions, items, values = [], [], []
-                for position, tid in enumerate(self.tids[start:start + interval], start=1):
-                    for item in self.items:
-                        value = self.inputDF.at[tid, item]
-                        if condition_operator[condition](value, thresholdValue):
+                for position, row in enumerate(range(start, min(start + interval, len(self.tids))), start=1):
+                    for k, item in enumerate(self.items):
+                        value = self.inputDF.iat[row, k]
+                        if not pd.isna(value) and condition_operator[condition](value, thresholdValue):
                             positions.append(str(position))
                             items.append(str(item))
                             values.append(str(value))
@@ -434,8 +411,7 @@ class DF2DB:
             Name of the output file.
         condition : str
             Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
-            ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file
-            empty.
+            ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -450,15 +426,12 @@ class DF2DB:
         """
         self._requireDense('convert2UncertainTransactionalDatabase')
         self._startTime = time.time()
+        _requireCondition(condition)
         with open(oFile, 'w') as f:
-            if condition not in condition_operator:
-                print('Condition error')
-            else:
-                for tid, transaction in self._transactions(condition, thresholdValue):
-                    probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self.inputDF.at[tid, item]), 2))
-                                     for item in transaction]
-                    f.write('\t'.join(str(item) for item in transaction) + ':'
-                            + '\t'.join(str(p) for p in probabilities) + '\n')
+            for row, tid, columns in self._transactions(condition, thresholdValue):
+                probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self.inputDF.iat[row, k]), 2)) for k in columns]
+                f.write('\t'.join(str(self.items[k]) for k in columns) + ':'
+                        + '\t'.join(str(p) for p in probabilities) + '\n')
         self._measure()
 
     def getMemoryUSS(self) -> float:

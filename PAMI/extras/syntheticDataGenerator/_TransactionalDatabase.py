@@ -104,6 +104,7 @@ class TransactionalDatabase:
         self.databaseSize = databaseSize
         self.avgItemsPerTransaction = avgItemsPerTransaction
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.sep = sep
         self.db = []
 
@@ -159,7 +160,7 @@ class TransactionalDatabase:
 
         self.db = []
         for i in range(self.databaseSize):
-            self.db.append(np.random.choice(range(1, self.numItems + 1), values[i], replace=False))
+            self.db.append(np.random.choice(self._itemIds, values[i], replace=False))
 
     def save(self, filename) -> None:
         """

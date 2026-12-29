@@ -139,6 +139,7 @@ class generateTemporalDatabase:
         self.numOfTransactions = numOfTransactions
         self.avgLenOfTransactions = avgLenOfTransactions
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.outputFile = outputFile
         self.df = None
         if percentage > 1:
@@ -234,7 +235,7 @@ class generateTemporalDatabase:
         for i in range(len(lineSize)):
             if lineSize[i][1] > self.numItems:
                 raise ValueError("Error: Either increase numItems or decrease avgLenOfTransactions or modify percentage")
-            line = np.random.choice(range(1, self.numItems + 1), lineSize[i][1], replace=False)
+            line = np.random.choice(self._itemIds, lineSize[i][1], replace=False)
             db[lineSize[i][0]].extend(line)
 
         if self.typeOfFile == "database":

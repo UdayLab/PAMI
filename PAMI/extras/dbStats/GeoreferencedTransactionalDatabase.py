@@ -31,6 +31,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._frames import transactionsOfFrame as _transactionsOfFrame
 
 
 class GeoreferencedTransactionalDatabase:
@@ -125,12 +126,7 @@ class GeoreferencedTransactionalDatabase:
         # self.creatingItemSets()
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            i = self.inputFile.columns.values.tolist()
-            if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
-                raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
-                                 "found " + str(i))
-            column = 'Transactions' if 'Transactions' in i else 'Patterns'
-            self.database = dict(zip(self.inputFile['tid'], self.inputFile[column]))
+            self.database = _transactionsOfFrame(self.inputFile, self.sep)
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
                 data = urlopen(self.inputFile)

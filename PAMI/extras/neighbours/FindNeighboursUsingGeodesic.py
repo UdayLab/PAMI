@@ -25,6 +25,7 @@ from geopy.distance import geodesic
 import time
 import sys
 import psutil,os,tqdm
+import numpy as np
 import pandas as pd
 from PAMI.extras.neighbours._points import readPoints as _readPoints
 
@@ -107,9 +108,14 @@ class FindNeighboursUsingGeodesic:
         points = _readPoints(self.iFile, self.seperator, skipFirst=self.DBtype == "temp")
         names = list(points)
         maxDist = float(self.maxGeodesicDistance)
+        lon, lat = np.radians(np.array(list(points.values()), dtype=float).reshape(-1, 2)).T
         for i in tqdm.tqdm(range(len(names))):
             long1, lat1 = points[names[i]]
-            for j in range(i + 1, len(names)):
+            # The great-circle distance differs from the geodesic by less than 0.6 %, so farther points need no geodesic.
+            h = (np.sin((lat[i + 1:] - lat[i]) / 2) ** 2
+                 + np.cos(lat[i]) * np.cos(lat[i + 1:]) * np.sin((lon[i + 1:] - lon[i]) / 2) ** 2)
+            sphere = 2 * 6371.0088 * np.arcsin(np.sqrt(np.clip(h, 0, 1)))
+            for j in (i + 1 + np.flatnonzero(sphere * 0.99 <= maxDist)).tolist():
                 long2, lat2 = points[names[j]]
                 dist = geodesic((lat1, long1), (lat2, long2)).kilometers
                 if dist <= maxDist:
