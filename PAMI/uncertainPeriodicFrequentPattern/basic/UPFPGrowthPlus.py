@@ -426,11 +426,11 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
     :math:`ts^X_{j} - ts^X_{j-1}` and :math:`ts_{max} - ts^X_m`, where :math:`ts_{max}` is the largest timestamp of the
     database, and its periodicity :math:`per(X)` is the largest period. :math:`X` is a periodic-frequent pattern if :math:`expSup(X) \geq minSup` and :math:`per(X) \leq maxPer`.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, joined by a space, suffix first.
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, suffix first.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a space) to the list
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
     ``[expected support, periodicity]`` of the pattern (list of float and int). :meth:`getPatternsAsDataFrame` returns
     the columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``, ``Periodicity``:
 
@@ -510,10 +510,10 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
     ...     print(repr(pattern), round(support, 2), periodicity)
     'a' 4.3 2
     'b' 4.1 2
-    'b a' 2.77 3
+    'b\ta' 2.77 3
     'c' 3.0 2
-    'c a' 1.73 2
-    'c b' 1.92 2
+    'c\ta' 1.73 2
+    'c\tb' 1.92 2
 
     The patterns can also be returned as a data frame with the columns ``Patterns``, ``Support`` and
     ``Periodicity``:
@@ -527,7 +527,7 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
 
        $ python -m PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus inputFile outputFile minSup maxPer [sep]
     """
-    _frameStyle = 'stripped'
+    _frameStyle = 'spacedStripped'
     _startTime = float()
     _endTime = float()
     _minSup = float()
@@ -679,7 +679,7 @@ class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
             y[0], reached = self._threshold.reaches(y[0], x)
             if reached:
                 count += 1
-                sample = " ".join(x)
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
         #print("Total false patterns generated:", len(self._periodic) - count)
 

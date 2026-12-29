@@ -56,7 +56,7 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
-        the item of a single-item pattern, and the items, each followed by a space, of a longer pattern.
+        the item of a single-item pattern, and the items, each followed by a tab, of a longer pattern.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -119,7 +119,7 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
     *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern; the items of a longer pattern are
-    each followed by a space) to the list ``[support, periodicity]`` of the pattern (list of int).
+    each followed by a tab) to the list ``[support, periodicity]`` of the pattern (list of int).
     :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the key of :meth:`getPatterns` without its
     trailing space) and ``Support``, ``Periodicity``:
 
@@ -179,7 +179,7 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
     >>> for pattern, value in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), value)
     'bread' [5, 2]
-    'bread milk ' [4, 2]
+    'bread\tmilk\t' [4, 2]
     'milk' [4, 2]
 
     >>> miner.getPatternsAsDataFrame().shape
@@ -193,7 +193,7 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
     """
     _resultsTitle = 'Top K Periodic Frequent Patterns'
     _frameColumns = ('Patterns', 'Support', 'Periodicity')
-    _frameStyle = 'withoutTrailingSpace'
+    _frameStyle = 'spacedStripped'
 
     _startTime = float()
     _endTime = float()
@@ -347,7 +347,7 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
             return
         sample = str()
         for i in prefix:
-            sample = sample + i + " "
+            sample = sample + i + "\t"
         if sample in self._finalPatterns:
             return
         if len(self._finalPatterns) < self._k:
@@ -470,7 +470,7 @@ class TopkPFPGrowth(_ab._periodicFrequentPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.replace(' ', '\t') + ":" + f'{y[0]}:{y[1]}'
+            patternsAndSupport = x.strip() + ":" + f'{y[0]}:{y[1]}'
             writer.write("%s \n" % patternsAndSupport)
 
 

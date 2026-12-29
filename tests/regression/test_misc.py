@@ -969,7 +969,7 @@ def test_bug48_tufp_item_names_with_parentheses(tmp_path):
     got = mine(ufpClass("TUFP")(str(path), 3)).getPatterns()
     top, _ = bruteTopK(STATIONS, 3)
     assert sorted((round(v, 6) for v in got.values()), reverse=True) == [round(float(v), 6) for v, _ in top]
-    assert "Point(139.75 35.79) Point(139.38 36.22)" in got or "Point(139.38 36.22) Point(139.75 35.79)" in got
+    assert "Point(139.75 35.79)\tPoint(139.38 36.22)" in got or "Point(139.38 36.22)\tPoint(139.75 35.79)" in got
 
 
 ZERO = [[("a", 0.9), ("b", 0.8), ("c", 0)], [("a", 0.8), ("b", 0)], [("a", 0.7), ("b", 0.9), ("c", 0.8)],

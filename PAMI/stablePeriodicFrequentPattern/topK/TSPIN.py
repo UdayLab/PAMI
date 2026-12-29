@@ -421,7 +421,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a space) to the
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
     support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple
     of int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
     space) and ``Support``, ``Lability``:
@@ -455,7 +455,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
        conditional tree is mined recursively. A rejected pattern is not extended, since by the anti-monotonicity
        of support none of its supersets can exceed the internal minimum support either.
     6. *Termination.* The search ends when every tree has been processed; the result holds the k stable patterns
-       of highest support, each returned by :meth:`getPatterns` with its items followed by a space.
+       of highest support, each returned by :meth:`getPatterns` with its items followed by a tab.
 
     *Deviation.* Since a pattern must exceed the internal minimum support strictly once k patterns are kept, of
     several patterns that tie at the k-th support only the first ones found are kept; the result therefore has
@@ -507,7 +507,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
     """
     _resultsTitle = 'Total number of Periodic Frequent Patterns'
     _frameColumns = ('Patterns', 'Support', 'Lability')
-    _frameStyle = 'withoutTrailingSpace'
+    _frameStyle = 'spacedStripped'
     _startTime = float()
     _endTime = float()
     _maxLa = str()
@@ -641,7 +641,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
         """
         t1 = str()
         for i in itemSet:
-            t1 = t1 + self._rankedUp[i] + " "
+            t1 = t1 + self._rankedUp[i] + "\t"
         return t1
 
     def _convert(self, value: Union[int, float, str]) -> Union[int, float]:

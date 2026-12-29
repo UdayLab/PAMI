@@ -416,7 +416,7 @@ class MaxPFGrowth(_ab._periodicFrequentPatterns):
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
-        the items, each followed by a space.
+        the items, each followed by a tab.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -482,7 +482,7 @@ class MaxPFGrowth(_ab._periodicFrequentPatterns):
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a space) to the
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
     list ``[support, periodicity]`` of the pattern (list of int). :meth:`getPatternsAsDataFrame` returns the columns
     ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing space) and ``Support``, ``Periodicity``:
 
@@ -544,7 +544,7 @@ class MaxPFGrowth(_ab._periodicFrequentPatterns):
     Maximal Periodic Frequent patterns were generated successfully using MAX-PFPGrowth algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), value)
-    'bread milk ' [4, 2]
+    'bread\tmilk\t' [4, 2]
 
     >>> miner.getPatternsAsDataFrame().shape
     (1, 3)
@@ -556,7 +556,7 @@ class MaxPFGrowth(_ab._periodicFrequentPatterns):
        $ python -m PAMI.periodicFrequentPattern.maximal.MaxPFGrowth inputFile outputFile minSup maxPer [sep]
     """
     _resultsTitle = 'Total number of Maximal Periodic Frequent Patterns'
-    _frameStyle = 'withoutTrailingSpace'
+    _frameStyle = 'spacedStripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -754,7 +754,7 @@ class MaxPFGrowth(_ab._periodicFrequentPatterns):
             pattern = str()
             x = self._savePeriodic(x)
             for _i_ in x:
-                pattern = pattern + _i_ + " "
+                pattern = pattern + _i_ + "\t"
             self._finalPatterns[pattern] = y
         self._endTime = _ab._time.time()
         _process = _ab._psutil.Process(_ab._os.getpid())
@@ -781,7 +781,7 @@ class MaxPFGrowth(_ab._periodicFrequentPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s1 = x.replace(' ', '\t').strip() + ":" + str(y[0]) + ":" + str(y[1])
+            s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
             writer.write("%s \n" % s1)
 
 

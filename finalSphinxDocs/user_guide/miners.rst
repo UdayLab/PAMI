@@ -120,18 +120,18 @@ of an algorithm, or the *Returns* section of its own ``getPatterns``, states the
    * - items joined by a tab, with a trailing tab
      - ``'a\tb\t'``, ``'a\t'``
      - CHARM, MaxFPGrowth, CFPGrowth, CFPGrowthPlus, RSFPGrowth, WFIM, UPGrowth, PFPGrowthPlus, PSGrowth, RPGrowth,
-       EPCPGrowth, PPPClose, Max3PGrowth, PPGrowth, and SPPGrowth of ``stablePeriodicFrequentPattern.basic.SPPGrowth``
+       EPCPGrowth, PPPClose, Max3PGrowth, PPGrowth, CPFPMiner, MaxPFGrowth, GThreePGrowth, TSPIN, and SPPGrowth of
+       ``stablePeriodicFrequentPattern.basic.SPPGrowth``; TopkPFPGrowth and kPFPMiner append the tab to the patterns
+       of two or more items only
    * - items and separators joined by a tab
      - ``'e\t-1\td\t-1\t-2'``, ``'e\t-2'``
      - SPAM, which writes ``-1`` after every itemset and ``-2`` at the end of the sequence
    * - items joined by a space
      - ``'a b'``
-     - CPPG, TUFP and UPFPGrowthPlus
+     - CPPG
    * - items joined by a space, with a trailing space
      - ``'a b '``, ``'a '``
-     - CPFPMiner, MaxPFGrowth, GThreePGrowth, TSPIN, and SPPGrowth of
-       ``stablePeriodicFrequentPattern.basic.SPPGrowthDump``; TopkPFPGrowth and kPFPMiner append the space to the
-       patterns of two or more items only (``'a b '``, but ``'a'``)
+     - SPPGrowth of ``stablePeriodicFrequentPattern.basic.SPPGrowthDump``
    * - ``str`` of a Python list
      - ``"['a', ':', 'd', ':']"``
      - PrefixSpan, whose separator is ``':'``; PrefixSpanPlus, as in ``"['a', '-1', 'd', '-1']"``; and

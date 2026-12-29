@@ -296,7 +296,7 @@ class GThreePGrowth(_abstract._partialPeriodicPatterns):
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
-        the items, each followed by a space.
+        the items, each followed by a tab.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -371,7 +371,7 @@ class GThreePGrowth(_abstract._partialPeriodicPatterns):
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a space) to
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to
     ``[PS, 1, support]`` for a single item and ``[PS, RPS]`` (int, float) for a longer pattern (list).
     :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the items of the pattern joined by a space)
     and ``periodicSupport``:
@@ -440,9 +440,9 @@ class GThreePGrowth(_abstract._partialPeriodicPatterns):
     Partial Periodic Patterns were generated successfully using Generalized 3PGrowth algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), value)
-    'bread ' [4, 1, 5]
-    'milk ' [3, 1, 4]
-    'milk bread ' [3, 1.0]
+    'bread\t' [4, 1, 5]
+    'milk\t' [3, 1, 4]
+    'milk\tbread\t' [3, 1.0]
 
     {bread, milk} has :math:`PS = 3` and :math:`RPS = 3 / (4 - 1) = 1.0`. The data frame has the columns
     ``Patterns`` and ``periodicSupport``, the latter holding the lists:
@@ -458,7 +458,7 @@ class GThreePGrowth(_abstract._partialPeriodicPatterns):
     """
     _resultsTitle = 'Total number of Partial Periodic Patterns'
     _frameColumns = ('Patterns', 'periodicSupport')
-    _frameStyle = 'withoutTrailingSpace'
+    _frameStyle = 'spacedStripped'
     _minPS = float()
     _period = float()
     _startTime = float()
@@ -593,7 +593,7 @@ class GThreePGrowth(_abstract._partialPeriodicPatterns):
         """
         temp = str()
         for i in itemset:
-            temp = temp + self._rankdup[i] + " "
+            temp = temp + self._rankdup[i] + "\t"
         return temp
 
     def _convert(self, value, size=None) -> float:
