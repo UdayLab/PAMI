@@ -10,6 +10,7 @@ import re
 import tempfile
 from pathlib import Path
 
+from PAMI.agent import _domain
 from PAMI.agent.teaching import _learner
 from PAMI.agent.teaching._documents import Library, isDocument, readDocument
 from PAMI.agent.teaching._export import FORMATS
@@ -18,14 +19,14 @@ from PAMI.agent.teaching._questions import Quiz, checked, quiz
 from PAMI.agent.teaching._steps import TeachingError
 from PAMI.chat import _mining
 from PAMI.chat._mining import MiningError
-from PAMI.chat._store import now, writeJson
+from PAMI.chat._store import now, readJson, writeJson
 
 EXPORTS = {"md": "text/markdown; charset=utf-8", "html": "text/html; charset=utf-8",
            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
            "ipynb": "application/x-ipynb+json", "gift": "text/plain; charset=utf-8"}
 assert set(FORMATS) < set(EXPORTS)
 _DOCUMENT_MB = 200
-_TOOL = "search_documents"
+_TOOL = "get_domain_knowledge"
 
 
 def items(chat, kind):
@@ -69,8 +70,23 @@ class _Joined:
         return self._start.read(size) or self._rest.read(size)
 
 
+def copyUpload(source, size, path):
+    """Write ``size`` bytes of a stream into a file."""
+    with open(path, "wb") as file:
+        left = size
+        while left:
+            block = source.read(min(left, 2 ** 20))
+            if not block:
+                raise MiningError("the upload was interrupted")
+            file.write(block)
+            left -= len(block)
+
+
 def addFile(chat, name, source, size, limit, document=None):
     """Add an upload as a document to read or as a dataset to mine, and return ``('documents' or 'datasets', item)``.
+
+    A table that describes the items of a dataset of the chat, one row for each, is a document, and so is every file of a
+    zip file (the first one is returned).
 
     ``document`` is True or False if the user has said which; None lets the suffix, and for a text file its beginning,
     decide.
@@ -81,50 +97,77 @@ def addFile(chat, name, source, size, limit, document=None):
         if not block:
             raise MiningError("the upload was interrupted")
         start += block
-    source = _Joined(start, source)
+    source, wanted = _Joined(start, source), document
     if document is None:
         document = isDocument(name, start)
+    suffix = _domain._suffix(name)
+    if suffix == "zip" or document and suffix in (*_domain.TABLES, *_domain.SUBTITLES, *_domain.IMAGES):
+        from PAMI.chat import _knowledge
+
+        return "documents", _knowledge.addUpload(chat, name, source, size, limit)[0][0]
     if not document:
+        if wanted is None and suffix in _domain.TABLES and chat.data["datasets"] and size <= 20 * 2 ** 20:
+            from PAMI.chat import _knowledge
+
+            with tempfile.TemporaryDirectory(dir=chat.folder) as folder:
+                path = Path(folder) / f"table.{suffix}"
+                copyUpload(source, size, path)
+                described = _knowledge.describes(chat, path, _mining.safeName(name))
+                if described:
+                    return "documents", _knowledge._keep(chat, [described], [], name)[0]
+                with open(path, "rb") as file:
+                    return "datasets", _mining.addDataset(chat, name, file, size, limit)
         return "datasets", _mining.addDataset(chat, name, source, size, limit)
     return "documents", _addDocument(chat, _mining.safeName(name), source, size, min(limit, _DOCUMENT_MB * 2 ** 20))
 
 
-def _addDocument(chat, name, source, size, limit):
+def requireTools(chat):
+    """Give a new chat of an earlier version of PAMI the present tools."""
     from PAMI.chat import _tools
 
-    if size > limit:
-        raise MiningError(f"the document is larger than the limit of {limit // 2 ** 20} MB")
     if not any(tool["name"] == _TOOL for tool in chat.data["tools"]):
         if chat.data["messages"]:
             raise MiningError("this chat was begun with an earlier version of PAMI; start a new chat to add documents")
         with chat.lock:
             chat.data.update(system=_tools.SYSTEM_PROMPT, tools=_tools.TOOLS)
+
+
+def keepDocument(chat, document):
+    """Keep the text of a document ``{'name', 'passages'}`` in the chat, and of a table also its cells, but not the file."""
+    passages = document["passages"]
+    item = {"name": document["name"], "passages": len(passages), "characters": sum(len(p["text"]) for p in passages),
+            "places": len({p["place"] for p in passages}), "begins": passages[0]["place"], "ends": passages[-1]["place"],
+            **{key: document[key] for key in ("address", "web") if document.get(key)}}
+    if document.get("table"):
+        item["columns"] = document["table"]["columns"][:60]
+    item = _add(chat, "documents", item)
+    writeJson(chat.folder / f"{item['id']}.document.json", passages)
+    if document.get("table"):
+        writeJson(chat.folder / f"{item['id']}.table.json", document["table"])
+    return item
+
+
+def _addDocument(chat, name, source, size, limit):
+    if size > limit:
+        raise MiningError(f"the document is larger than the limit of {limit // 2 ** 20} MB")
+    requireTools(chat)
     with tempfile.TemporaryDirectory(dir=chat.folder) as folder:
         path = Path(folder) / ("document." + (name.rsplit(".", 1)[-1].lower() if "." in name else "txt"))
-        with open(path, "wb") as file:
-            left = size
-            while left:
-                block = source.read(min(left, 2 ** 20))
-                if not block:
-                    raise MiningError("the upload was interrupted")
-                file.write(block)
-                left -= len(block)
+        copyUpload(source, size, path)
         passages = readDocument(path, name)
-    item = {"name": name, "passages": len(passages), "characters": sum(len(p["text"]) for p in passages),
-            "places": len({p["place"] for p in passages}), "begins": passages[0]["place"], "ends": passages[-1]["place"]}
-    item = _add(chat, "documents", item)
-    writeJson(chat.folder / f"{item['id']}.document.json", passages)   # the text is kept, not the file
+    item = keepDocument(chat, {"name": name, "passages": passages})
     with chat.lock:
         chat.data["notes"].append(f"The user added the document {item['id']} ({name}): {item['characters']} characters, "
-                                  f"from {item['begins']} to {item['ends']}. search_documents reads it.")
+                                  f"from {item['begins']} to {item['ends']}. search_documents reads it, and "
+                                  "get_domain_knowledge finds what it says about the items of a run.")
         chat.save()
     return item
 
 
 def documentNames(chat):
     """The documents whose text a request may hold; a removed one can still be quoted in the messages."""
-    names = [item["name"] for item in items(chat, "documents")]
-    removed = chat.data["counters"].get("documents", 0) > len(names)
+    names = [item["name"] for item in items(chat, "documents") if not item.get("web")]          # what is public may be sent
+    removed = chat.data["counters"].get("documents", 0) > len(items(chat, "documents"))
     return names + ["removed documents that the messages quote"] * removed
 
 
@@ -132,7 +175,8 @@ def removeDocument(chat, name):
     item = find(chat, "documents", name)
     with chat.lock:
         items(chat, "documents").remove(item)
-        (chat.folder / f"{item['id']}.document.json").unlink(missing_ok=True)
+        for kind in ("document", "table"):
+            (chat.folder / f"{item['id']}.{kind}.json").unlink(missing_ok=True)
         chat.data["notes"].append(f"The user removed the document {item['id']} ({item['name']}).")
         chat.save()
 
@@ -147,7 +191,8 @@ def library(chat):
                 passages = json.loads((chat.folder / f"{item['id']}.document.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 raise MiningError(f"the text of {item['id']} is missing; add the document again") from None
-            documents[item["id"]] = {"name": item["name"], "passages": passages}
+            documents[item["id"]] = {"name": item["name"], "passages": passages, "web": item.get("web"),
+                                     "table": readJson(chat.folder / f"{item['id']}.table.json", None)}
         chat.library = (names, Library(documents))
     return chat.library[1]
 

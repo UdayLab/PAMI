@@ -46,16 +46,17 @@ def _split(text, sep):
 
 
 def detectSeparator(lines):
-    """The separator of the file: tab, comma or space, whichever splits the first lines most consistently."""
-    best, score = "\t", -1.0
+    """The separator of the file: tab, comma or space.
+
+    A space also occurs inside the names of items, such as ``whole milk``, whereas a tab does not and a comma seldom does.
+    The first of tab, comma and space that divides at least half as many lines as any other one is therefore taken.
+    """
+    shares = {}
+    lines = [line.split(":")[0] for line in lines if line.strip()]
     for sep in ("\t", ",", " "):
-        counts = [len(_split(line.split(":")[0], sep)) for line in lines if line.strip()]
-        if not counts:
-            continue
-        multi = sum(count > 1 for count in counts) / len(counts)
-        if multi > score:
-            best, score = sep, multi
-    return best
+        shares[sep] = sum(len(_split(line, sep)) > 1 for line in lines) / max(1, len(lines))
+    best = max(shares.values())
+    return next(sep for sep, share in shares.items() if share >= best / 2) if best else "\t"
 
 
 def profile(path, sep=None, kind=None, maxLines=None):

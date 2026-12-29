@@ -89,7 +89,7 @@ def manifest(experiment, profile, parameters, algorithm, provider):
 
 
 def write(experiment, profile, spec, parameters, selection, algorithm, run, evaluation, validation, entries,
-          provider=None, goal=None, significance=None, preparation=None):
+          provider=None, goal=None, significance=None, preparation=None, conditions=None):
     """Write ``report.md`` and ``manifest.json`` into the experiment folder; returns the path of the report."""
     def cite(name):
         return f"[{entries[name]}]"
@@ -166,6 +166,12 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
         if best:
             lines += ["", "| Pattern | Measures | Corrected p-value |", "|---|---|---|"]
             lines += [f"| {' '.join(record['items'])} | {record['values']} | {record['p']:.3g} |" for record in best]
+    if conditions:
+        from PAMI.agent._conditions import outcome
+
+        lines += ["", "## Conditions " + cite("conditions"), "",
+                  f"{outcome(conditions)}. They were selected from the complete result; `selected.jsonl` holds them, and "
+                  f"`{Path(run['output']).name}` holds the complete result."]
     lines += ["", "## Validation " + cite("validation"), ""]
     if validation is None:
         lines.append("Not validated (disabled by the policy).")

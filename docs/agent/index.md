@@ -18,6 +18,8 @@ You need no experience with language models, agents or pattern mining. This is n
 4. After your *yes*, an algorithm of **PAMI** counts the patterns, on your computer.
 5. A separate **checker** examines the result, and you can have it explained.
 
+The framework behind these steps is called **CertiPAMI**, *Certified PAttern MIning*. It reads your question twice, and lets a result pass as *certified* only after an exact check. [How it works inside](framework.md)
+
 The language model does what it is good at, reading and writing. It never counts, because counting is what language models are bad at.
 
 ## Choose your path

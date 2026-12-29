@@ -69,10 +69,12 @@ nav:
           - 🎯 Master - in Python: agent/python.md
           - 🔬 Expert - build with it: agent/build.md
       - For everyone:
+          - 🧭 Search and explain patterns: agent/meaning.md
           - 🔍 Studies and comparisons: agent/studies.md
           - 🎓 Learn and teach: agent/learn.md
           - How to ask: agent/ask.md
           - Privacy, cost and trust: agent/trust.md
+          - CertiPAMI, the framework inside: agent/framework.md
           - Help: agent/help.md
   - Patterns:
       - patterns/index.md

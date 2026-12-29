@@ -27,6 +27,9 @@ Data leaves your machine only in the following cases, each of which you start yo
 | PAMI.chat or PAMI.gui with a remote model | the messages of the chat, the notes that you keep for later chats, the names, kinds and summary statistics of its datasets, the names of the columns of a raw table after you have confirmed that its first line holds names and not data, the parameters and outcomes of its runs, and the patterns that the model asks for, with the names of their items and their measures | the service that you chose, under that service's own terms and privacy policy |
 | `python -m PAMI.agent --mcp`, which you register with another agent | the names, kinds and statistics of the datasets that the agent adds from the folders that you name, the outcomes of runs, and the patterns that it asks for | the other agent on your computer, and through it the service of its language model |
 | PAMI.chat or PAMI.gui with a remote model, when you learn or add a document | the lessons and quizzes with your answers and marks, your results and preferences as a learner, and, after a separate permission, the names of your documents and the passages that fit your questions | the same service |
+| You approve a lookup of items (*Send these terms*, `/lookup`, `--web` or `PAMIAgent.explain(web=True)`) | the search terms that PAMI has shown you, which are names of items or the words that you or the model chose for them | Wikipedia (Wikimedia Foundation) |
+| You give a web address as knowledge about your data | a request for this page; the User-Agent names PAMI | the server of that address |
+| `PAMIAgent.explain` or `--explain` with a remote provider, after a separate permission | your request, the patterns to explain with the names of their items and their measures, the number of transactions, and what your documents say about these items | the provider that you chose |
 | A chat plugin of another package | what its author decides; the code of a plugin runs with your rights | see the documentation of the plugin |
 | PAMI.assistant with a remote server | your question and the answers of PAMI's tools that the model asks for | the server that you configure |
 | `PAMI.extras.messaging` (Discord, Gmail) | the message that you compose | the service that you use |
@@ -59,7 +62,7 @@ your IP address.
   chats are kept in the file `notes.json` of that folder until you delete them under *Memory* or with `/forget`; a chat
   that has already received a note still contains it. An API key is kept in memory until the
   program ends, or, if you ask for it, in the file `secrets.json` of that folder, unencrypted but readable by you only.
-- PAMI.chat and PAMI.gui keep the text of the documents that you add, not the files, in the folder of the chat until you
+- PAMI.chat and PAMI.gui keep the text of the documents and tables that you add and of the articles that a lookup found, not the files, in the folder of the chat until you
   remove the document or delete the chat; text that the model has already read also stays in the messages of the chat. Your results in quizzes and your preferences as a learner are kept in
   `learner.json` of the same cache folder until you delete them under *Progress* or with `/progress`.
 - `PAMI.datasets` keeps downloaded databases in `~/.cache/pami/datasets`. The environment variable `PAMI_CACHE` moves

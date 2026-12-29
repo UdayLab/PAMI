@@ -188,6 +188,35 @@ def test_request_in_natural_language(tmp_path, database):
     assert "i1\\ti" not in sent and "a\\tb" not in sent         # no row of the database reaches the model
 
 
+def _asked(tmp_path, database, length, family="frequentPattern", output="closed"):
+    """The result and the ledger of a request whose model adds ``minLength = length``."""
+    reply = {"family": family, "output": output, "primary": "runtime", "missing": [],
+             "parameters": [{"name": "minSup", "value": 100}, {"name": "minLength", "value": length}]}
+    agent = PAMIAgent(Scripted(json.dumps(reply)), Policy(autonomy="full"), folder=tmp_path)
+    result = agent.run("the closed patterns in at least 100 transactions", database)
+    return result, (result.experiment.folder / "ledger.jsonl").read_text()
+
+
+@pytest.mark.parametrize("length", [0, 1, 1.0])
+def test_a_minimum_length_that_excludes_nothing_is_left_out(tmp_path, database, length):
+    result, ledger = _asked(tmp_path, database, length)
+    assert result.state == "COMPLETED", result.reason
+    assert result.spec["parameters"] == {"minSup": 100} and result.spec["conditions"] is None
+    assert "Understood as: closed patterns of the family frequentPattern, with minSup = 100" in result.summary()
+
+
+def test_a_minimum_length_that_is_no_threshold_becomes_a_condition(tmp_path, database):
+    result, ledger = _asked(tmp_path, database, 2)
+    assert result.state == "COMPLETED" and result.spec["conditions"] == {"minLength": 2}, result.reason
+    complete = _execute.readPatterns(result.run["output"])
+    assert result.getPatterns() == {items: values for items, values in complete.items() if len(items) > 1}
+
+
+def test_a_minimum_length_stays_where_the_algorithms_have_it(tmp_path, database):
+    result, ledger = _asked(tmp_path, database, 1, "faultTolerantFrequentPattern", "all")
+    assert result.spec["parameters"]["minLength"] == 1
+
+
 def test_invented_family_is_rejected(tmp_path, database):
     provider = Scripted(*[json.dumps({"family": "magicPattern", "output": "all", "parameters": [],
                                       "primary": "runtime", "missing": []})] * 3)

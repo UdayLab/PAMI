@@ -39,6 +39,7 @@ _NUMBERED = {"id", "no", "nr", "num", "number", "code", "key", "identifier"}
 _ITEM = set("item product article sku good description event symptom diagnosis page course drug activity stockcode "
             "stock commodity".split())
 _TIME = set("date datetime time timestamp datum day".split())
+_CLOCK = set("hour minute second week month year".split())           # a time only if the rows are in its order
 _QUANTITY = set("quantity qty count unit pieces".split())
 _PRICE = set("price unitprice profit cost preis".split())
 _TOTAL = set("total amount revenue sales value utility turnover".split())
@@ -183,15 +184,22 @@ def _isHeader(header, body):
         return True                                                    # a name above a column of numbers
     if any(all(cell.lower() in TRUE | FALSE or _isMissing(cell) for cell in column) for column in columns):
         return True                                                    # or above a column of yes and no
-    # the columns of a table have different values, whereas the items of a database move between the positions
     words = [{cell for cell in column if not _isMissing(cell)} for column in columns]
-    if any(a & b for index, a in enumerate(words) for b in words[:index]):
-        return False
     if len({re.sub(r"\d+", "", name) for name in header}) == 1:        # item901, item902, item903
         return False
-    if any(_role(name) for name in header):
-        return True
-    return len(body) >= 10 and all(len(found) <= max(2, len(body) // 5) for found in words)
+    if len(body) >= 10:
+        # a cell with separators of its own holds a list, which no item of a database does
+        if any(sum(sep in cell for cell in column) * 2 >= len(column) for sep in ";|," for column in columns):
+            return True
+        # every value comes back in its own column, except for the names of the rows, and only the first line does not:
+        # columns such as road and weather may then share values, such as dry
+        if all(len(found) == len(column) and _role(name) in ("receipt", "person", "id") or len(found) <= max(
+                2, len(body) // 5) for name, found, column in zip(header, words, columns)):
+            return True
+    # the columns of a table have different values, whereas the items of a database move between the positions
+    if any(a & b for index, a in enumerate(words) for b in words[:index]):
+        return False
+    return any(_role(name) for name in header)
 
 
 def _decode(data):
@@ -396,7 +404,13 @@ class _Columns:
         """The column with the time: named by the user, holding dates, or numbers with a name such as ``timestamp``."""
         dates = [name for name in self.names if name in self.dates]
         return self.first("time", dates) or next(iter(dates), None) or self.first(
-            "time", [name for name in self.names if name in self.numeric])
+            "time", [name for name in self.names if name in self.numeric]) or next(
+            (name for name in self.names if name in self.numeric and set(_words(name)) & _CLOCK and self._rising(name)), None)
+
+    def _rising(self, name):
+        """Whether the numbers of a column never fall and do not stay the same, as the time of a record does."""
+        values = [float(cell) for cell in self.cells[name]]
+        return len(set(values)) > 1 and all(a <= b for a, b in zip(values, values[1:]))
 
     def identifiers(self):
         """Columns that only number or name the rows: their name says so, or the first column counts them."""

@@ -217,7 +217,7 @@ def test_a_study_in_the_terminal(store, tmp_path, monkeypatch):  # noqa: F811
     path.write_text("".join("\t".join(row) + "\n" for row in ROWS))
     text = _terminal([f"/add {path}", "/run D1 FPGrowth minSup=2", "y", "/run D1 ECLAT minSup=2", "y", "/compare R1 R2",
                       "/why R1 1", "/why R1 x"])
-    assert "agree" in text and "Transactions:" in text and "! write /why R1 3" in text
+    assert "agree" in text and "Transactions:" in text and "! the data have no item like 'x'" in text
     chat = store.chat(store.chats()[0]["id"])  # noqa: F811
     _studies.propose(chat, "Two ways", "Which is faster?", _plan(("D1", "FPGrowth", {"minSup": 2}), ("D1", "ECLAT", {"minSup": 2})))
     monkeypatch.setattr("PAMI.chat._terminal.Store", lambda: store)
@@ -264,7 +264,7 @@ def test_another_agent_mines_with_pami(tmp_path, monkeypatch):
         assert done.returncode == 0, done.stderr
         answers = {answer["id"]: answer for answer in map(json.loads, done.stdout.splitlines())}
         assert answers[0]["result"]["protocolVersion"] == "2025-06-18" and answers[99]["error"]["code"] == -32601
-        assert answers[None]["error"]["code"] == -32700 and len(answers[1]["result"]["tools"]) == 13
+        assert answers[None]["error"]["code"] == -32700 and len(answers[1]["result"]["tools"]) == 16
         return [answers[2 + i]["result"] for i in range(len(calls))]
 
     assert talk(("list_algorithms", {"database": "transactional"}))[0]["isError"]     # the terms are not accepted yet

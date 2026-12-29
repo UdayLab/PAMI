@@ -427,3 +427,46 @@ def test_the_options_apply_to_the_next_file(tmp_path):
     first = agent.run(database=str(tmp_path / "jan.csv"), spec=spec, preparation=options)
     again = agent.run(database=str(tmp_path / "feb.csv"), spec={"previous": True})
     assert again.state == "COMPLETED" and again.getPatterns() == first.getPatterns()
+
+
+# ---- tables that were taken for databases
+
+ROWS = ["tomato; onion; basil", "onion; garlic", "tomato; basil", "garlic; tomato; onion"]
+
+
+@pytest.mark.parametrize("header", ["recipe,ingredients", "dish,contents", "number,what is in it"])
+def test_a_column_of_lists_is_a_table(tmp_path, header):
+    path = tmp_path / "t.csv"
+    path.write_text(header + "\n" + "".join(f"R{number},{ROWS[number % 4]}\n" for number in range(40)))
+    table = _prepare.openTable(path)
+    assert table is not None and table.columns == header.split(",")
+
+
+def attributes(path, header, first="A{}"):
+    weather, road = ("dry", "rain", "fog"), ("dry", "wet", "icy")
+    path.write_text((header + "\n" if header else "") + "".join(
+        f"{first.format(number)},{weather[number % 3]},{road[number * 7 % 5 % 3]}\n" for number in range(60)))
+    return _prepare.openTable(path)
+
+
+def test_columns_that_share_values_are_a_table(tmp_path):
+    assert attributes(tmp_path / "a.csv", "case_id,weather,road").columns == ["case_id", "weather", "road"]
+    assert attributes(tmp_path / "b.csv", None) is None
+
+
+def test_a_database_with_lines_of_one_length_is_no_table(tmp_path):
+    import random
+    draw = random.Random(1)
+    path = tmp_path / "database.txt"
+    items = [f"product{letter}" for letter in "abcdefghijklmnopqrstuvwxyz"]
+    path.write_text("".join(",".join(draw.sample(items, 4)) + "\n" for _ in range(80)))
+    assert _prepare.openTable(path, ",") is None
+
+
+@pytest.mark.parametrize("hours, found", [(range(0, 120, 3), "hour"), ([8, 17, 9, 12] * 10, None)])
+def test_an_hour_is_the_time_only_in_the_order_of_the_rows(tmp_path, hours, found):
+    path = tmp_path / "t.csv"
+    path.write_text("order_id,hour,product\n" + "".join(
+        f"O{number // 2},{hour},{'bread milk jam'.split()[number % 3]}\n" for number, hour in enumerate(hours)))
+    table = _prepare.openTable(path)
+    assert _prepare._Columns(table, {}, "temporal").time() == found

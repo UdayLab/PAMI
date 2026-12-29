@@ -56,6 +56,7 @@ If a number is missing in your sentence, the model is told not to invent it. The
 | **Ollama, LM Studio** | free programs that run open-weight models on your computer |
 | **Threshold** | a number that decides what counts as a pattern, such as `minSup` |
 | **Certificate** | the statement of the checker that no pattern is missing and none is wrong |
+| **CertiPAMI** | *Certified PAttern MIning*, the framework of the agent: [how it works inside](framework.md) |
 
 ??? question "Has the language model been trained on PAMI or on my data?"
 

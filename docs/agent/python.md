@@ -187,6 +187,56 @@ The agent asked before each step, tried several thresholds, and kept the three h
 
 ![Animation: the agent prepares a table in two steps, asks for approval, and finds 62 patterns, 3 of them significant](../img/tutorial/master.gif)
 
+## Only the patterns that you want to see
+
+Thresholds decide what a pattern is. Conditions select from the finished answer: patterns with certain items, of a certain length, or only the strongest.
+
+```python title="conditions.py"
+"""Only the patterns with bread that have two or three items; the complete result is checked first."""
+from pathlib import Path
+from urllib.request import urlretrieve
+
+from PAMI.agent import PAMIAgent
+
+if not Path("sales.csv").exists():
+    address = "https://raw.githubusercontent.com/UdayLab/PAMI/main/tutorial/data/"
+    urlretrieve(address + "sales.csv", "sales.csv")
+
+result = PAMIAgent(approve=lambda request: True).run(database="sales.csv", spec={
+    "family": "frequentPattern",
+    "parameters": {"minSup": 12},
+    "conditions": {"items": "bread", "minLength": 2, "maxLength": 3}})
+
+print(result.state)
+for items, values in sorted(result.getPatterns().items(), key=lambda pattern: (-pattern[1][0], sorted(pattern[0]))):
+    print(", ".join(sorted(items)), values[0])
+```
+
+```text varies
+COMPLETED
+bread, butter 32
+bread, milk 16
+bread, butter, milk 15
+bread, coffee 15
+bread, coffee, sugar 14
+bread, sugar 14
+bread, butter, coffee 13
+bread, butter, sugar 12
+```
+
+| Condition | Meaning |
+|---|---|
+| `"items": "bread, milk"` | with bread and with milk |
+| `"items": "bread \| butter"` | with bread or with butter |
+| `"items": "bread, -milk"` | with bread, without milk |
+| `"items": "only: bread, milk"` | of no other items than these |
+| `"minLength": 2`, `"maxLength": 3` | of two or three items |
+| `"top": 10` | the ten strongest, and those equal to the tenth |
+
+In your own words, it is simply: *Which products are bought together with bread in at least 12 receipts? Only groups of two or three products.*
+
+The agent checks the complete answer first and selects afterwards. If no item has the name that you give, it says so instead of showing an empty answer. It cannot leave out rows of your file, such as all orders except those of May: prepare a file with the rows that you want.
+
 ## Check what a model writes
 
 Did you ask a chatbot to explain your result? Compare its numbers with the result:

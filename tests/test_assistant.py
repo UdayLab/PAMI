@@ -419,6 +419,12 @@ def test_local_option_of_the_agent(twoModels, tmp_path, monkeypatch, capsys):
                            "parameters": [{"name": "minSup", "value": 2}], "goal": None, "significant": False,
                            "alpha": None, "previous": False})
 
+    def models():
+        """The models of all calls since the last question; a request is read more than once."""
+        found = set(used)
+        used.clear()
+        return found
+
     monkeypatch.setattr(LocalProvider, "chat", answer)
     database = tmp_path / "database.txt"
     database.write_text(DATABASE)
@@ -428,12 +434,12 @@ def test_local_option_of_the_agent(twoModels, tmp_path, monkeypatch, capsys):
     assert main(command) == 1 and used == []                           # nobody is there to allow the download
     output = capsys.readouterr()
     assert "Model: Large (high)" in output.out and "Nothing was downloaded" in output.err
-    assert main([*command, "--yes"]) == 0 and used.pop() == ("Large", "high")
+    assert main([*command, "--yes"]) == 0 and models() == {("Large", "high")}
     twoModels(present=[("Small", "low")])
     capsys.readouterr()
-    assert main(command) == 0 and used.pop() == ("Small", "low")       # it is there: no question
+    assert main(command) == 0 and models() == {("Small", "low")}       # it is there: no question
     assert "download" not in capsys.readouterr().out.lower()
-    assert main([*command, "--model", "Large", "--yes"]) == 0 and used.pop() == ("Large", "high")
+    assert main([*command, "--model", "Large", "--yes"]) == 0 and models() == {("Large", "high")}
     with pytest.raises(SystemExit):
         main([*command, "--model", "Other"])
     assert "Unknown model" in capsys.readouterr().err and used == []

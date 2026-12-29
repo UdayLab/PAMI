@@ -36,6 +36,7 @@ It says which algorithm won the test on your data, with which thresholds it will
 
 ```text
 Experiment 20261228T154840-a00240: COMPLETED
+Understood as: all patterns of the family frequentPattern, with minSup = 12
 Algorithm: PAMI.frequentPattern.basic.FPGrowth.FPGrowth
 Patterns: 22 in 0.021 s, peak memory 110.6 MB
 Validation: validated, certificate: certified
@@ -45,6 +46,7 @@ Report: .../report.md
 | You read | It means |
 |---|---|
 | `COMPLETED` | the run has ended and no check has failed |
+| `Understood as` | what the agent looked for; if this is not what you meant, the result answers another question, even if it is certified |
 | `certified` | the checker found the same patterns by itself: none is missing, none is wrong |
 | `validated` without `certified` | the exact check does not cover this pattern or took too long, but all other checks passed |
 | `VALIDATION_FAILED` | do not use this result; the report says what is wrong |

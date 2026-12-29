@@ -16,7 +16,7 @@ from collections import OrderedDict
 
 from PAMI import _databaseIO, constraints
 from PAMI._families import DATABASES, FAMILIES
-from PAMI.agent import _definitions, _execute, _explain, _prepare, _significance, _validate
+from PAMI.agent import _definitions, _domain, _execute, _explain, _prepare, _search, _significance, _validate
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._registry import registry
 from PAMI.chat._store import now, thisProcess
@@ -541,6 +541,40 @@ def _read(chat, run):
     return rows
 
 
+def runOf(chat, name):
+    """The run with an id, such as R1, if it has patterns to read."""
+    found = chat.find("runs", name)
+    if found is None:
+        raise MiningError(f"there is no run {name!r}")
+    if found["status"] != "ok":
+        raise MiningError(f"the run {found['id']} has no finished result")
+    return found
+
+
+_indexes = OrderedDict()
+
+
+def searchable(chat, run):
+    """The patterns of a run as :class:`PAMI.agent._search.Patterns`, in the order of their numbers."""
+    key = (str(chat.folder / f"{run['id']}.jsonl"), run.get("started"))
+    with _cacheLock:
+        if key in _indexes:
+            _indexes.move_to_end(key)
+            return _indexes[key]
+    entry, rows = resolve(run["algorithm"]), _read(chat, dict(run, significance=None))
+    if entry["database"] == "graph":
+        elements, form = [parts for _, parts, _ in rows], "graph"
+    else:
+        with open(chat.folder / f"{run['id']}.jsonl") as file:
+            elements, form = [json.loads(line)["items"] for line in file], _execute.form(entry)
+    held = _search.Patterns(elements, form, "uzzy" in entry["family"])
+    with _cacheLock:
+        _indexes[key] = held
+        while len(_indexes) > 2:
+            _indexes.popitem(last=False)
+    return held
+
+
 def columns(run, rows):
     """The names of the measures, from the data frame of the algorithm when they fit the values."""
     width = max((len(values) for _, _, values in rows[:1000]), default=0)
@@ -552,10 +586,11 @@ def columns(run, rows):
 
 
 def patterns(chat, run, search="", minLength=1, sort=None, descending=True, numbers=None,
-             significant=False):
+             significant=False, notes=None):
     """The measures' names and the patterns [(number, items, values)] that match, in the chosen order.
 
-    ``search`` holds words, each of which must occur in an item; ``sort`` is ``length``, ``pattern`` or the name of a
+    ``search`` is a text or a dict of conditions on the items (:mod:`PAMI.agent._search`), which may also name an item by
+    its meaning in a file of the user; the list ``notes`` receives how its terms were read. ``sort`` is ``length``, ``pattern`` or the name of a
     measure; ``numbers`` keeps only the patterns with these numbers, and ``significant`` those that passed the
     test of :func:`significance`.
     """
@@ -565,11 +600,21 @@ def patterns(chat, run, search="", minLength=1, sort=None, descending=True, numb
         if not run.get("significance"):
             raise MiningError(f"the significance of the patterns of {run['id']} was not tested yet")
         rows = [row for row in rows if row[2][-1] is not None and row[2][-1] <= run["significance"]["alpha"]]
-    words = str(search or "").lower().split()
-    if words or minLength > 1 or numbers:
+    try:
+        query = _search.queryOf(search)
+        if query:
+            from PAMI.chat import _knowledge
+
+            found, read = searchable(chat, run).search(query, _knowledge.meanings(chat, run))
+            if notes is not None:
+                notes += read
+            found = {position + 1 for position in found}
+            rows = [row for row in rows if row[0] in found]
+    except ValueError as error:
+        raise MiningError(str(error)) from None
+    if minLength > 1 or numbers:
         wanted = set(numbers or ())
-        rows = [row for row in rows if len(row[1]) >= minLength and (not wanted or row[0] in wanted)
-                and all(any(word in item.lower() for item in row[1]) for word in words)]
+        rows = [row for row in rows if len(row[1]) >= minLength and (not wanted or row[0] in wanted)]
     if sort == "length":
         rows = sorted(rows, key=lambda row: len(row[1]), reverse=descending)
     elif sort == "pattern":
@@ -639,7 +684,9 @@ def checkAnswer(chat, start):
     read = [call["arguments"].get("run") for message in turn for call in message.get("toolCalls") or ()
             if isinstance(call["arguments"], dict)]
     chosen = named or [name for name in ended if name in read] or list(ended)[-1:]
-    facts = []
+    facts, names = [], []
+    from PAMI.chat import _knowledge, _teaching
+
     for name in chosen:
         run, entry = ended[name], resolve(ended[name]["algorithm"])
         try:
@@ -663,16 +710,27 @@ def checkAnswer(chat, start):
             {key: value for key, value in values.items() if isinstance(value, (int, float))},
             {f"{key} patterns": tested[key] for key in ("tested", "significant") if key in tested}, parameters,
             _execute.form(entry) == "sequence"))
+        held = _knowledge.knowledge(chat, run)
+        if held:                                                       # an answer may name an item by its meaning
+            facts[-1].addNames(held.aliases())
+            names += [text for found in held.meanings.values() for text in found["fields"].values()]
+    documents = _teaching.library(chat).documents if _teaching.items(chat, "documents") else {}
+    citations, wrong = _domain.checkCitations(text, documents, _teaching.library(chat)) if documents else (0, [])
     if not facts:
-        return None
+        return {"status": "unsupported", "text": "; ".join(wrong)} if wrong else None
+    text = _domain.withoutCitations(text, documents)
     known = [number for message in messages if message["role"] == "user" for number in
              _explain.numbersIn(message["content"])]
     known += [number for message in turn if message["role"] == "tool" and message["name"] != "get_patterns"
               for number in _explain.numbersIn(message["content"])]
+    known += [number for name in names[:20000] for number in _explain.numbersIn(name)]
     outcome = _explain.check(text, facts, known)
-    if outcome["status"] == "noNumbers":
+    if outcome["status"] == "noNumbers" and not citations:
         return None
-    return {"status": outcome["status"], "text": _explain.describe(outcome)}
+    said = [] if outcome["status"] == "noNumbers" else [_explain.describe(outcome)]
+    if citations:
+        said.append("; ".join(wrong) if wrong else f"{citations} citation{'s' * (citations > 1)} of your documents found")
+    return {"status": "unsupported" if wrong or outcome["status"] == "unsupported" else "supported", "text": ". ".join(said)}
 
 
 FORMATS = {"csv": "text/csv; charset=utf-8", "tsv": "text/tab-separated-values; charset=utf-8",

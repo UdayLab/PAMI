@@ -13,18 +13,21 @@ from pathlib import Path
 
 from PAMI.agent._report import _distribution
 from PAMI.agent._terms import termsAccepted
-from PAMI.chat import _mining, _tools
+from PAMI.agent.teaching._steps import TeachingError
+from PAMI.chat import _knowledge, _mining, _tools
 from PAMI.chat._mining import MiningError
 from PAMI.chat._store import Store
 
 #: versions with the handshake ``initialize``; a client of a later one falls back to it
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 _SHARED = ("list_algorithms", "describe_algorithm", "search_documentation", "get_dataset", "advise_minimum_support",
-           "get_patterns", "test_significance", "compare_runs", "explain_pattern")
+           "get_patterns", "test_significance", "compare_runs", "explain_pattern", "get_domain_knowledge", "search_documents")
 _READS = {*_SHARED, "get_run"}
 _WAIT = 45                                                             # seconds, less than the usual limit of a client
 _INSTRUCTIONS = """PAMI finds patterns in databases, such as items that are bought together. First add_dataset, then \
 list_algorithms and describe_algorithm to choose, advise_minimum_support for a threshold, run_algorithm, and get_patterns. \
+To explain what patterns mean, add_domain_knowledge with files of the user and get_domain_knowledge, and cite the document and \
+the place. \
 Infer the kind of pattern \
 from the conversation and the statistics; do not ask the user for it. An integer threshold is a count, and a number with a decimal point is a proportion. Explain only numbers that a tool has \
 returned, and test_significance before you call items related. You see statistics and patterns, never the rows of a dataset. \
@@ -34,6 +37,9 @@ _OWN = [
     _tools._tool("add_dataset", "Add a file of the user (txt, csv, tsv, xlsx, parquet, json) and read its statistics. The file "
                  "must lie in a folder that the user has allowed.",
                  {"path": {"type": "string"}}, ["path"]),
+    _tools._tool("add_domain_knowledge", "Add what the user knows about the data, such as a table that says what the items mean: "
+                 "a file, a folder or a zip file in a folder that the user has allowed. get_domain_knowledge then connects it "
+                 "with the items of the patterns.", {"path": {"type": "string"}}, ["path"]),
     _tools._tool("run_algorithm", "Run an algorithm on a dataset, with limits of time and memory, and check the result against "
                  "the definition of the patterns. A long run goes on; get_run then waits for it.",
                  {"dataset": {"type": "string", "description": "The id, such as D1."}, "algorithm": {"type": "string"},
@@ -68,7 +74,7 @@ class Session:
         """``(text, error)`` of a call."""
         if termsAccepted() is None:
             return ("The user must first accept the terms of use of PAMI in a terminal: python -m PAMI.agent --accept-terms"), True
-        own = {"add_dataset": self._add, "run_algorithm": self._run, "get_run": self._state, "stop_run": self._stop}
+        own = {"add_dataset": self._add, "add_domain_knowledge": self._addKnowledge, "run_algorithm": self._run, "get_run": self._state, "stop_run": self._stop}
         if name in _SHARED:
             return _tools.call(self.chat, name, arguments)
         problems = _tools.validate(arguments, next(tool["parameters"] for tool in _OWN if tool["name"] == name))
@@ -76,15 +82,29 @@ class Session:
             return "invalid arguments: " + "; ".join(problems), True
         try:
             return json.dumps(own[name](**arguments), ensure_ascii=False, default=str), False
+        except TeachingError as error:
+            return str(error).replace(str(self.chat.folder) + "/", ""), True
         except MiningError as error:
             return error.public.replace(str(self.chat.folder) + "/", ""), True
 
-    def _add(self, path):
+    def _allowed(self, path):
         found = Path(path).expanduser()
         found = (found if found.is_absolute() else self.folders[0] / found).resolve()       # a link is followed first
         if not any(found.is_relative_to(folder) for folder in self.folders):
             raise MiningError("this file is not in a folder that the user has allowed: "
                               + ", ".join(map(str, self.folders)))
+        return found
+
+    def _addKnowledge(self, path):
+        found = self._allowed(path)
+        if not found.exists():
+            raise MiningError(f"there is no file or folder {path}")
+        documents, skipped = _knowledge.addSource(self.chat, found)
+        return {"documents": [{"id": item["id"], "name": item["name"], "from": item["begins"], "to": item["ends"]}
+                              for item in documents], "skipped": [{"file": name, "reason": why} for name, why in skipped]}
+
+    def _add(self, path):
+        found = self._allowed(path)
         if not found.is_file():
             raise MiningError(f"there is no file {path}")
         with open(found, "rb") as file:

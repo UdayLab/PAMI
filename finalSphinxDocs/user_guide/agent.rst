@@ -47,6 +47,9 @@ stops in ``REQUIRES_USER_INPUT``. Where no question can be answered, as in a not
 allows a provider with :func:`~PAMI.agent.allowRemote` or ``--allow-remote``. The option ``--yes``, which approves the
 steps of a run, answers neither question, and a language model that calls the agent must leave both to the user.
 
+The framework that these components form is called CertiPAMI (Certified PAttern MIning). The website
+`explains it with an example <https://udaylab.github.io/PAMI/agent/framework.html>`_.
+
 A run consists of the following steps.
 
 #. **Profiling.** The Data Profiling agent (:func:`~PAMI.agent.profile`) describes the database in one pass: its kind
@@ -63,7 +66,13 @@ A run consists of the following steps.
 #. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
    ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
    the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built
-   from the registry and which is instructed never to invent a threshold but to list a missing one. A database whose
+   from the registry and which is instructed never to invent a threshold but to list a missing one. The language model reads a request
+   twice, at once and in at most eight steps, in which it reads definitions and tries specifications on the
+   database. If the two readings return different patterns, the model judges witnesses, that is, patterns that only
+   one reading returns, in both orders of the readings. The accepted specification is then compared with the nearest
+   other family, and every condition and number of the request must have its place in it; otherwise the experiment
+   stops in ``REQUIRES_USER_INPUT`` with a question. ``Policy(explore=False)`` or ``--read-once`` omits the second
+   reading. A database whose
    kind the family cannot read, such as a transactional database given to the family ``subgraphMining`` or a graph
    database given to the family ``frequentPattern``, stops the experiment in ``REQUIRES_USER_INPUT`` with the reason.
 #. **Discovery.** The Algorithm Discovery agent finds in the registry (:func:`~PAMI.agent.registry`,
@@ -316,6 +325,27 @@ run is checked in this way.
 
 .. _agent-memory:
 
+Searching and explaining the patterns
+-------------------------------------
+
+:meth:`Result.search <PAMI.agent.Result.search>` finds the patterns of an item or of a combination of items, with the
+conditions of :ref:`chat-knowledge`. :meth:`PAMIAgent.knowledge <PAMI.agent.PAMIAgent.knowledge>` reads what the user knows
+about the data, and :meth:`PAMIAgent.explain <PAMI.agent.PAMIAgent.explain>` explains patterns with it.
+
+.. code-block:: python
+
+   agent.knowledge(result, ["products.csv", "about_our_shop.zip", "https://example.org/shop"])
+   found = result.search("bakery, dairy")            # an item of each group of products.csv
+   print(agent.explain(result, found))               # also written to explanation.md
+
+Without a language model, the explanation lists the measures and what the sources say about every item. With one, the
+model words it, and its text is accepted for a pattern only if every number is a value of PAMI, every cited document has
+the cited place, and every quotation is found there. A rejected text is returned to the model once and then left out. The
+checks do not judge the conclusions, so the text states whether it rests on the sources or on general knowledge. With
+``web=True`` the agent looks up items that no source describes in Wikipedia; the approval function sees the search terms
+first, in every mode of the policy. The options ``--search``, ``--knowledge``, ``--explain`` and ``--web`` do the same on the
+command line.
+
 Earlier experiments
 -------------------
 
@@ -368,6 +398,7 @@ and ends with the following lines, in which the experiment folder ``exp/<id>`` l
    Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The exact check of the result on the full database follows; if it does not decide, the validation runs a second implementation (ECLAT) on the full database, and ECLATbitset on sub-databases, compared with plain enumeration, and if the exact check refutes the result, up to 2 other algorithms on the full database.
    Approved by --yes.
    Experiment 20261227T001724-49176c: COMPLETED
+   Understood as: all patterns of the family frequentPattern, with minSup = 4
    Algorithm: PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset
    Patterns: 7 in 0.021 s, peak memory 102.5 MB
    Validation: validated, certificate: certified

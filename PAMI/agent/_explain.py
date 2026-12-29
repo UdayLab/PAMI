@@ -130,6 +130,16 @@ class Facts:
         if transactions:
             self.values["the number of transactions"] = transactions
 
+    def addNames(self, names):
+        """Let a text name an item in another way: ``names`` is ``{item: name}``, such as the names in a price list."""
+        known = {atom for atom in self.items.values()}
+        for item, name in names.items():
+            other = _normal(name)
+            if item in known and other and other not in self.items:
+                self.items[other] = item
+                self.first.setdefault(other.split()[0], []).append(other)
+                self.first[other.split()[0]].sort(key=len, reverse=True)
+
     def _atoms(self, items):
         """The single items of a pattern: a sequence holds itemsets, a rule an arrow and a stream pattern a window."""
         return frozenset(atom for item in items if item != "=>" and not item.startswith("window ")

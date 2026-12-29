@@ -1,0 +1,30 @@
+<!-- CertiPAMI, the framework of the agent: docs/agent/images/framework.jpg -->
+<style>
+body { padding: 30px 34px 26px; } h1 { font-size: 44px; text-align: center; margin-bottom: 14px; }
+svg.map { width: 1212px; height: 580px; }
+.map text { font: 17px Lato, "DejaVu Sans", sans-serif; fill: #17145e; text-anchor: middle; }
+.map .h { font-size: 21px; font-weight: 900; } .map .l { fill: #f6f7ff; font-size: 17px; }
+.map .t { fill: #fff; font-size: 22px; font-weight: 900; text-anchor: start; }
+.map .w { fill: none; stroke: #c3cbf7; stroke-width: 3; marker-end: url(#a); } .map .r { stroke: #ff8fa8; marker-end: url(#b); }
+.map .m { fill: #e4d6ff; stroke: #a26bff; } .map .s { fill: #dbe7ff; stroke: #22a7ff; } .map .c { fill: #c9f7ef; stroke: #1fcfc4; }
+.map .u { fill: #ffe7c2; stroke: #ffb13d; } .map rect { stroke-width: 4; }
+</style>
+<h1 class="title">CertiPAMI <span>from your words to a certified result</span></h1>
+<svg class="map" viewBox="0 0 1212 580">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c3cbf7"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff8fa8"/></marker></defs>
+<rect x="158" y="52" width="1050" height="288" rx="22" fill="#ffffff14" style="stroke:#6fe9ff;stroke-width:2;stroke-dasharray:9 7"/>
+<text class="t" x="176" y="84">1. Your request is read twice</text>
+@BOXES@
+<path class="w" d="M122 195H150V145H182"/><path class="w" d="M150 195V263H182"/>
+<path class="w" d="M364 145H452V159"/><path class="w" d="M364 263H452V233"/>
+<path class="w" d="M518 195H560"/><text class="l" x="538" y="184">yes</text>
+<path class="w" d="M480 157C520 96 740 96 836 150"/><text class="l" x="660" y="103">no</text>
+<path class="w" d="M770 195H812"/><path class="w" d="M1022 195H1064"/>
+<path class="w" d="M1130 147V26H62V145"/><text class="l" x="600" y="17">something is unclear: the agent asks you</text>
+<path class="w" d="M1130 245V396"/><text class="l" x="1162" y="374">clear</text>
+<path class="w" d="M1010 445H976"/><path class="w" d="M838 445H802"/>
+<path class="w" d="M614 432H560"/><path class="w r" d="M556 462H608"/><text class="l" x="585" y="492">refuted</text>
+<path class="w" d="M342 445H306"/><path class="w" d="M62 396V250"/><path class="w" d="M118 445H100"/>
+<g transform="translate(0 535)">@LEGEND@</g>
+</svg>

@@ -17,14 +17,14 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from PAMI.agent import _prepare
+from PAMI.agent import _domain, _prepare, _search
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.agent.teaching import KINDS, _documents, _learner
 from PAMI.assistant._discover import findModels
 from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
                                      plan, plans)
 from PAMI.assistant.find import machineLines, modelLine
-from PAMI.chat import _mining, _studies, _teaching, _tools
+from PAMI.chat import _knowledge, _mining, _studies, _teaching, _terminal, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import Store, addNote, deleteNote, notes
@@ -333,7 +333,7 @@ class _Handler(BaseHTTPRequestHandler):
                     item.update(text=message.get("shown", message["content"]), check=message.get("check"))
                 messages.append(item)
             view = {key: data[key] for key in ("id", "title", "created", "updated", "model", "datasets", "runs")}
-            view.update({kind: _teaching.items(chat, kind) for kind in ("documents", "lessons", "studies")},
+            view.update({kind: _teaching.items(chat, kind) for kind in ("documents", "lessons", "studies", "lookups")},
                         topic=_teaching.topicOfChat(chat), quizzes=[_teaching.publicQuiz(item) for item in _teaching.items(chat, "quizzes")])
             return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))
 
@@ -360,6 +360,25 @@ class _Handler(BaseHTTPRequestHandler):
             return self._view(chat)
         if rest == ["files"] and method == "POST":
             return self._upload(chat, query)
+        if rest == ["knowledge"] and method == "POST":                 # a link; files come as uploads
+            source = self._body().get("source")
+            if not isinstance(source, str) or not _domain.isAddress(source):
+                raise ValueError("the address must begin with http:// or https://")
+            try:
+                _knowledge.addAddress(chat, source.strip())
+            except _documents.MissingPackage as error:
+                raise _Refused(409, str(error), package=error.package) from None
+            return self._view(chat)
+        if rest[0] == "lookups" and len(rest) == 3 and method == "POST":
+            lookup, body = _knowledge.findLookup(chat, rest[1]), self._body()
+            if rest[2] == "start":
+                terms = body.get("terms")
+                _knowledge.startLookup(chat, lookup, terms if isinstance(terms, dict) else None)
+            elif rest[2] == "decline":
+                _knowledge.declineLookup(chat, lookup)
+            else:
+                raise KeyError(self.path)
+            return self._view(chat)
         if rest[0] == "datasets":
             return self._datasets(chat, rest[1:], method, query)
         if rest[0] == "studies" and len(rest) == 3:
@@ -383,7 +402,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _upload(self, chat, query):
         """A file that is either a dataset or a document; ``as`` says which, if the user has."""
         size, self._unread = self._unread, 0
-        wanted = {"document": True, "dataset": False}.get(query.get("as"))
+        wanted = {"document": True, "knowledge": True, "dataset": False}.get(query.get("as"))
         try:
             _teaching.addFile(chat, query.get("name", ""), self.rfile, size, self.server.maxUpload, wanted)
         except _documents.MissingPackage as error:                     # the whole file has been read
@@ -492,18 +511,30 @@ class _Handler(BaseHTTPRequestHandler):
             _mining.significance(chat, run, self._body().get("alpha", 0.05))
             return self._view(chat)
         if rest[1] == "why" and method == "GET":
-            return {"text": _studies.explanationText(_studies.explain(chat, run["id"], int(query.get("number") or 0), True))}
+            items = _terminal.itemsIn(query["items"]) if query.get("items") else None
+            return {"text": _studies.explanationText(_studies.explain(
+                chat, run["id"], None if items else int(query.get("number") or 0), True, items))}
+        if rest[1] == "items" and method == "GET":
+            held, texts = _mining.searchable(chat, run), _knowledge.meanings(chat, run)
+            return {"items": [[item, (texts.get(item) or [""])[0]] for item in held.vocabulary[:5000]]}
+        if rest[1] == "lookup" and method == "POST":
+            _knowledge.proposeLookup(chat, run["id"], None, self._body().get("language") or "en")
+            return self._view(chat)
         if rest[1] == "compare" and method == "GET":
             return {"text": _studies.comparisonText(_studies.compare(chat, run["id"], query.get("other")))}
         if rest[1] in ("patterns", "export") and method == "GET":
             numbers = [int(number) for number in query.get("numbers", "").split(",") if number]
+            notes = []
             names, rows = _mining.patterns(chat, run, query.get("search", ""), int(query.get("minLength") or 1),
                                            query.get("sort") or None, query.get("descending") != "false", numbers,
-                                           query.get("significant") == "true")
+                                           query.get("significant") == "true", notes)
             if rest[1] == "patterns":
                 offset = max(0, int(query.get("offset") or 0))
-                return {"measures": names, "matching": len(rows), "offset": offset,
-                        "rows": rows[offset:offset + 50]}
+                held, texts, page = _mining.searchable(chat, run), _knowledge.meanings(chat, run), rows[offset:offset + 50]
+                shown = {item for number, _, _ in page for item in held.sets[number - 1]} if texts else ()
+                return {"measures": names, "matching": len(rows), "offset": offset, "rows": page,
+                        "notes": _search.describe(notes, texts), "single": held.form == "items",
+                        "meanings": {item: ", ".join(texts[item]) for item in shown if texts.get(item)}}
             form = query.get("format", "csv")
             data = _mining.export(names, rows, form)
             name = quote(f"{run['name']}_{run['id']}.{form}")

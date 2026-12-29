@@ -5,7 +5,7 @@ import queue
 import threading
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
-from PAMI.chat import _mining, _studies, _teaching, _tools
+from PAMI.chat import _knowledge, _mining, _studies, _teaching, _tools
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import newId, notes as remembered, now
 
@@ -288,6 +288,8 @@ def _turn(chat, provider, model, text, allowed):
                     yield {"type": "run", "run": proposed[0]["id"]}
                 elif call["name"] == "propose_preparation" and not failed:
                     yield {"type": "preparation", "dataset": json.loads(result)["dataset"]}
+                elif call["name"] == "propose_lookup" and not failed:
+                    yield {"type": "lookup", "lookup": json.loads(result)["lookup"]}
                 elif call["name"] in ("propose_study", "teach", "make_quiz", "write_quiz") and not failed:
                     kind = {"propose_study": "study", "teach": "lesson"}.get(call["name"], "quiz")
                     yield {"type": kind, kind: json.loads(result)[kind]}
@@ -336,4 +338,5 @@ def _takeBack(chat, start, notes):
                                  or item["status"] != "proposed"]
         _teaching.takeBack(chat, start)
         _studies.takeBack(chat, start)
+        _knowledge.forget(chat, start)
         chat.save()

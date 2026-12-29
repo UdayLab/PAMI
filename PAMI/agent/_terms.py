@@ -211,10 +211,30 @@ def mayUse(provider):
     print(f"""
 The language model of {name} is remote. PAMI.agent will send to it your request as you wrote it, the names
 and descriptions of the pattern families, and summary counts of the database (its kind, the numbers of transactions
-and items, the average length and the density), but not its rows. So that you can refer to your last experiment, its
+and items, the average length and the density), but not its rows. While it reads your request, it also sees how many
+patterns a specification returns, and the length and the measures of some of them, but no items. So that you can refer to your last experiment, its
 pattern family, output, goal, settings and numerical thresholds are sent as well. The provider's own terms and
 privacy policy apply, and the data may leave your country. Do not write personal or confidential information in the
 request unless you may send it to this provider.""")
+    if not _yes("Send these data to the provider?"):
+        return False
+    allowRemote(name)
+    return True
+
+
+def mayUseDocuments(provider):
+    """Whether passages of the user's documents may be sent to ``provider``, asking in the terminal before the first time."""
+    if not provider.remote:
+        return True
+    name = providerId(provider) + " documents"
+    if remoteAllowed(name):
+        return True
+    if not _interactive():
+        return False
+    print(f"""
+The language model of {providerId(provider)} is remote. To explain the patterns, PAMI.agent will send to it your request,
+the patterns with the names of their items and their measures, and the passages of your documents that name these items.
+Allow this only if you may share the documents and the names of the items.""")
     if not _yes("Send these data to the provider?"):
         return False
     allowRemote(name)
