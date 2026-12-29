@@ -186,6 +186,8 @@ def main(argv=None):
     parser.add_argument("--budget-seconds", type=float, default=1200, help="with a goal, the time of all full runs")
     parser.add_argument("--certify-seconds", type=float, default=60, help="time limit of the exact check of the result; "
                         "0 leaves it out")
+    parser.add_argument("--read-once", action="store_true", help="read a request in natural language at once, without "
+                        "trying specifications on the database: about a third of the calls of the model, more mistakes")
     parser.add_argument("--folder", help="where to store the experiment")
     parser.add_argument("--local", action="store_true", help="use an open-weight model of PAMI.assistant on this "
                         "computer: one that is already downloaded, or else the largest that fits in the memory, whose "
@@ -323,7 +325,7 @@ def main(argv=None):
     try:
         policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
                         backends=backends, maxRounds=args.max_rounds, budgetSeconds=args.budget_seconds,
-                        certifySeconds=args.certify_seconds)
+                        certifySeconds=args.certify_seconds, explore=not args.read_once)
     except ValueError as error:
         parser.error(str(error).replace("maxSeconds=", "--max-seconds ").replace("maxMemoryMB=", "--max-memory ")
                      .replace("maxRounds=", "--max-rounds ").replace("budgetSeconds=", "--budget-seconds ")

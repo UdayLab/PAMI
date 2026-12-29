@@ -3,7 +3,9 @@
 An experiment moves through the states of :mod:`PAMI.agent._state`:
 
 1. CREATED: the request becomes a typed mining specification, from the user (``spec=``) or, for a request in
-   natural language, from the language model, whose answer is validated against a schema built from the registry;
+   natural language, from the language model, whose answer is validated against a schema built from the registry; the
+   model reads the request twice, at once and in steps, and patterns of the database decide between two readings
+   (:mod:`PAMI.agent._deliberate`);
 2. PROFILED: the Data Profiling agent describes the database; a kind of database that the family cannot read, or a
    missing threshold that cannot be advised, moves the experiment to REQUIRES_USER_INPUT with the reason;
 3. PLANNED: the thresholds are checked against the validity constraints (``PAMI.constraints``), a missing minSup is

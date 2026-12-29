@@ -186,3 +186,14 @@ def test_the_nearest_definition_is_tested_with_patterns(tmp_path, monkeypatch, c
     script = Script([periodic], [step("submit", periodic)], [{"comparison": "", "choice": choice} for choice in choices])
     result, _, _ = run(tmp_path, path, script, "Rain that comes back within 3 hours, 4 times or more")
     assert result.state == "COMPLETED" and result.spec["family"] == family, result.reason
+
+
+def test_the_terminal_can_read_a_request_once(tmp_path, database, monkeypatch):
+    import PAMI.agent
+    from PAMI.agent.__main__ import main
+
+    script = Script([FREQUENT], [])
+    monkeypatch.setattr(PAMI.agent, "OpenAICompatibleProvider", lambda url, model: script)
+    assert main(["--database", str(database), "Sets in at least 3 receipts", "--url", "http://127.0.0.1:1", "--autonomy",
+                 "full", "--read-once", "--folder", str(tmp_path / "e")]) == 0
+    assert script.asked and not any("Work in steps" in text for text in script.asked)
