@@ -699,7 +699,21 @@ class PAMIAgent:
         spec, wrong, open_ = problemsOf(answer)
         if spec is None or wrong or open_:
             return answer                               # the reason is reported, or the user is asked
-        left = _deliberate.trace(fresh, spec, lambda found: note("trace", {}, found))
+        for rival in _deliberate.rivals(spec, request, self.policy.backends) if database else ():
+            results = [tried(one) for one in (spec, rival)]
+            if not all(isinstance(result, dict) for result in results) or \
+                    results[0]["patterns"].keys() == results[1]["patterns"].keys():
+                continue                                # it cannot be run, or makes no difference here
+            chosen = self._judged((spec, rival), (None, None), fresh, note, tried, database)
+            note("decision", {"reason": "the nearest other definition", "family": rival["family"]},
+                 {"chosen": {0: "unchanged", 1: "corrected", None: "unchanged, not clear"}[chosen]})
+            if chosen:
+                answer = dict(answer, family=rival["family"], parameters=[
+                    {"name": name, "value": value} for name, value in rival["parameters"].items()])
+                spec = problemsOf(answer)[0] or spec
+            break                                       # only the nearest one: every judgement costs two requests
+        left = (_deliberate.trace(fresh, spec, lambda found: note("trace", {}, found)) or []) + [
+            f"the number {number}" for number in _understand.unused(spec, request)]
         if left:
             try:
                 other = fresh("The request was read as the specification " + json.dumps(answer) + "\nThese conditions of the "
@@ -721,7 +735,16 @@ class PAMIAgent:
                                                     spec["family"], spec["output"], spec["parameters"], spec.get("conditions")))
                 if chosen:
                     answer, spec = other, theirs[0]
-        if spec["output"] in _deliberate.SIBLING and _understand.thresholdsOf(
+        idle = _understand.unused(spec, request)
+        if idle:                                        # an answer without this number would look complete
+            raise _understand.Ambiguous(f"the request has the number{'s' * (len(idle) > 1)} {', '.join(idle)}, but the "
+                                        "specification does not use it: " + _understand.meaning(
+                                            spec["family"], spec["output"], spec["parameters"], spec.get("conditions"))
+                                        + " State what the number means, or leave it out")
+        named = [output for output in _deliberate.SIBLING if _deliberate.says(request, output)]
+        if len(named) == 1 and spec["output"] in _deliberate.SIBLING:       # the request has the term itself
+            answer = dict(answer, output=named[0])
+        elif spec["output"] in _deliberate.SIBLING and _understand.thresholdsOf(
                 spec["family"], _deliberate.SIBLING[spec["output"]], self.policy.backends):
             closed = tried(dict(spec, output="closed", conditions=None)) if database else None
             output = _deliberate.probe(fresh, spec["output"], closed if isinstance(closed, dict) else None,

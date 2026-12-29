@@ -13,6 +13,7 @@ The model sees numbers of patterns, lengths and measures, but no names of items 
 """
 
 import json
+import re
 from collections import Counter
 
 from PAMI._families import FAMILIES
@@ -211,11 +212,6 @@ def decide(ask, meanings, evidence=None, record=None):
     return chosen[0] if chosen[0] == chosen[1] else None
 
 
-def kindOf(family):
-    """The kind of database that a family reads."""
-    return FAMILIES[family][1]
-
-
 def candidatesOf(spec, backends):
     """The CPU algorithms that can try a specification, or all if there is none."""
     from PAMI.agent._registry import compatible
@@ -266,6 +262,38 @@ def trace(ask, spec, record=None):
     if record:
         record(answer)
     return [item["quote"] for item in answer.get("conditions") or [] if item["place"] == "nowhere"]
+
+
+# ---- the nearest other definition
+
+def words(name):
+    """The words of a family or an output: periodicFrequentPattern -> periodic frequent."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", re.sub(r"Patterns?$", "", name)).lower()
+
+
+def says(request, name):
+    """Whether the request holds the words of ``name``, also with hyphens."""
+    return re.search(r"\b" + words(name).replace(" ", r"[\s-]+") + r"\b", request, re.IGNORECASE) is not None
+
+
+def rivals(spec, request, backends=("cpu",)):
+    """The specification with the family replaced by those that read the same kind of database and differ in one threshold
+    only, such as the support and the periodic support; none if the request names the family or this threshold itself."""
+    if says(request, spec["family"]):
+        return []
+    mine, found = set(spec["parameters"]), []
+    for family in dict.fromkeys(entry["family"] for entry in registry().values()):
+        if family == spec["family"] or FAMILIES[family][1] != FAMILIES[spec["family"]][1]:
+            continue
+        for entry in candidatesOf(dict(spec, family=family), backends):
+            theirs = set(entry["thresholds"])
+            if len(theirs) == len(mine) and len(theirs - mine) == 1 and mine - theirs:
+                (old,), (new,) = mine - theirs, theirs - mine
+                if not re.search(rf"\b{old}\b", request):
+                    found.append(dict(spec, family=family, parameters={
+                        new if name == old else name: value for name, value in spec["parameters"].items()}))
+                break
+    return found
 
 
 # ---- closed or maximal: a case instead of two terms

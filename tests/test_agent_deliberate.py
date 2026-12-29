@@ -152,3 +152,37 @@ def test_the_case_is_a_closed_pattern_with_a_larger_one():
     closed = {"patterns": {("a",): [9], ("a", "b"): [5], ("a", "b", "c"): [2]}, "columns": ["support"]}
     assert _deliberate.lostGroup(closed) == (("a", "b"), ("a", "b", "c"))
     assert _deliberate.lostGroup({"patterns": {("a",): [9], ("b",): [5]}, "columns": ["support"]}) is None
+
+
+def test_a_number_without_a_place_is_a_question_and_no_answer(tmp_path, database):
+    script = Script([FREQUENT], [step("submit", FREQUENT)])
+    result, _, _ = run(tmp_path, database, script, "Sets in at least 3 receipts, and at most 240 of something")
+    assert result.state == "REQUIRES_USER_INPUT" and "has the number 240" in result.reason
+
+
+def test_the_term_of_the_request_decides_without_a_case(tmp_path, database):
+    script = Script([dict(FREQUENT, output="closed")], [step("submit", dict(FREQUENT, output="closed"))])
+    result, _, ledger = run(tmp_path, database, script, "The maximal sets of 3 receipts")
+    assert result.spec["output"] == "maximal" and not [entry for entry in ledger if entry["action"] == "probe"]
+
+
+@pytest.mark.parametrize("request_, families", [
+    ("Rain again within 6 hours, 380 times", {"partialPeriodicPattern"}), ("periodic-frequent patterns, 380 and 6", set()),
+    ("minSup = 380, maxPer = 6", set())])
+def test_the_rivals_differ_in_one_threshold(request_, families):
+    periodic = {"family": "periodicFrequentPattern", "output": "closed", "parameters": {"minSup": 380, "maxPer": 6}}
+    found = _deliberate.rivals(periodic, request_)
+    assert {one["family"] for one in found} == families
+    assert all(one["parameters"] == {"minPS": 380, "maxPer": 6} for one in found)
+
+
+@pytest.mark.parametrize("choices, family", [(("2", "1"), "partialPeriodicPattern"), (("1", "1"), "periodicFrequentPattern")])
+def test_the_nearest_definition_is_tested_with_patterns(tmp_path, monkeypatch, choices, family):
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PAMI_ACCEPT_TERMS", "yes")
+    path = tmp_path / "rain.txt"
+    path.write_text("".join(f"{t}\ta{'' if t % 2 else chr(9) + 'b'}{chr(9) + 'c' if t < 6 else ''}\n" for t in range(1, 21)))
+    periodic = spec("periodicFrequentPattern", minSup=4, maxPer=3)
+    script = Script([periodic], [step("submit", periodic)], [{"comparison": "", "choice": choice} for choice in choices])
+    result, _, _ = run(tmp_path, path, script, "Rain that comes back within 3 hours, 4 times or more")
+    assert result.state == "COMPLETED" and result.spec["family"] == family, result.reason
