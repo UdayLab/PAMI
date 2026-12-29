@@ -96,3 +96,9 @@ def test_two_readings_with_other_conditions_differ():
     assert _understand._reading(spec) != _understand._reading(dict(spec, conditions={"minLength": 2}))
     assert "at least 2 items" in _understand.meaning("frequentPattern", "all", {"minSup": 2}, {"minLength": 2})
     assert json.dumps(_conditions.SCHEMA)
+
+
+@pytest.mark.parametrize("items, left", [("garlic, -", "garlic"), ("-", None), ("- , garlic", "garlic"),
+                                         ("garlic, -salt", "garlic, -salt")])
+def test_a_minus_sign_without_a_name_excludes_nothing(items, left):
+    assert _conditions.normalize({"items": items}) == (left and {"items": left})

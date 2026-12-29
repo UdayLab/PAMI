@@ -37,6 +37,9 @@ def normalize(conditions):
         if value in (None, "") or value == 0 and not isinstance(value, bool) or name == "minLength" and value == 1:
             continue                                                   # it excludes nothing
         if name == "items":
+            value = re.sub(r"(^|,)\s*-\s*(?=,|$)", "", value).strip(" ,") if isinstance(value, str) else value
+            if not value:                                              # only a minus sign without a name
+                continue
             _search.queryOf(value)
         elif isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError(f"the condition {name}={value!r} is invalid: it must be an int of at least 1")

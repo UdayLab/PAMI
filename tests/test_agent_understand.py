@@ -194,3 +194,15 @@ def test_a_threshold_that_the_family_does_not_need_is_not_missing(tmp_path, data
     result, _, _ = mined(tmp_path, database, "Bought together in 3 receipts or more?", *[
         spec("frequentPattern", missing=["minUtil", "minSup"], minSup=3)] * 2)
     assert result.state == "COMPLETED" and result.spec["missing"] == []
+
+
+def test_an_optional_threshold_is_not_missing():
+    answer = {"family": "partialPeriodicPattern", "output": "all", "missing": ["relativePS"]}
+    assert _understand.reallyMissing(answer, {"minPS": 24, "maxPer": 60}) == []
+    assert _understand.reallyMissing(dict(answer, missing=["minPS", "k"]), {"maxPer": 60}) == ["minPS"]
+
+
+def test_the_family_with_exactly_these_thresholds_is_named():
+    wrong = dict(family="highUtilityPattern", output="all", parameters={"minSup": 40, "minUtil": 700})
+    assert "there is highUtilityFrequentPattern" in _understand.problems(wrong)[0]
+    assert '"top" of "conditions"' in _understand.problems(dict(wrong, output="topk"))[0]

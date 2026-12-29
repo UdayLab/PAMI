@@ -58,6 +58,28 @@ def thresholdsOf(family, output, backends=("cpu",)):
     return {name for entry in compatible(family, output, backends, registry()) for name in entry["thresholds"]}
 
 
+PLACES = ('A number of items per group belongs to "minLength" or "maxLength" of "conditions", a number of groups to show to '
+          '"top", items that a group must or must not have to "items", and how often, how much or how far apart to the thresholds '
+          "of a family that has them.")
+
+
+def reallyMissing(answer, stated, backends=("cpu",)):
+    """The values that the user has to give: those that the model calls missing, without the ones that are stated, those that
+    the output of the family does not have, and optional ones, without which an algorithm can run."""
+    missing = [name for name in answer.get("missing") or [] if name not in stated]
+    needs = [set(entry["thresholds"]) for entry in compatible(answer["family"], answer["output"], backends, registry())]
+    if any(need <= set(stated) for need in needs):
+        return []
+    return [name for name in missing if any(name in need for need in needs)] if needs else missing
+
+
+def familiesWith(names, family, output, backends=("cpu",)):
+    """The families on the kind of database of ``family`` whose thresholds are exactly ``names``."""
+    return sorted({entry["family"] for entry in registry().values() if set(entry["thresholds"]) == set(names)
+                   and FAMILIES[entry["family"]][1] == FAMILIES[family][1] and entry["family"] != family
+                   and compatible(entry["family"], output, backends, registry())})
+
+
 def _values(text):
     """The numbers of a text as they may appear in a specification: 5% is 5 and 0.05."""
     values = set()
@@ -89,7 +111,8 @@ def problems(spec, backends=("cpu",)):
     if not candidates:
         outputs = sorted({entry["output"] for entry in entries.values()
                           if compatible(family, entry["output"], backends, entries)})
-        return [f"{family} has no output {output}; its outputs are {', '.join(outputs) or 'none'}"]
+        return [f"{family} has no output {output}; its outputs are {', '.join(outputs) or 'none'}" + (
+            '. To show only the strongest, use the output all and "top" of "conditions"' if output == "topk" else "")]
     best = None
     for entry in candidates:
         named = _execute.canonicalParameters(entry, given)
@@ -106,6 +129,9 @@ def problems(spec, backends=("cpu",)):
                 'threshold, use the output all and "top" of "conditions"']
     found = [f"{family} has no threshold {name}; for the output {output} it needs {needed}. Use the right name, or "
              "the family whose definition has this condition" for name in unknown]
+    fitting = familiesWith(given, family, output, backends) if unknown else []
+    if fitting:
+        found[-1] += f". With exactly the thresholds {', '.join(given)}, there is {' and '.join(fitting)}"
     return found + [f"{family} needs {name}: give it if the user states it, otherwise list it in missing"
                     for name in absent]
 
@@ -260,7 +286,8 @@ def understand(ask, request, read, backends=("cpu",), record=None, unfit=None):
                 if left and not answer.get("unsupported"):
                     asked, found = True, [*found, f"the request has the number{'s' * (len(left) > 1)} {', '.join(left)}, "
                                           "which the specification does not use: is it a threshold or a condition, and does "
-                                          "the family have it? If it belongs to a remark, leave the specification as it is"]
+                                          "the family have it? " + PLACES + " If it belongs to a remark, leave the "
+                                          "specification as it is"]
             if not doubted and not isEmpty(answer.get("unsupported")):
                 doubted, found = True, [*found, doubtOf(answer["unsupported"])]
         except ValueError as error:

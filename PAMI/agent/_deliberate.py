@@ -92,7 +92,8 @@ def explore(ask, trial, backends=("cpu",), steps=STEPS, record=None):
         if action == "read_definition":
             seen = definitionOf(step.get("family") or (answer or {}).get("family"), backends)
         elif not answer:
-            seen = f"{action} needs a specification"
+            seen = f"{action} needs the \"specification\", as far as the request states it" + (
+                ', with the thresholds that it does not state in "missing"' if action == "ask_user" else "")
         elif action == "ask_user" and not answer.get("missing"):
             seen = 'name the thresholds that the request does not state in "missing" of the specification'
         else:

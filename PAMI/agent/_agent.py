@@ -566,9 +566,7 @@ class PAMIAgent:
                 if name in stated and name not in thresholds:
                     value = stated.pop(name)
                     wanted[name] = wanted.get(name) or (_whole(value) if isinstance(value, (int, float)) else value)
-            needed = _understand.thresholdsOf(answer["family"], answer["output"], self.policy.backends)
-            absent = [name for name in answer.get("missing") or [] if name in needed and name not in stated] \
-                if needed else answer.get("missing") or []             # what the family does not need is not missing
+            absent = _understand.reallyMissing(answer, stated, self.policy.backends)
             return dict(answer, parameters=stated, conditions=_conditions.normalize(wanted), goal=goal, missing=absent)
 
         def unfit(found):
@@ -714,21 +712,32 @@ class PAMIAgent:
                     {"name": name, "value": value} for name, value in rival["parameters"].items()])
                 spec = problemsOf(answer)[0] or spec
             break                                       # only the nearest one: every judgement costs two requests
-        left = (_deliberate.trace(fresh, spec, lambda found: note("trace", {}, found)) or []) + [
-            f"the number {number}" for number in _understand.unused(spec, request)]
+        traced = lambda one: _deliberate.trace(fresh, one, lambda found: note("trace", {}, found)) or []
+        left = traced(spec) + [f"the number {number}" for number in _understand.unused(spec, request)]
         if left:
-            try:
-                other = fresh("The request was read as the specification " + json.dumps(answer) + "\nThese conditions of the "
-                              "request have no place in it: " + "; ".join(map(repr, left)) + ". Answer with the complete "
-                              "JSON object of the specification that fulfils them as well, or with the same one if they "
-                              "follow from the definition of the family.", specSchema())
-                other.pop("previous", None)
-                theirs = problemsOf(other)
-            except Exception:                           # noqa: BLE001 - the specification stays as it is
-                theirs = (None, [], False)
+            other, theirs, wrong = None, (None, [], False), []
+            for _ in range(2):                          # the second time with the reason why the first cannot be run
+                try:
+                    other = fresh("The request was read as the specification " + json.dumps(answer) + "\nThese conditions of "
+                                  "the request have no place in it: " + "; ".join(map(repr, left)) + ". " + _understand.PLACES
+                                  + " Answer with the complete JSON object of the specification that fulfils them as well, or "
+                                  "with the same one if they follow from the definition of the family." + "".join(
+                                      f" Your last answer {json.dumps(other)} cannot be run: {'; '.join(wrong)}."
+                                      for _ in wrong[:1]), specSchema())
+                    other.pop("previous", None)
+                    theirs = problemsOf(other)
+                except Exception:                       # noqa: BLE001 - the specification stays as it is
+                    theirs = (None, [], False)
+                    break
+                wrong = theirs[1]
+                note("correction", {"conditions": left, "problems": wrong}, other)
+                if not wrong:
+                    break
             if theirs[0] and not theirs[1] and not theirs[2] and trial(other)[0] is not False and \
                     _understand._reading(theirs[0]) != _understand._reading(spec):
                 chosen = self._judged((spec, theirs[0]), (None, None), fresh, note, tried, database)
+                if chosen is None and len(traced(theirs[0]) + _understand.unused(theirs[0], request)) < len(left):
+                    chosen = 1                          # it fulfils more of the request
                 note("decision", {"reason": "a condition had no place", "conditions": left},
                      {"chosen": {0: "unchanged", 1: "corrected", None: "none"}[chosen]})
                 if chosen is None:
