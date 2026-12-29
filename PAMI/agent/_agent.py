@@ -35,7 +35,7 @@ from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
 from PAMI.agent import (_certify, _definitions, _execute, _goal, _memory, _prepare, _profile, _report, _select,
-                        _significance, _terms, _validate)
+                        _significance, _terms, _understand, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
 
@@ -230,6 +230,11 @@ class Result:
     def summary(self):
         """A few lines on what happened."""
         lines = [f"Experiment {self.experiment.id}: {self.state}" + (f" ({self.reason})" if self.reason else "")]
+        if self.spec:
+            stated = ", ".join(f"{name} = {value}" for name, value in specParameters(
+                self.spec.get("parameters") or {}).items())
+            lines.append(f"Understood as: {self.spec.get('output', 'all')} patterns of the family "
+                         f"{self.spec['family']}, with " + (stated or "no threshold given"))
         if self.algorithm:
             lines.append(f"Algorithm: {self.algorithm}")
         if self.run and self.run.get("status") == "ok":
@@ -463,19 +468,36 @@ class PAMIAgent:
             raise ValueError("a request in natural language needs a provider; or give spec={...}")
         if not _terms.mayUse(self.provider):
             raise ValueError(_terms.notAllowed(self.provider))
-        families = {name: FAMILIES[name][2][:200] for name in sorted({e["family"] for e in registry().values()})}
         # the families come first, since they are the same in every request: a model can keep them in its cache
-        context = {"families": families,
+        context = {"families": _understand.menu(self.policy.backends), "outputs": _understand.OUTPUTS,
                    "database": {key: profileOf.get(key) for key in ("kind", "transactions", "items", "averageLength",
                                                                     "density", "temporal")}, "request": objective}
         if kept:
             context["lastExperiment"] = dict({name: kept["spec"].get(name) for name in (
                 "family", "output", "goal", "primary", "significant", "alpha")}, parameters={
                     name: value for name, value in kept["parameters"].items() if not isinstance(value, str)})
-        found = self.provider.structured([{"role": "user", "content": json.dumps(context, default=str)}],
-                                         specSchema(), system=_SPEC_SYSTEM)
-        experiment.ledger.record("planner", "specification", {"request": objective, "provider":
-                                 self.provider.metadata()}, found)
+        first = {"role": "user", "content": json.dumps(context, default=str)}
+
+        def ask(messages):
+            asked = [dict(first, content=first["content"] + "\n\n" + messages)] if isinstance(messages, str) else \
+                [first, *messages]
+            answer = self.provider.structured(asked, specSchema(), system=_SPEC_SYSTEM)
+            experiment.ledger.record("planner", "specification", {"request": objective, "provider":
+                                     self.provider.metadata(), "messages": len(asked)}, answer)
+            return answer
+
+        def read(answer):
+            """The answer as it will be used: with the thresholds of the user, and without a length that excludes nothing."""
+            stated = {name: value for name, value in plainParameters(specParameters(answer["parameters"])).items()
+                      if not (name == "minLength" and value in (0, 1))}
+            return dict(answer, parameters=dict(stated, **(overrides or {})))
+
+        found = _understand.understand(
+            ask, objective + "".join(f" {value}" for value in (overrides or {}).values()), read, self.policy.backends,
+            lambda problems, answer: experiment.ledger.record("orchestrator", "correction", {"problems": problems}, answer))
+        found = _understand.reread(
+            ask, found, read, self.policy.backends,
+            lambda readings, answer: experiment.ledger.record("orchestrator", "readings", {"readings": readings}, answer))
         found = dict(found, parameters=plainParameters(specParameters(found["parameters"])))
         if found.pop("previous", False) and kept:
             # the model states only what changes: null and an empty list or object are no change
@@ -486,6 +508,14 @@ class PAMIAgent:
         elif profileOf.get("recalled"):
             raise ValueError("no database was given, and the request does not refer to the last experiment")
         found["primary"] = found.get("primary") or "runtime"
+        length = found["parameters"].get("minLength")
+        if length in (0, 1) and not any("minLength" in entry["thresholds"] for entry in registry().values()
+                                        if entry["family"] == found["family"]):
+            # every pattern has an item, so that this bound, which models like to add, excludes nothing
+            del found["parameters"]["minLength"]
+            experiment.ledger.record("orchestrator", "ignored", {"minLength": length}, {
+                "reason": f"a minimum length of {length} excludes no pattern, and no algorithm of {found['family']} "
+                          "has this parameter"})
         if overrides:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
