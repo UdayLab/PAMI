@@ -38,6 +38,14 @@ def test_the_notebooks_run(part):
     assert not failed
 
 
+def test_a_stand_in_for_a_missing_package_is_not_a_package(monkeypatch):
+    import types
+    before = [notebooks.runnable(entry) for entry in ENTRIES]
+    for name in ("pyspark", "numba"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    assert [notebooks.runnable(entry) for entry in ENTRIES] == before
+
+
 def test_the_notebooks_are_valid_and_say_where_they_were_not_run():
     for entry in ENTRIES + TOOLS:
         book = json.loads(entry.path.read_text(encoding="utf-8"))

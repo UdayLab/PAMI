@@ -418,10 +418,10 @@ def _java():
 
 def runnable(entry):
     """Whether the packages of a notebook are installed here."""
-    from importlib.util import find_spec
+    from importlib.machinery import PathFinder               # it looks on the disk: a test may have put a stand-in into sys.modules
     if entry.needs == "pyspark" and not _java():
         return False
-    return entry.needs not in ("cudf", "cupy", "pycuda") and (entry.needs is None or find_spec(entry.needs) is not None)
+    return entry.needs not in ("cudf", "cupy", "pycuda") and (entry.needs is None or PathFinder.find_spec(entry.needs) is not None)
 
 
 def outputs(books):
