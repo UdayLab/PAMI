@@ -85,12 +85,15 @@ def _anchor(node, title, sections):
 
 
 def _notebook(docname, repository):
-    """``notebooks/<family>/<kind>/<Class>.ipynb`` for the page ``PAMI.<family>.<kind>.<Module>.<Class>``."""
+    """The notebook of the page ``PAMI.<family>.<...>.<Module>.<Class>``, written by ``tools/docs/notebooks.py``."""
     parts = os.path.basename(docname).split('.')
-    if len(parts) < 4 or parts[0] != 'PAMI':
+    if len(parts) < 4 or parts[0] != 'PAMI' or parts[1] == 'extras':
         return None
-    family, kind, cls = parts[1], parts[2], parts[-1]
-    path = os.path.join('notebooks', family, kind, cls + '.ipynb')
+    module, cls = parts[-2:]
+    # two modules of a folder may have a class of the same name: the notebook of the second one has the name of its module
+    if module != cls and os.path.isfile(os.path.join(repository, *parts[:-2], cls + '.py')):
+        cls = module
+    path = '/'.join(['notebooks', 'algorithms', parts[1], *(parts[2:3] if len(parts) > 4 else []), cls + '.ipynb'])
     return path if os.path.isfile(os.path.join(repository, path)) else None
 
 
