@@ -22,12 +22,17 @@ class Script(ModelProvider):
     """Gives specifications to the direct way, steps to the stepwise way and choices to the judge."""
     name = "script"
 
-    def __init__(self, direct, steps, choices=()):
+    def __init__(self, direct, steps, choices=(), traces=(), probes=()):
         self.direct, self.steps, self.choices, self.asked = list(direct), list(steps), list(choices), []
+        self.traces, self.probes = list(traces), list(probes)
 
     def structured(self, messages, schema, system=None, maxTokens=4096):
         self.asked.append(messages[-1]["content"])
         properties = schema["properties"]
+        if set(properties) == {"conditions"}:            # by default every condition has its place
+            return self.traces.pop(0) if self.traces else {"conditions": []}
+        if "quote" in properties:                        # by default the case confirms the output
+            return {"quote": "", "answer": self.probes.pop(0) if self.probes else "no"}
         answers = self.steps if "action" in properties else self.choices if "choice" in properties else self.direct
         answer = answers.pop(0) if len(answers) > 1 or answers is not self.direct else answers[0]
         assert not validate(answer, schema), validate(answer, schema)
@@ -72,9 +77,9 @@ def test_no_item_and_no_row_is_shown_to_the_model(tmp_path, database):
 @pytest.mark.parametrize("choices, output", [(("2", "1"), "all"), (("1", "2"), "maximal")])
 def test_witnesses_decide_between_two_readings(tmp_path, database, choices, output):
     script = Script([MAXIMAL], [step("submit", FREQUENT)], [{"comparison": "", "choice": choice} for choice in choices])
-    result, decision, _ = run(tmp_path, database, script)
+    result, _, ledger = run(tmp_path, database, script)
     assert result.state == "COMPLETED" and result.spec["output"] == output
-    assert decision[0]["arguments"]["witnesses"] and any("Only reading 2 shows a group of 1 item" in text
+    assert all(entry["arguments"]["witnesses"] for entry in ledger if entry["action"] == "judge") and any("Only reading 2 shows a group of 1 item" in text
                                                          for text in script.asked)
 
 
@@ -116,3 +121,34 @@ def test_a_failure_of_the_stepwise_way_changes_nothing(tmp_path, database):
 def test_an_empty_result_is_named():
     assert "returns no pattern" in _deliberate.outcome({"patterns": {}, "columns": [], "of": 0})
     assert "none of them the conditions" in _deliberate.outcome({"patterns": {}, "columns": [], "of": 4})
+
+
+def test_a_condition_without_a_place_is_added(tmp_path, database):
+    longer = dict(FREQUENT, conditions={"minLength": 2})
+
+    class Corrected(Script):
+        def structured(self, messages, schema, system=None, maxTokens=4096):
+            if "have no place in it" in messages[-1]["content"]:
+                return longer
+            return super().structured(messages, schema, system, maxTokens)
+
+    script = Corrected([FREQUENT], [step("submit", FREQUENT)],
+                       [{"comparison": "", "choice": "2"}, {"comparison": "", "choice": "1"}],
+                       [{"conditions": [{"quote": "pairs and larger", "place": "nowhere"}]}])
+    result, decision, _ = run(tmp_path, database, script, "The frequent sets of 3 receipts, pairs and larger")
+    assert result.state == "COMPLETED" and result.spec["conditions"] == {"minLength": 2}
+    assert decision[-1]["result"]["chosen"] == "corrected"
+
+
+@pytest.mark.parametrize("answer, output", [("yes", "closed"), ("no", "maximal")])
+def test_a_case_decides_between_closed_and_maximal(tmp_path, database, answer, output):
+    script = Script([MAXIMAL], [step("submit", MAXIMAL)], probes=[answer])
+    result, _, ledger = run(tmp_path, database, script)
+    assert result.state == "COMPLETED" and result.spec["output"] == output
+    assert [entry for entry in ledger if entry["action"] == "probe"]
+
+
+def test_the_case_is_a_closed_pattern_with_a_larger_one():
+    closed = {"patterns": {("a",): [9], ("a", "b"): [5], ("a", "b", "c"): [2]}, "columns": ["support"]}
+    assert _deliberate.lostGroup(closed) == (("a", "b"), ("a", "b", "c"))
+    assert _deliberate.lostGroup({"patterns": {("a",): [9], ("b",): [5]}, "columns": ["support"]}) is None

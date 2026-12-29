@@ -188,3 +188,9 @@ def test_a_word_that_is_no_item_does_not_empty_the_answer(tmp_path, database):
 
 def test_the_strongest_above_a_threshold_are_no_topk():
     assert '"top" of "conditions"' in _understand.problems(spec("frequentPattern", "topk", k=5, minSup=3))[0]
+
+
+def test_a_threshold_that_the_family_does_not_need_is_not_missing(tmp_path, database):
+    result, _, _ = mined(tmp_path, database, "Bought together in 3 receipts or more?", *[
+        spec("frequentPattern", missing=["minUtil", "minSup"], minSup=3)] * 2)
+    assert result.state == "COMPLETED" and result.spec["missing"] == []

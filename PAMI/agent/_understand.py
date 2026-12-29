@@ -53,6 +53,11 @@ def menu(backends=("cpu",)):
     return found
 
 
+def thresholdsOf(family, output, backends=("cpu",)):
+    """The thresholds that an output of a family needs, or an empty set if there is no such output."""
+    return {name for entry in compatible(family, output, backends, registry()) for name in entry["thresholds"]}
+
+
 def _values(text):
     """The numbers of a text as they may appear in a specification: 5% is 5 and 0.05."""
     values = set()

@@ -83,11 +83,11 @@ def explore(ask, trial, backends=("cpu",), steps=STEPS, record=None):
     for number in range(1, steps + 1):
         try:
             step = ask(messages)
+            action, answer, end = step["action"], step.get("specification"), False
         except Exception as error:                       # noqa: BLE001 - the reading of the other way remains
             if record:
                 record({"action": "none"}, f"{type(error).__name__}: {error}")
             return None
-        action, answer, end = step["action"], step.get("specification"), False
         if action == "read_definition":
             seen = definitionOf(step.get("family") or (answer or {}).get("family"), backends)
         elif not answer:
@@ -153,6 +153,16 @@ def witnesses(first, second, measure, number=2):
     return lines
 
 
+def reading(spec, stop=None):
+    """A specification in words, with what is missing or not possible (``stop``)."""
+    text = _understand.meaning(spec["family"], spec["output"], spec["parameters"], spec.get("conditions"))
+    if spec["missing"]:
+        text += f" The request does not state {', '.join(spec['missing'])}, so that the user is asked."
+    if stop:
+        text += f" The library cannot do this part of the request, so that the user is asked: {stop!r}."
+    return text
+
+
 def differences(first, second, lines, order):
     """The witnesses as the model reads them, with the readings numbered in ``order``."""
     place = {which: position for position, which in enumerate(order, 1)}
@@ -212,3 +222,100 @@ def candidatesOf(spec, backends):
 
     found = compatible(spec["family"], spec["output"], backends, registry())
     return [entry for entry in found if entry["backend"] == "cpu"] or found
+
+
+# ---- every condition of the request has its place in the specification
+
+def fields(spec):
+    """The places of a specification that hold something, with their values."""
+    held = {"family": spec["family"], "output": spec["output"]}
+    held.update({f"threshold {name}": value for name, value in spec["parameters"].items()})
+    held.update({f"condition {name}": value for name, value in (spec.get("conditions") or {}).items()})
+    held.update({name: spec[name] for name in ("goal", "significant") if spec.get(name)})
+    return held
+
+
+def traceSchema(spec):
+    """The schema of the answer to :func:`trace`."""
+    places = [*fields(spec), "remark", "nowhere"]
+    return {"type": "object", "properties": {"conditions": {"type": "array", "items": {
+        "type": "object", "properties": {"quote": {"type": "string"}, "place": {"type": "string", "enum": places}},
+        "required": ["quote", "place"], "additionalProperties": False}}}, "required": ["conditions"],
+        "additionalProperties": False}
+
+
+def trace(ask, spec, record=None):
+    """The words of the request that have no place in ``spec``, according to the model; None if it gives no answer.
+
+    ``ask(text, schema) -> dict`` asks in a new conversation that begins with the request.
+    """
+    schema = traceSchema(spec)
+    text = ("The request was read as follows:\n" + _understand.meaning(spec["family"], spec["output"], spec["parameters"],
+                                                                      spec.get("conditions"))
+            + "\nThe places of this specification: " + "; ".join(f"{name} = {value}" for name, value in fields(spec).items())
+            + '\nGo through the request from its first to its last word. For every condition on the groups that the user wants '
+            'to see, give the exact words as "quote" and the "place" of the specification that expresses it. A condition may '
+            'be about how often, when, with which items, with how many items, alone or together with others, how many groups, '
+            'or which groups to leave out. A part of the definition of the family belongs to "family". Use "remark" for words '
+            'that only describe the data, or explain how something is counted as the definition does, and "nowhere" for a '
+            "condition that this specification does not fulfil.")
+    try:
+        answer = ask(text, schema)
+    except Exception:                                    # noqa: BLE001 - the specification stays as it is
+        return None
+    if record:
+        record(answer)
+    return [item["quote"] for item in answer.get("conditions") or [] if item["place"] == "nowhere"]
+
+
+# ---- closed or maximal: a case instead of two terms
+
+SIBLING = {"closed": "maximal", "maximal": "closed"}
+PROBE = {"type": "object", "properties": {"quote": {"type": "string"}, "answer": {"type": "string", "enum": ["yes", "no"]}},
+         "required": ["quote", "answer"], "additionalProperties": False}
+
+
+def lostGroup(closed):
+    """``(items, larger)``: a closed pattern and a larger one with the largest difference of their first measures, both with
+    more than one item if possible; or None if every closed pattern is maximal."""
+    best = None
+    patterns = {frozenset(items): (items, values) for items, values in closed["patterns"].items()}
+    by = {}
+    for items in patterns:
+        by.setdefault(len(items), []).append(items)
+    for size in sorted(by, reverse=True)[:6]:
+        for larger in by[size][:400]:
+            for item in larger:
+                smaller = larger - {item}
+                if smaller in patterns:
+                    gap = patterns[smaller][1][0] - patterns[larger][1][0]
+                    rank = (len(smaller) > 1, gap)
+                    if gap > 0 and (best is None or rank > best[0]):
+                        best = rank, patterns[smaller][0], patterns[larger][0]
+    return best and best[1:]
+
+
+def probe(ask, output, closed=None, record=None):
+    """The output, closed or maximal, that fits the answer of the model to one case; ``output`` if it gives none.
+
+    ``closed`` is the closed result on the database, from which the case is taken; without it, the case is invented.
+    """
+    pair = lostGroup(closed) if closed else None
+    if closed and not pair:
+        return output                                    # both are the same here
+    if pair:
+        first, second = ([describe(len(items), closed["columns"], closed["patterns"][items]) for items in pair])
+    else:
+        first, second = "a group of 2 items that occurs 52 times", "a group of 3 items that occurs 40 times"
+    text = (f"Take one case. A is {first}. B holds all items of A and one more: {second}. Both satisfy the thresholds of the "
+            "request. According to the request, is A in the answer, beside B? Say \"yes\" if the user leaves out a group only "
+            "if a larger one occurs just as often, so that nothing is lost; A occurs more often than B, and stays. Say \"no\" if "
+            "the user wants only the largest groups, those that cannot be extended without failing a threshold, whatever is "
+            'lost. "quote" holds the words of the request that decide this.')
+    try:
+        answer = ask(text, PROBE)
+    except Exception:                                    # noqa: BLE001 - nothing speaks against the reading
+        return output
+    if record:
+        record({"A": first, "B": second}, answer)
+    return {"yes": "closed", "no": "maximal"}.get(answer.get("answer"), output)

@@ -421,8 +421,8 @@ items), with the names as the user writes them; "minLength" and "maxLength" are 
 strongest patterns to show, among those that satisfy the thresholds. "unsupported" is null, unless the request limits \
 which transactions or rows of the data are used, or combines several mining tasks: no other field can say this, so \
 quote that part of the request here. A sentence that defines the patterns or a measure, that says what is counted or from \
-when to when, or that describes the columns limits nothing and never belongs there. "significant" is true if the user asks \
-for statistically significant patterns, or for items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
+when to when, or that describes the columns limits nothing and never belongs there. "significant" is true only if the \
+request speaks of chance or of statistical significance; "alpha" is the significance level if the user states one, \
 otherwise null. "primary" is memory if the \
 user asks to save memory, otherwise runtime. "lastExperiment" is the last experiment of the user, if there is one. Set \
 "previous" to true only if the request refers to it, such as "the same as last time, but ..."; then repeat its family \
@@ -564,7 +564,10 @@ class PAMIAgent:
                 if name in stated and name not in thresholds:
                     value = stated.pop(name)
                     wanted[name] = wanted.get(name) or (_whole(value) if isinstance(value, (int, float)) else value)
-            return dict(answer, parameters=stated, conditions=_conditions.normalize(wanted), goal=goal)
+            needed = _understand.thresholdsOf(answer["family"], answer["output"], self.policy.backends)
+            absent = [name for name in answer.get("missing") or [] if name in needed and name not in stated] \
+                if needed else answer.get("missing") or []             # what the family does not need is not missing
+            return dict(answer, parameters=stated, conditions=_conditions.normalize(wanted), goal=goal, missing=absent)
 
         def unfit(found):
             """Why a specification does not fit the database, for the model that has chosen it."""
@@ -680,17 +683,89 @@ class PAMIAgent:
             result = tried(spec)
             return True, text + "; " + (_deliberate.outcome(result) if isinstance(result, dict) else result)
 
+        schema = _deliberate.stepSchema(specSchema())
+        ask = lambda messages, wanted=schema: self.provider.structured(
+            [dict(first, content=first["content"] + "\n\n" + messages[0]["content"]), *messages[1:]], wanted,
+            system=_SPEC_SYSTEM)
+        fresh = lambda text, wanted: ask([{"role": "user", "content": text}], wanted)
+        answer = self._settled(direct, ask, fresh, note, tried, trial, problemsOf, request, database, repeated)
+        if answer.get("previous") and repeated:
+            return answer                               # it states only what changes in the last experiment
+        return self._reviewed(answer, fresh, note, tried, trial, problemsOf, request, database)
+
+    def _reviewed(self, answer, fresh, note, tried, trial, problemsOf, request, database):
+        """The answer after two checks: every condition of the request has its place in the specification, and a case
+        confirms the choice between closed and maximal patterns."""
+        spec, wrong, open_ = problemsOf(answer)
+        if spec is None or wrong or open_:
+            return answer                               # the reason is reported, or the user is asked
+        left = _deliberate.trace(fresh, spec, lambda found: note("trace", {}, found))
+        if left:
+            try:
+                other = fresh("The request was read as the specification " + json.dumps(answer) + "\nThese conditions of the "
+                              "request have no place in it: " + "; ".join(map(repr, left)) + ". Answer with the complete "
+                              "JSON object of the specification that fulfils them as well, or with the same one if they "
+                              "follow from the definition of the family.", specSchema())
+                other.pop("previous", None)
+                theirs = problemsOf(other)
+            except Exception:                           # noqa: BLE001 - the specification stays as it is
+                theirs = (None, [], False)
+            if theirs[0] and not theirs[1] and not theirs[2] and trial(other)[0] is not False and \
+                    _understand._reading(theirs[0]) != _understand._reading(spec):
+                chosen = self._judged((spec, theirs[0]), (None, None), fresh, note, tried, database)
+                note("decision", {"reason": "a condition had no place", "conditions": left},
+                     {"chosen": {0: "unchanged", 1: "corrected", None: "none"}[chosen]})
+                if chosen is None:
+                    raise _understand.Ambiguous(f"the request can be read in more than one way: it is not clear whether "
+                                                f"{'; '.join(left)!r} is fulfilled by " + _understand.meaning(
+                                                    spec["family"], spec["output"], spec["parameters"], spec.get("conditions")))
+                if chosen:
+                    answer, spec = other, theirs[0]
+        if spec["output"] in _deliberate.SIBLING and _understand.thresholdsOf(
+                spec["family"], _deliberate.SIBLING[spec["output"]], self.policy.backends):
+            closed = tried(dict(spec, output="closed", conditions=None)) if database else None
+            output = _deliberate.probe(fresh, spec["output"], closed if isinstance(closed, dict) else None,
+                                       lambda case, found: note("probe", case, found))
+            if output != spec["output"]:
+                note("decision", {"reason": "a case speaks against the output"}, {"chosen": output})
+                answer = dict(answer, output=output)
+        return answer
+
+    def _judged(self, specs, stops, fresh, note, tried, database):
+        """0 or 1, the specification that the model chooses in both orders with patterns that only one of them returns, or
+        None; ``stops`` are the parts of the request that the readings call impossible."""
+        found = [tried(spec) if not spec["missing"] and not stop else None for spec, stop in zip(specs, stops)]
+        both, models = all(isinstance(result, dict) for result in found), {}
+
+        def measure(which, items):
+            """The measures of a pattern under the definition of a reading, also if it does not satisfy it."""
+            try:
+                if which not in models:
+                    entry = found[which]["entry"]
+                    models[which] = _definitions.model(entry, *_definitions.read(entry, database[0], database[1]),
+                                                       specs[which]["parameters"], database[1])
+                verdict = models[which].evaluate(items)
+                return verdict and verdict.values
+            except Exception:                           # noqa: BLE001 - the witness is shown without them
+                return None
+
+        lines = _deliberate.witnesses(*found, measure) if both else []
+        return _deliberate.decide(
+            lambda text: fresh(text, _deliberate.CHOICE),
+            [_deliberate.reading(spec, stop) for spec, stop in zip(specs, stops)],
+            (lambda order: _deliberate.differences(*found, lines, order)) if both else None,
+            lambda order, choice: note("judge", {"order": list(order), "witnesses": len(lines)}, choice))
+
+    def _settled(self, direct, ask, fresh, note, tried, trial, problemsOf, request, database, repeated):
+        """The answer on which the reading at once and the stepwise one agree, or the one that the decision chooses."""
         failure, answer = None, None
+        backends = self.policy.backends
         try:
             answer = direct()
         except Exception as error:                      # noqa: BLE001 - the other way may still lead to an answer
             failure = error
         if answer is not None and answer.get("previous") and repeated:
-            return answer                               # it states only what changes in the last experiment
-        schema = _deliberate.stepSchema(specSchema())
-        ask = lambda messages, wanted=schema: self.provider.structured(
-            [dict(first, content=first["content"] + "\n\n" + messages[0]["content"]), *messages[1:]], wanted,
-            system=_SPEC_SYSTEM)
+            return answer
         other = _deliberate.explore(ask, trial, backends, record=lambda step, seen: note("step", step, {"seen": seen}))
         if other is None:
             if failure:
@@ -708,6 +783,9 @@ class PAMIAgent:
         if same and bool(stops[0]) == bool(stops[1]) and set(mine[0]["missing"]) == set(theirs[0]["missing"]):
             note("decision", {"reason": "both readings agree"}, {"chosen": "both"})
             return answer
+        if mine[0]["missing"] and theirs[0]["missing"]:  # whatever the family, the user is asked for a value
+            note("decision", {"reason": "both readings lack a value"}, {"chosen": "direct"})
+            return answer
         for one, two, value in ((mine, theirs, answer), (theirs, mine, other)):
             invented = [name for name in one[0]["missing"] if name in two[0]["parameters"]]
             if one[0]["family"] == two[0]["family"] and invented and all(any(f"for {name};" in doubt for doubt in
@@ -719,40 +797,15 @@ class PAMIAgent:
         if both and found[0]["patterns"].keys() == found[1]["patterns"].keys() and found[0]["patterns"]:
             note("decision", {"reason": "both readings return the same patterns"}, {"chosen": "direct"})
             return answer
-
-        def meaning(one, stop):
-            spec = one[0]
-            text = _understand.meaning(spec["family"], spec["output"], spec["parameters"], spec.get("conditions"))
-            if spec["missing"]:
-                text += f" The request does not state {', '.join(spec['missing'])}, so that the user is asked."
-            if stop:
-                text += f" The library cannot do this part of the request, so that the user is asked: {stop!r}."
-            return text
-
-        def measure(which, items):
-            """The measures of a pattern under the definition of a reading, also if it does not satisfy it."""
-            try:
-                if which not in models:
-                    entry = found[which]["entry"]
-                    models[which] = _definitions.model(entry, *_definitions.read(entry, database[0], database[1]),
-                                                       (mine, theirs)[which][0]["parameters"], database[1])
-                verdict = models[which].evaluate(items)
-                return verdict and verdict.values
-            except Exception:                           # noqa: BLE001 - the witness is shown without them
-                return None
-
-        models = {}
-        lines = _deliberate.witnesses(*found, measure) if both else []
-        chosen = _deliberate.decide(
-            lambda text: ask([{"role": "user", "content": text}], _deliberate.CHOICE),
-            [meaning(mine, stops[0]), meaning(theirs, stops[1])],
-            (lambda order: _deliberate.differences(*found, lines, order)) if both else None,
-            lambda order, choice: note("judge", {"order": list(order)}, choice))
-        note("decision", {"reason": "the readings differ", "witnesses": len(lines)},
-             {"chosen": {0: "direct", 1: "stepwise", None: "none"}[chosen]})
+        chosen = self._judged((mine[0], theirs[0]), stops, fresh, note, tried, database)
+        if chosen is None and not any(stops) and not mine[2] and not theirs[2]:
+            left = [_deliberate.trace(fresh, one[0], lambda found: note("trace", {}, found)) for one in (mine, theirs)]
+            if None not in left and len(left[0]) != len(left[1]):       # the one that fulfils more of the request
+                chosen = int(len(left[1]) < len(left[0]))
+        note("decision", {"reason": "the readings differ"}, {"chosen": {0: "direct", 1: "stepwise", None: "none"}[chosen]})
         if chosen is None:
             raise _understand.Ambiguous("the request can be read in more than one way: " + "; or: ".join(
-                meaning(one, stop) for one, stop in zip((mine, theirs), stops)))
+                _deliberate.reading(one[0], stop) for one, stop in zip((mine, theirs), stops)))
         return (answer, other)[chosen]
 
     def _goalStart(self, candidates, database, profileOf, folder, goal, control, high, parameters, record):
