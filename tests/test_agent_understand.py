@@ -141,3 +141,50 @@ def test_the_comparison_names_what_is_easily_confused():
     names = " ".join(_understand.alternatives(spec("partialPeriodicPattern")))
     assert "partialPeriodicFrequentPattern" in names and "periodicFrequentPattern" in names and "minPR" in names
     assert "maximal" in " ".join(_understand.alternatives(spec("frequentPattern", "closed")))
+
+
+# ---- what a model says beside the thresholds
+
+def test_a_remark_that_limits_nothing_is_questioned_once(tmp_path, database):
+    remark = dict(spec("frequentPattern", minSup=3), unsupported="counted from the first line to the last one")
+    result, script, _ = mined(tmp_path, database, "Bought together in 3 receipts or more, counted from the first line to the "
+                              "last one?", remark, *[spec("frequentPattern", minSup=3)] * 2)
+    assert result.state == "COMPLETED" and "leave out some of the transactions" in script.asked[1][-1]["content"]
+
+
+def test_a_limit_to_some_rows_is_still_refused(tmp_path, database):
+    limited = dict(spec("frequentPattern", minSup=3), unsupported="only the receipts of May")
+    result, script, _ = mined(tmp_path, database, "Bought together in 3 receipts of May?", *[limited] * 4)
+    assert result.state == "REQUIRES_USER_INPUT" and "receipts of May" in result.reason
+    assert sum("leave out some" in json.dumps(asked) for asked in script.asked) <= 2
+
+
+def test_numbers_and_nulls_as_texts_are_read(tmp_path, database):
+    answer = dict(spec("frequentPattern", minSup="3", k="null"), conditions={"items": "null", "minLength": "2"},
+                  goal={"minPatterns": None, "maxPatterns": None, "minLength": 2})
+    result, _, _ = mined(tmp_path, database, "Groups of 2 or more in 3 receipts or more?", *[answer] * 2)
+    assert result.state == "COMPLETED" and result.spec["parameters"] == {"minSup": 3}
+    assert result.spec["conditions"] == {"minLength": 2} and result.spec["goal"] is None
+    assert _understand.number("5%") == 0.05 and _understand.number("0.5") == 0.5 and _understand.number("bread") == "bread"
+
+
+def test_a_family_for_another_kind_of_database_is_returned_to_the_model(tmp_path, database):
+    wrong = spec("highUtilityPattern", minUtil=3)
+    result, script, _ = mined(tmp_path, database, "Bought together in 3 receipts or more?", wrong,
+                              *[spec("frequentPattern", minSup=3)] * 2)
+    assert result.state == "COMPLETED" and "reads utility databases" in script.asked[1][-1]["content"]
+
+
+def test_a_word_that_is_no_item_does_not_empty_the_answer(tmp_path, database):
+    wrong, right = (dict(spec("frequentPattern", minSup=3), conditions=conditions) for conditions in (
+        {"items": "products"}, {"minLength": 2}))
+    result, script, _ = mined(tmp_path, database, "In 3 receipts or more, with at least 2 products?", wrong, right, right)
+    assert result.state == "COMPLETED" and result.extra["conditions"]["kept"]
+    assert "no item of the database is called 'products'" in script.asked[1][-1]["content"]
+    result, _, _ = mined(tmp_path, database, "In 3 receipts or more, with cheese?", *[
+        dict(wrong, conditions={"items": "cheese"})] * 9)
+    assert result.state == "REQUIRES_USER_INPUT" and "no item" in result.reason
+
+
+def test_the_strongest_above_a_threshold_are_no_topk():
+    assert '"top" of "conditions"' in _understand.problems(spec("frequentPattern", "topk", k=5, minSup=3))[0]

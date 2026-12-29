@@ -414,8 +414,9 @@ both items), "bread | milk" (with one of them), "bread, -beer" (with bread, with
 items), with the names as the user writes them; "minLength" and "maxLength" are numbers of items; "top" is how many of the \
 strongest patterns to show, among those that satisfy the thresholds. "unsupported" is null, unless the request limits \
 which transactions or rows of the data are used, or combines several mining tasks: no other field can say this, so \
-quote that part of the request here. Explanations and the format of the file never belong there. "significant" is true if the user asks for statistically significant patterns, or for \
-items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
+quote that part of the request here. A sentence that defines the patterns or a measure, that says what is counted or from \
+when to when, or that describes the columns limits nothing and never belongs there. "significant" is true if the user asks \
+for statistically significant patterns, or for items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
 otherwise null. "primary" is memory if the \
 user asks to save memory, otherwise runtime. "lastExperiment" is the last experiment of the user, if there is one. Set \
 "previous" to true only if the request refers to it, such as "the same as last time, but ..."; then repeat its family \
@@ -497,9 +498,11 @@ class PAMIAgent:
         experiment.ledger.record("user", "approval", {"request": entry}, {"approved": approved})
         return approved
 
-    def _specification(self, experiment, objective, spec, profileOf, overrides=None, kept=None):
+    def _specification(self, experiment, objective, spec, profileOf, overrides=None, kept=None,
+                       database=None):
         """The mining specification: the user's, or one the model derives from the request; the thresholds of
-        ``overrides`` replace those of the model. ``kept`` is the last experiment, to which a request may refer."""
+        ``overrides`` replace those of the model. ``kept`` is the last experiment, to which a request may refer,
+        and ``database`` the file and the separator of a database that is no raw table."""
         overrides = plainParameters(overrides) if overrides else overrides
         if spec is not None:
             spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "goal": None, "significant": False,
@@ -540,15 +543,34 @@ class PAMIAgent:
         def plain(answer):
             """The answer with a dict of thresholds, a length that is no threshold of the family as a condition, and
             without conditions that exclude nothing."""
-            stated = plainParameters(specParameters(answer["parameters"]))
-            wanted = dict(answer.get("conditions") or {})
+            stated = {name: _understand.number(value) for name, value in plainParameters(specParameters(
+                answer["parameters"])).items() if not _understand.isEmpty(value)}
+            wanted = {name: value if name == "items" else _understand.number(value) for name, value in dict(
+                answer.get("conditions") or {}).items() if not _understand.isEmpty(value)}
+            goal = answer.get("goal")
+            if goal:                                                    # a goal without a number of patterns is none
+                goal = {name: _understand.number(value) for name, value in goal.items()
+                        if not _understand.isEmpty(value)}
+                goal = goal if {"minPatterns", "maxPatterns"} & set(goal) else None
             thresholds = {parameter["name"] for entry in registry().values() if entry["family"] == answer["family"]
                           for parameter in entry["parameters"]}
             for name in ("minLength", "maxLength"):
                 if name in stated and name not in thresholds:
                     value = stated.pop(name)
                     wanted[name] = wanted.get(name) or (_whole(value) if isinstance(value, (int, float)) else value)
-            return dict(answer, parameters=stated, conditions=_conditions.normalize(wanted))
+            return dict(answer, parameters=stated, conditions=_conditions.normalize(wanted), goal=goal)
+
+        def unfit(found):
+            """Why a specification does not fit the database, for the model that has chosen it."""
+            needs, kind = FAMILIES[found["family"]][1], profileOf.get("kind")
+            why = []
+            if kind != "raw table" and needs in _READABLE and kind not in _READABLE[needs]:
+                why.append(f"{found['family']} reads {needs} databases, but the kind of this database is {kind}: "
+                           "choose the family whose definition and whose kind of database fit")
+            if kind != "raw table" and database is not None:
+                why += [f"no item of the database is called {term!r}, or has it as a part of its name. If it is no "
+                        "item, leave it out" for term in _conditions.absent(found["conditions"], *database)]
+            return why
 
         def read(answer):
             """The answer as it will be used, with the thresholds of the user."""
@@ -557,13 +579,14 @@ class PAMIAgent:
 
         found = _understand.understand(
             ask, objective + "".join(f" {value}" for value in (overrides or {}).values()), read, self.policy.backends,
-            lambda problems, answer: experiment.ledger.record("orchestrator", "correction", {"problems": problems}, answer))
+            lambda problems, answer: experiment.ledger.record("orchestrator", "correction", {"problems": problems},
+                                                              answer), unfit)
         found = _understand.reread(
             ask, found, read, self.policy.backends,
             lambda readings, answer: experiment.ledger.record("orchestrator", "readings", {"readings": readings}, answer))
         found = plain(found)
         left = (found.pop("unsupported", None) or "").strip()
-        if left and left.lower() not in ("null", "none", "no"):         # an answer without this part would look complete
+        if not _understand.isEmpty(left):         # an answer without this part would look complete
             raise ValueError(f"PAMI Agent cannot do this part of the request: {left!r}. Prepare a file with only the "
                              "transactions that are meant, or make one request for every task")
         if found.pop("previous", False) and kept:
@@ -987,7 +1010,7 @@ class PAMIAgent:
         try:
             if table is None:
                 spec = self._specification(experiment, objective, spec, dict(profileOf, recalled=recalled), overrides,
-                                           kept)
+                                           kept, (str(database), separator))
         except Exception as error:                  # noqa: BLE001 - every reason is reported
             return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
         if "scale" not in given:
@@ -1065,6 +1088,10 @@ class PAMIAgent:
             return self._stop(experiment, "REQUIRES_USER_INPUT",
                               f"no available algorithm returns {output} {family} patterns on "
                               f"{', '.join(self.policy.backends)}", spec=spec)
+        unknown = _conditions.absent(conditions, database, separator)
+        if unknown:                                                     # an empty answer would look like a finding
+            return self._stop(experiment, "REQUIRES_USER_INPUT", "the database has no item "
+                              f"{', '.join(map(repr, unknown))}, which the conditions name", spec=spec)
         if header:
             profileOf = dict(profileOf, problems=dict(profileOf.get("problems") or {}, **{_HEADER: 1}))
         experiment.ledger.record("discovery", "candidates", {"family": family, "output": output},

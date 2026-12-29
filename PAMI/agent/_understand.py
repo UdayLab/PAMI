@@ -62,6 +62,19 @@ def _values(text):
     return values
 
 
+def number(value):
+    """A number that a model has written as a text, such as "2" or "5%", as a number; every other value as it is."""
+    match = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*(%?)\s*", value) if isinstance(value, str) else None
+    if not match:
+        return value
+    return float(match[1]) / 100 if match[2] else float(match[1]) if "." in match[1] else int(match[1])
+
+
+def isEmpty(value):
+    """Whether a value says that there is none, also as a text."""
+    return value is None or isinstance(value, str) and value.strip().lower() in ("", "null", "none", "no")
+
+
 def problems(spec, backends=("cpu",)):
     """Why no algorithm can run ``spec``: an output that the family does not have, thresholds that no algorithm
     accepts, and required thresholds that are neither given nor listed in ``missing``."""
@@ -83,6 +96,9 @@ def problems(spec, backends=("cpu",)):
             best = unknown, absent, entry
     unknown, absent, entry = best
     needed = ", ".join(entry["thresholds"])
+    if output == "topk" and unknown:                     # the strongest of the patterns that satisfy a threshold
+        return [f"the output topk has no {', '.join(unknown)}. To show the strongest of the patterns that satisfy a "
+                'threshold, use the output all and "top" of "conditions"']
     found = [f"{family} has no threshold {name}; for the output {output} it needs {needed}. Use the right name, or "
              "the family whose definition has this condition" for name in unknown]
     return found + [f"{family} needs {name}: give it if the user states it, otherwise list it in missing"
@@ -182,7 +198,15 @@ def unstated(spec, request):
             if isinstance(value, (int, float)) and not isinstance(value, bool) and round(float(value), 12) not in stated]
 
 
-def understand(ask, request, read, backends=("cpu",), record=None):
+def doubtOf(unsupported):
+    """The question to a model that has named a part of the request which no field can express."""
+    return (f'"unsupported" is {unsupported!r}. Does this part leave out some of the transactions of the file, or ask for a '
+            "second, different mining task? Only then repeat it. If it defines a pattern or a measure, says what is counted "
+            "or from when to when, names the columns, or is expressed by the family, a threshold or a condition, set "
+            '"unsupported" to null')
+
+
+def understand(ask, request, read, backends=("cpu",), record=None, unfit=None):
     """The specification of ``request``, corrected by the model where it cannot be run.
 
     Parameters
@@ -196,8 +220,10 @@ def understand(ask, request, read, backends=("cpu",), record=None):
         ``read(answer) -> dict``: the answer with its thresholds as a dict; it may raise ValueError.
     record : collections.abc.Callable or None
         ``record(problems, answer)`` is called for every correction.
+    unfit : collections.abc.Callable or None
+        ``unfit(spec) -> list of str``: why the specification does not fit the database.
     """
-    answer, messages, asked = ask([]), [], False
+    answer, messages, asked, doubted = ask([]), [], False, False
     for _ in range(CORRECTIONS):
         if answer.get("previous"):                       # it states only what changes, so that it is not complete
             break
@@ -208,6 +234,10 @@ def understand(ask, request, read, backends=("cpu",), record=None):
                 doubts = unstated(spec, request)
                 asked = bool(doubts)
                 found = found + doubts
+            if not found and unfit:
+                found = unfit(spec)
+            if not doubted and not isEmpty(answer.get("unsupported")):
+                doubted, found = True, [*found, doubtOf(answer["unsupported"])]
         except ValueError as error:
             found = [str(error)]
         if not found:

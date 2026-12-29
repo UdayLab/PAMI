@@ -8,6 +8,7 @@ not maximal because the larger set was left out.
 
 import json
 import re
+from fnmatch import fnmatchcase
 
 from PAMI.agent import _execute, _search
 
@@ -40,6 +41,10 @@ def normalize(conditions):
         elif isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError(f"the condition {name}={value!r} is invalid: it must be an int of at least 1")
         found[name] = value
+    query = _search.queryOf(found.get("items"))
+    both = {_search.normal(term) for term in query.all + query.exactly} & {_search.normal(term) for term in query.without}
+    if both:
+        raise ValueError(f"no pattern is both with and without {', '.join(sorted(both))}")
     if found.get("minLength", 1) > found.get("maxLength", float("inf")):
         raise ValueError(f"no pattern has at least {found['minLength']} and at most {found['maxLength']} items")
     return found or None
@@ -57,6 +62,23 @@ def describe(conditions):
     if "top" in conditions:
         texts.append(f"the {conditions['top']} with the largest first measure")
     return "; ".join(texts)
+
+
+def absent(conditions, database, sep="\t"):
+    """The terms that the patterns must hold although no item of the database has such a name or a part of it."""
+    query = _search.queryOf((conditions or {}).get("items"))
+    needed = [[term] for term in query.all + query.exactly + query.then] + query.any
+    if not needed:
+        return []
+    names = _namesOf(database, sep)
+
+    def known(term):
+        wanted = _search.normal(term.lstrip('"'))
+        pattern = f"*{wanted}*"
+        return wanted in names or any(fnmatchcase(name, pattern) for name in names) or (
+            " " in wanted and all(known(part) for part in wanted.split()))
+
+    return [term.lstrip('"') for terms in needed if not any(map(known, terms)) for term in terms]
 
 
 def _namesOf(database, sep):
