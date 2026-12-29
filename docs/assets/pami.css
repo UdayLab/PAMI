@@ -24,3 +24,23 @@
 .md-typeset pre > code { font-size: .72rem; }
 @media (min-width: 45rem) { .md-typeset .grid.cards { grid-template-columns: repeat(2, 1fr) !important; } }
 .md-content:has(.pami-hero) .md-content__button { display: none; }
+.pami-tabs { margin-top: 1rem; }
+.pami-tabs > .tabbed-set > .tabbed-labels { flex-wrap: wrap; gap: .35rem; padding: .35rem; border-radius: 16px; box-shadow: none; background: var(--md-code-bg-color); }
+.js .pami-tabs > .tabbed-set > .tabbed-labels::before { display: none; }
+.pami-tabs > .tabbed-set > .tabbed-labels > label { flex: 1 0 auto; margin: 0; padding: .55rem .9rem; border: 0; border-radius: 12px; font-size: .82rem; font-weight: 700; text-align: center; }
+.pami-tabs > .tabbed-set > .tabbed-labels > label > :first-child { color: inherit; }
+.pami-tabs > .tabbed-set > .tabbed-labels > label:hover { background: var(--md-default-bg-color); }
+.pami-tabs > .tabbed-set > .tabbed-content { padding: .2rem .3rem 0; box-shadow: none; }
+.pami-tabs > .tabbed-set > input:nth-child(1):checked ~ .tabbed-labels > :nth-child(1), .pami-tabs > .tabbed-set > input:nth-child(2):checked ~ .tabbed-labels > :nth-child(2), .pami-tabs > .tabbed-set > input:nth-child(3):checked ~ .tabbed-labels > :nth-child(3), .pami-tabs > .tabbed-set > input:nth-child(4):checked ~ .tabbed-labels > :nth-child(4), .pami-tabs > .tabbed-set > input:nth-child(5):checked ~ .tabbed-labels > :nth-child(5), .pami-tabs > .tabbed-set > input:nth-child(6):checked ~ .tabbed-labels > :nth-child(6) { color: #fff; background: linear-gradient(95deg, #0a3f9e, #2b1e8a 55%, #7a22c2); }
+.pami-tabs > .tabbed-set > .tabbed-labels > :nth-child(1)::before { content: "🚀 "; }
+.pami-tabs > .tabbed-set > .tabbed-labels > :nth-child(2)::before { content: "💬 "; }
+.pami-tabs > .tabbed-set > .tabbed-labels > :nth-child(3)::before { content: "🤖 "; }
+.pami-tabs > .tabbed-set > .tabbed-labels > :nth-child(4)::before { content: "🔍 "; }
+.pami-tabs > .tabbed-set > .tabbed-labels > :nth-child(5)::before { content: "❓ "; }
+.pami-tabs > .tabbed-set > .tabbed-labels > :nth-child(6)::before { content: "📖 "; }
+.pami-tabs > .tabbed-set > .tabbed-content > .tabbed-block > ol { padding: 1rem 1.2rem .4rem; border: 1.5px solid var(--md-default-fg-color--lightest); border-radius: 14px; }
+.pami-tabs > .tabbed-set > .tabbed-labels > label { line-height: 1.35; }
+@media (max-width: 45rem) {
+  .pami-tabs > .tabbed-set > .tabbed-labels { display: grid; grid-template-columns: repeat(3, 1fr); width: auto; margin: 0; }
+  .pami-tabs > .tabbed-set > .tabbed-labels > label { padding: .4rem .2rem; font-size: .72rem; white-space: normal; }
+}

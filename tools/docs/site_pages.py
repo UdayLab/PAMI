@@ -83,7 +83,7 @@ def notebook():
     site = "https://udaylab.github.io/PAMI/agent/"
     cells = [("markdown", f"# PAMI Agent-AI\n\nThese programs need no language model. Run the cells one after another; the "
                           f"explanations are on [the website]({site}python.html)."),
-             ("code", "%pip install -q https://github.com/UdayLab/PAMI/archive/refs/heads/main.zip")]
+             ("code", "%pip install -q pami")]
     for path in sorted(SCRIPTS.glob("*.py"), key=lambda path: (path.name != "first_run.py", path.name)):
         if path.name in NEEDS_MODEL:
             continue
@@ -103,7 +103,7 @@ def fuzzyNotebook():
                           f"after another. More explanations are on [the website]({site}data/synthetic.html).\n\n"
                           "![Six rows get degrees, then times, then places, and at last the neighbours of the places]"
                           f"(https://raw.githubusercontent.com/{github}/main/finalSphinxDocs/images/learn/fuzzyGenerators.gif)"),
-             ("code", f"%pip install -q https://github.com/{github}/archive/refs/heads/main.zip")]
+             ("code", "%pip install -q pami")]
     text, start = page[:page.index("## How large")], page.index("## 1.")
     for part in PART.finditer(text, start):
         cells += [("markdown", text[start:part.start()].strip()), ("code", part["code"].rstrip("\n"))]

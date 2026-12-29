@@ -1,5 +1,6 @@
 """Tests of PAMI.constraints: the validity constraints of the parameters, their check, and their documentation."""
 
+import signal
 import inspect
 import subprocess
 import sys
@@ -418,8 +419,9 @@ def test_tkg_negative_k_runs_until_the_timeout(tmp_path):
     from PAMI.subgraphMining.topK.tkg import TKG
     path = tmp_path / "g.txt"
     path.write_text("t # 0\nv 0 1\nv 1 2\ne 0 1 1\nt # 1\nv 0 1\nv 1 2\ne 0 1 1\n")
-    with pytest.raises(TimeoutError):
-        TKG(str(path), k=-1, timeout=1).mine()
+    if hasattr(signal, "SIGALRM"):                 # without it (Windows), the timeout cannot end the wait for a queue
+        with pytest.raises(TimeoutError):
+            TKG(str(path), k=-1, timeout=1).mine()
     with pytest.raises(constraints.InvalidParameterError, match="k=-1 is invalid: it must be an int of at least 1"):
         constraints.check("TKG", k=-1)
     section = " ".join(constraints.docstringSection("TKG").split())
