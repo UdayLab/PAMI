@@ -346,7 +346,7 @@ function lookupCard(item) {
   const fields = Object.entries(item.terms).map(([name, words]) => [name, el("input", {value: words,
     disabled: item.status !== "proposed", "aria-label": `Search terms for ${name}`})]);
   const problem = el("p", {className: "error"}), box = el("div", {className: "card", "data-item": item.id},
-    el("h2", {textContent: `${item.id}: look up ${fields.length} items in Wikipedia (${item.language})`}));
+    el("h2", {textContent: `${item.id}: look up ${fields.length} item${fields.length === 1 ? "" : "s"} in Wikipedia (${item.language})`}));
   if (item.status !== "proposed") {
     const source = chat.documents.find(one => one.id === item.document);
     box.append(el("p", {className: "note", textContent: item.status === "declined" ? "Declined; nothing was sent."

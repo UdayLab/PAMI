@@ -316,6 +316,27 @@ run is checked in this way.
 
 .. _agent-memory:
 
+Searching and explaining the patterns
+-------------------------------------
+
+:meth:`Result.search <PAMI.agent.Result.search>` finds the patterns of an item or of a combination of items, with the
+conditions of :ref:`chat-knowledge`. :meth:`PAMIAgent.knowledge <PAMI.agent.PAMIAgent.knowledge>` reads what the user knows
+about the data, and :meth:`PAMIAgent.explain <PAMI.agent.PAMIAgent.explain>` explains patterns with it.
+
+.. code-block:: python
+
+   agent.knowledge(result, ["products.csv", "about_our_shop.zip", "https://example.org/shop"])
+   found = result.search("bakery, dairy")            # an item of each group of products.csv
+   print(agent.explain(result, found))               # also written to explanation.md
+
+Without a language model, the explanation lists the measures and what the sources say about every item. With one, the
+model words it, and its text is accepted for a pattern only if every number is a value of PAMI, every cited document has
+the cited place, and every quotation is found there. A rejected text is returned to the model once and then left out. The
+checks do not judge the conclusions, so the text states whether it rests on the sources or on general knowledge. With
+``web=True`` the agent looks up items that no source describes in Wikipedia; the approval function sees the search terms
+first, in every mode of the policy. The options ``--search``, ``--knowledge``, ``--explain`` and ``--web`` do the same on the
+command line.
+
 Earlier experiments
 -------------------
 

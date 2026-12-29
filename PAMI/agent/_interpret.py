@@ -14,10 +14,8 @@ rests on the sources or on the general knowledge of the model.
 
 import json
 import math
-import re
 
-from PAMI.agent import _domain, _execute, _explain
-from PAMI.agent._registry import registry
+from PAMI.agent import _domain, _explain
 
 BASES = {"sources": "from the given sources", "general": "from general knowledge, not from a source of the user",
          "none": "no explanation"}

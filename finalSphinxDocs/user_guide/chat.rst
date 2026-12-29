@@ -87,6 +87,39 @@ The agent can add only files of the folders named with ``--data`` and never sees
 patterns that it reads go to its own language model. A call of ``run_algorithm`` starts a run without a question of PAMI,
 since the program of the other agent asks for the permission of a call.
 
+.. _chat-knowledge:
+
+Searching patterns, and what they mean
+--------------------------------------
+
+The field above a table of patterns, ``/patterns R1 ITEMS`` in the terminal and the language model search for an item or a
+combination of items:
+
+=====================  ====================================================================
+``bread, milk``        both items
+``bread | milk``       at least one of them
+``bread, -beer``       bread, but not beer
+``only: bread, milk``  no other items than these
+``=bread, milk``       exactly this pattern
+``choc*``              an item that begins with *choc*
+``bread => milk``      rules with these sides, or sequences with bread before milk
+=====================  ====================================================================
+
+A name is compared with the names of the items first, then with their meanings and then with parts of both, and PAMI states
+how it read a name that is not that of an item. For a combination without a pattern, *Why was it not found?*, or
+``/why R1 bread, caviar``, counts it in the database and names the threshold that it misses.
+
+PAMI cannot know the application from which the data come. With *What the items mean*, or ``/knowledge SOURCE``, the user
+gives a source: a table with one row per item (csv, tsv, xlsx, parquet, json), a document, the subtitles of a video (srt,
+vtt), a picture with text (which needs the program ``tesseract``), a folder or a zip file of these, or a web address. The
+column with the items is found by comparing the columns with the items of the data. An explanation cites the document and
+the place, and PAMI checks that the place exists and that a quotation stands in the document. It cannot check whether a
+conclusion is true.
+
+If there is no source, the model asks for one once. *Look up the items*, or ``/lookup R1``, searches Wikipedia. The search
+terms are shown first, and only those that the user approves are sent. A numeric code is not looked up, since no
+encyclopedia explains it.
+
 .. _chat-teaching:
 
 Learning and teaching

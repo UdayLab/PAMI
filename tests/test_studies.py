@@ -217,7 +217,7 @@ def test_a_study_in_the_terminal(store, tmp_path, monkeypatch):  # noqa: F811
     path.write_text("".join("\t".join(row) + "\n" for row in ROWS))
     text = _terminal([f"/add {path}", "/run D1 FPGrowth minSup=2", "y", "/run D1 ECLAT minSup=2", "y", "/compare R1 R2",
                       "/why R1 1", "/why R1 x"])
-    assert "agree" in text and "Transactions:" in text and "! write /why R1 3" in text
+    assert "agree" in text and "Transactions:" in text and "! the data have no item like 'x'" in text
     chat = store.chat(store.chats()[0]["id"])  # noqa: F811
     _studies.propose(chat, "Two ways", "Which is faster?", _plan(("D1", "FPGrowth", {"minSup": 2}), ("D1", "ECLAT", {"minSup": 2})))
     monkeypatch.setattr("PAMI.chat._terminal.Store", lambda: store)
