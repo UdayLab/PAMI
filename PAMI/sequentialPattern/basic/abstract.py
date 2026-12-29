@@ -111,7 +111,8 @@ def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None, algorithm='PAMI'):
         if 'tid' in columns:
             previous = object()
             for tid, value in zip(iFile['tid'].tolist(), values):
-                itemset = _itemsetItems(value, sep) if isinstance(value, str) else [str(item) for item in value]
+                itemset = _itemsetItems(value, sep) if isinstance(value, str) \
+                    else [str(item) for item in value] if hasattr(value, '__iter__') else [str(value)]
                 if tid != previous:
                     database.append([])
                     previous = tid
@@ -261,42 +262,43 @@ def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf"), stor
             for item in support:
                 record(((item,),))
 
-    def occurrences(item, projection, sameItemset):
-        result = {}
-        for sid, positions in projection.items():
-            sequence = sequences[sid]
-            if sameItemset:
-                ends = [j for j in positions if item in sequence[j]]
-            else:
-                first = positions[0]
-                ends = [k for k in range(first + 1, len(sequence)) if item in sequence[k]
-                        and any(j < k <= j + maxGap for j in positions)]
-            if ends:
-                result[sid] = ends
-        return result
+    frequent = set(items)
+    sequences = [[[item for item in itemset if item in frequent] for itemset in sequence] for sequence in database]
+    unbounded = maxGap == float("inf")
 
     def grow(pattern, projection):
         lastItem = pattern[-1][-1]
-        for item in items:
-            if item > lastItem:
-                extended = occurrences(item, projection, True)
-                if store is not None:
-                    store.count += 1
-                    if keep is not None:
-                        record(pattern[:-1] + (pattern[-1] + (item,),))
-                if len(extended) >= minSup:
-                    newPattern = pattern[:-1] + (pattern[-1] + (item,),)
-                    patterns[newPattern] = len(extended)
-                    grow(newPattern, extended)
-        if len(pattern) < maxlen:
+        # one pass over the projected database collects the end positions of every extension that occurs in it
+        same, later, extend = {}, {}, len(pattern) < maxlen
+        for sid, ends in projection.items():
+            sequence = sequences[sid]
+            for j in ends:
+                for item in sequence[j]:
+                    if item > lastItem:
+                        same.setdefault(item, {}).setdefault(sid, []).append(j)
+            if extend:
+                end, nextEnd = ends[0], 1
+                for k in range(end + 1, len(sequence)):
+                    if not unbounded:
+                        while nextEnd < len(ends) and ends[nextEnd] < k:      # the nearest end before k
+                            end, nextEnd = ends[nextEnd], nextEnd + 1
+                        if k - end > maxGap:
+                            continue
+                    for item in sequence[k]:
+                        later.setdefault(item, {}).setdefault(sid, []).append(k)
+        for extensions, sameItemset in ((same, True), (later, False)):
+            if not sameItemset and not extend:
+                continue
             for item in items:
-                extended = occurrences(item, projection, False)
+                if sameItemset and item <= lastItem:
+                    continue
+                newPattern = pattern[:-1] + (pattern[-1] + (item,),) if sameItemset else pattern + ((item,),)
                 if store is not None:
                     store.count += 1
                     if keep is not None:
-                        record(pattern + ((item,),))
+                        record(newPattern)
+                extended = extensions.pop(item, ())
                 if len(extended) >= minSup:
-                    newPattern = pattern + ((item,),)
                     patterns[newPattern] = len(extended)
                     grow(newPattern, extended)
 

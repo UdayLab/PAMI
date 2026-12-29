@@ -104,7 +104,8 @@ class GSpan(_ab._gSpan):
     A graph database :math:`GDB` is a list of labelled undirected graphs. A graph :math:`S` is a subgraph of
     :math:`G` if there is an injective mapping of the vertices of :math:`S` to vertices of :math:`G` that preserves the
     vertex labels, the edges and the edge labels (a subgraph isomorphism). The support of :math:`S`, :math:`sup(S)`, is
-    the number of graphs of :math:`GDB` that contain :math:`S`. :math:`S` is a frequent subgraph if :math:`sup(S) \geq \lceil minSup \cdot |GDB| \rceil`.
+    the number of graphs of :math:`GDB` that contain :math:`S`; a single vertex counts only in the graphs in which it
+    has an edge. :math:`S` is a frequent subgraph if :math:`sup(S) \geq \lceil minSup \cdot |GDB| \rceil`.
 
     The running example of the graph miners has three graphs: graph 0 is the path 1 -(1)- 2 -(2)- 3, graph 1 the edge
     1 -(1)- 2, and graph 2 the vertex 1 joined to 2 by an edge with label 1 and to 3 by an edge with label 2 (vertex
@@ -349,7 +350,7 @@ class GSpan(_ab._gSpan):
             for i, subgraph in enumerate(self._frequentSubgraphs):
                 lines = [f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)
                 if self._outputGraphIds:
-                    lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
+                    lines.append("x " + " ".join(str(self._graphIds[i]) for i in subgraph.setOfGraphsIds))
                 # one blank line after every subgraph
                 bw.write("\n".join(lines) + "\n\n")
 
@@ -367,7 +368,7 @@ class GSpan(_ab._gSpan):
             The ``readGraphs`` method reads graph data from a file specified by the ``path`` parameter. It parses the data to create a list of graph objects and returns this list. Each graph object contains information about vertices and edges within the graph.
         """
         graphs, self._labelMapping, self._edgeLabelMapping = _ab._readGraphLines(path)
-        graphDatabase = []
+        graphDatabase, self._graphIds = [], []
         for gId, vertices, edges in graphs:
             vMap = {vId: _ab.Vertex(vId, vLabel) for vId, vLabel in vertices}
             for v1, v2, eLabel in edges:
@@ -375,7 +376,9 @@ class GSpan(_ab._gSpan):
                 vMap[v1].addEdge(e)
                 vMap[v2].addEdge(e)
             if vMap:
-                graphDatabase.append(_ab.Graph(gId, vMap))
+                # the search identifies a graph by its position; the id of the file is used in the output only
+                graphDatabase.append(_ab.Graph(len(graphDatabase), vMap))
+                self._graphIds.append(gId)
 
         self._graphCount = len(graphDatabase)
         return graphDatabase
@@ -421,38 +424,14 @@ class GSpan(_ab._gSpan):
             hMap = {0: vId}
             isoms.append(hMap)
 
-        # For each edge in the DFS code, try to extend each partial isomorphism
         for ee in c.getEeList():
-            v1, v2, v2Label, eLabel = ee.getV1(), ee.getV2(), ee.getVLabel2(), ee.getEdgeLabel() 
-            updateIsoms = []
-            # Try to extend each current isomorphism with the current edge
-            for iso in isoms:
-                mappedV1 = iso.get(v1)
-                # Forward edge
-                if v1 < v2:
-                    mappedVertices = list(iso.values())
-                    for mappedV2 in g.getAllNeighbors(mappedV1):
-                        if (v2Label == mappedV2.getLabel() and
-                            mappedV2.getId() not in mappedVertices and
-                                eLabel == g.getEdgeLabel(mappedV1, mappedV2.getId())):
-
-                            tempM = iso.copy()
-                            tempM[v2] = mappedV2.getId()
-
-                            updateIsoms.append(tempM)
-
-                # Backward edge
-                else:
-                    mappedV2 = iso.get(v2)
-                    # Check if the backward edge exists in the graph matching the DFS code edge
-                    if g.isNeighboring(mappedV1, mappedV2) and eLabel == g.getEdgeLabel(mappedV1, mappedV2):
-                        updateIsoms.append(iso)
-
-            isoms = updateIsoms
+            isoms = self._extendIsomorphisms(isoms, ee, g)
+            if not isoms:
+                break
         return isoms
 
     
-    def rightMostPathExtensionsFromSingle(self, c: _ab.DFSCode, g: _ab.Graph):
+    def rightMostPathExtensionsFromSingle(self, c: _ab.DFSCode, g: _ab.Graph, isoms=None):
         """Return the rightmost path extensions of a DFS code in one graph.
 
         Parameters
@@ -491,7 +470,7 @@ class GSpan(_ab._gSpan):
         else:
             # For non-empty DFS code, focus on extending from the rightmost path
             rightMost = c.getRightMost()
-            isoms = self.subgraphIsomorphisms(c, g)
+            isoms = self.subgraphIsomorphisms(c, g) if isoms is None else isoms
 
             # Iterate through all isomorphisms to find valid extensions
             for isom in isoms:
@@ -636,6 +615,26 @@ class GSpan(_ab._gSpan):
                     self.gspanDFS(newC, graphDb, newGraphIds)
 
 
+    @staticmethod
+    def _extendIsomorphisms(isoms, ee, g):
+        """The isomorphisms of a code extended by the edge ee, from those of the code."""
+        v1, v2, v2Label, eLabel = ee.v1, ee.v2, ee.vLabel2, ee.edgeLabel
+        extended = []
+        for iso in isoms:
+            mappedV1 = iso[v1]
+            if v1 < v2:
+                mapped = iso.values()
+                for x, label, edgeLabel in g.adjacency.get(mappedV1, ()):
+                    if label == v2Label and edgeLabel == eLabel and x not in mapped:
+                        new = iso.copy()
+                        new[v2] = x
+                        extended.append(new)
+            else:
+                mappedV2 = iso[v2]
+                if g.isNeighboring(mappedV1, mappedV2) and eLabel == g.getEdgeLabel(mappedV1, mappedV2):
+                    extended.append(iso)
+        return extended
+
     def isCanonical(self, c: _ab.DFSCode):
         """The function ``isCanonical`` checks if a given DFS code is canonical by comparing it with its rightmost path extensions.
 
@@ -649,19 +648,21 @@ class GSpan(_ab._gSpan):
         object
             A boolean value. It returns True if the input DFSCode ``c`` is canonical, and False if it is not canonical.
         """
-        canC = _ab.DFSCode()
+        # the graph of the code is built once, and the isomorphisms of the growing code are extended by one edge
+        g = _ab.Graph(-1, None, c)
+        canC, isoms = _ab.DFSCode(), None
         for i in range(c.size):
-            extensions = self.rightMostPathExtensionsFromSingle(canC, _ab.Graph(-1, None, c))
             minEe = None
-            for ee in extensions.keys():
+            for ee in self.rightMostPathExtensionsFromSingle(canC, g, isoms):
                 if minEe is None or ee.smallerThan(minEe):
                     minEe = ee
-
             if minEe is not None and minEe.smallerThan(c.getAt(i)):
                 return False
-            
             if minEe is not None:
                 canC.add(minEe)
+                if i == 0:
+                    isoms = [{0: v} for v in g.findAllWithLabel(minEe.vLabel1)]
+                isoms = self._extendIsomorphisms(isoms, minEe, g)
         return True
     
 
@@ -875,7 +876,7 @@ class GSpan(_ab._gSpan):
             mapping = {
                 "FID": i,
                 "Clabel": str(subgraph.dfsCode),
-                "GIDs": list(subgraph.setOfGraphsIds)
+                "GIDs": [self._graphIds[i] for i in subgraph.setOfGraphsIds]
             }
             mappings.append(mapping)
         return mappings
@@ -887,7 +888,7 @@ class GSpan(_ab._gSpan):
         graphToSubgraphs = {}
         
         for i, subgraph in enumerate(self._frequentSubgraphs):
-            for graphId in subgraph.setOfGraphsIds:
+            for graphId in (self._graphIds[j] for j in subgraph.setOfGraphsIds):
                 if graphId not in graphToSubgraphs:
                     graphToSubgraphs[graphId] = []
                 graphToSubgraphs[graphId].append(i)
