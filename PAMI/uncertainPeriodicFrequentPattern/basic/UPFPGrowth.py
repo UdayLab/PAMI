@@ -583,18 +583,6 @@ class UPFPGrowth(_ab._periodicFrequentPatterns):
         self._rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
-    def _check(self, i: List, x: List) -> int:
-        """To check the presence of item or pattern in transaction."""
-
-        for m in x:
-            k = 0
-            for n in i:
-                if m == n.item:
-                    k += 1
-            if k == 0:
-                return 0
-        return 1
-
     def _getPeriodAndSupport(self, s: float, timeStamps: List[int]) -> List[float]:
         """
         To calculate periodicity of timeStamps
@@ -676,22 +664,9 @@ class UPFPGrowth(_ab._periodicFrequentPatterns):
         :return: None
         """
         self._recordCandidates(self._periodic)
-        periods = {}
-        for i in self._Database:
-            for x, y in self._periodic.items():
-                if len(x) == 1:
-                    periods[x] = y
-                else:
-                    s = 1
-                    check = self._check(i[1:], x)
-                    if check == 1:
-                        for j in i[1:]:
-                            if j.item in x:
-                                s *= j.probability
-                        if x in periods:
-                            periods[x][0] += s
-                        else:
-                            periods[x] = [s, y[1]]
+        supports = _uncertain._expectedSupports([t[1:] for t in self._Database], [x for x in self._periodic if len(x) > 1])
+        periods = {x: [y[0] if len(x) == 1 else supports[x], y[1]] for x, y in self._periodic.items()
+                   if len(x) == 1 or x in supports}
         for x, y in periods.items():
             y[0], reached = self._threshold.reaches(y[0], x)
             if reached:

@@ -38,6 +38,26 @@ def _convertMinSup(value, size):
     return value
 
 
+def _expectedSupports(database, patterns):
+    """
+    The expected supports of the patterns that occur, as a dict. Every item is indexed once by its transactions, and a
+    pattern is evaluated only in the transactions of its rarest item, not in the whole database.
+    """
+    index = {}
+    for tid, transaction in enumerate(database):
+        for pair in transaction:
+            index.setdefault(pair.item, {})[tid] = pair.probability
+    supports = {}
+    for pattern in patterns:
+        first, *others = sorted((index[item] for item in pattern), key=len)
+        products = first
+        for column in others:
+            products = {tid: value * column[tid] for tid, value in products.items() if tid in column}
+        if products:
+            supports[pattern] = sum(products.values())
+    return supports
+
+
 class _ExactMinSup:
     """
     The comparison of expected supports with a threshold, exact at the boundary, for the miners of uncertain data.

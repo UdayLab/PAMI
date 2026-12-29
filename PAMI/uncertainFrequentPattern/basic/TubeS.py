@@ -613,17 +613,6 @@ class TubeS(_fp._frequentPatterns):
                 list1.append(list2)
         return list1
 
-    def _Check(self, i, x):
-        """To check the presence of item or pattern in transaction."""
-        for m in x:
-            k = 0
-            for n in i:
-                if m == n.item:
-                    k += 1
-            if k == 0:
-                return 0
-        return 1
-
     def _convert(self, value):
         """
         To convert the type of user specified minSup value
@@ -640,22 +629,8 @@ class TubeS(_fp._frequentPatterns):
         :return: Patterns with accurate probability
         """
         self._recordCandidates(self._candidates)
-        periods = {}
-        for i in self._Database:
-            for x, y in self._candidates.items():
-                if len(x) == 1:
-                    periods[x] = y
-                else:
-                    s = 1
-                    check = self._Check(i, x)
-                    if check == 1:
-                        for j in i:
-                            if j.item in x:
-                                s *= j.probability
-                        if x in periods:
-                            periods[x] += s
-                        else:
-                            periods[x] = s
+        periods = {x: y for x, y in self._candidates.items() if len(x) == 1}
+        periods.update(_fp._expectedSupports(self._Database, [x for x in self._candidates if len(x) > 1]))
         for x, y in periods.items():
             y, reached = self._threshold.reaches(y, x)
             if reached:

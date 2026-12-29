@@ -23,11 +23,25 @@ __copyright__ = """
 from PAMI.weightedFrequentPattern.basic import abstract as _fp
 from typing import List, Dict, Tuple, Union, Generator
 import pandas as pd
+from fractions import Fraction as _Fraction
 from PAMI import _databaseIO as _dbIO
 from PAMI._thresholds import proportion as _proportion
 
 
 _fp._sys.setrecursionlimit(20000)
+
+
+def _reaches(value, threshold, support, weights, exact):
+    """Whether the weighted support reaches the threshold; near it, the decimal weights are compared exactly."""
+    if abs(value - threshold) > 1e-9 * max(1, abs(threshold)):
+        return value >= threshold
+    return sum(_Fraction(str(weight)) for weight in weights) * support >= exact * len(weights)
+
+
+def _exactThreshold(given, size):
+    """The threshold as a fraction: an int or a decimal number that is a proportion of the size."""
+    number = _Fraction(str(given))
+    return number * size if isinstance(given, float) or '.' in str(given) else number
 
 
 class _Node:
@@ -192,7 +206,7 @@ class _Tree:
                     candidates.patterns.setdefault(base + (itemNames[j],), None)
         # the weighted support is not anti-monotone: an item is kept while support * MaxW, an anti-monotone upper
         # bound of the weighted support of every pattern that contains it, reaches minSup
-        up_dict = {k: v for k, v in data1.items() if v * maxWeight >= minSup}
+        up_dict = {k: v for k, v in data1.items() if v * maxWeight >= minSup * (1 - 1e-9)}
         count = 0
         for p in ConditionalPatterns:
             p1 = [v for v in p if v in up_dict]
@@ -215,15 +229,17 @@ class _Tree:
             pattern.append(i)
             support = self.info[i]
             weight = sum(self.rankWeights[x] for x in pattern) / len(pattern)
+            reached = _reaches(weight * support, self.minSup, support, [self.rankWeights[x] for x in pattern], self.exact)
             # weighted frequent: weighted support (average weight * support) >= minSup, and not pruned by the
             # minimum-weight condition of WFIM (support < minSup and weight < minWeight)
-            if weight * support >= self.minSup and not (support < self.minSup and weight < self.minWeight):
+            if reached and not (support < self.minSup and weight < self.minWeight):
                 yield pattern, support
             patterns, freq, info = self.getFinalConditionalPatterns(i, pattern)
             conditionalTree = _Tree()
             conditionalTree.info = info.copy()
             conditionalTree.minSup, conditionalTree.minWeight = self.minSup, self.minWeight
             conditionalTree.maxWeight, conditionalTree.rankWeights = self.maxWeight, self.rankWeights
+            conditionalTree.exact = self.exact
             conditionalTree.candidates, conditionalTree.itemNames = self.candidates, self.itemNames
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], freq[pat])
@@ -485,7 +501,8 @@ class WFIM(_fp._weightedFrequentPatterns):
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
                     # a weight is a number, read as in a file
-                    _weights[temp[0]] = float(temp[1])
+                    if len(temp) >= 2:
+                        _weights[temp[0]] = float(temp[1])
             else:
                 try:
                     with _dbIO.openDatabase(self._wFile, self._sep) as f:
@@ -537,7 +554,7 @@ class WFIM(_fp._weightedFrequentPatterns):
         self._maxWeight = max((_weights.get(item, 0) for item in self.__mapSupport), default=0)
         # the first scan computes the support of every item of the database: each is a candidate
         self._recordCandidates((item,) for item in self.__mapSupport)
-        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * self._maxWeight >= self._minSup}
+        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * self._maxWeight >= self._minSup * (1 - 1e-9)}
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.__rank = dict([(index, item) for (item, index) in enumerate(genList)])
         return genList
@@ -623,6 +640,7 @@ class WFIM(_fp._weightedFrequentPatterns):
         info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
         __Tree = self.__buildTree(updatedTransactions, info)
         __Tree.minSup, __Tree.minWeight, __Tree.maxWeight = self._minSup, self._minWeight, self._maxWeight
+        __Tree.exact = _exactThreshold(self._minSupInput, len(self.__Database))
         __Tree.rankWeights = {y: self._weights.get(x, 0) for x, y in self.__rank.items()}
         __Tree.candidates, __Tree.itemNames = self._candidatePatterns, self.__rankDup
         patterns = __Tree.generatePatterns([])

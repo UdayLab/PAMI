@@ -289,7 +289,7 @@ class VBFTMine(_ab._faultTolerantFrequentPatterns):
         :return: number of set bits
         :rtype: int
         """
-        return bin(tids).count("1")
+        return tids.bit_count()
 
     def _save(self, pattern, support):
         """

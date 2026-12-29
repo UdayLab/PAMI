@@ -1207,6 +1207,21 @@ def openUrl(url, sep='\t'):
     return _io.BytesIO(''.join([line + '\n' for line in _nativeLines(fileFormat, source, sep)]).encode('utf-8'))
 
 
+def wholeUtility(value):
+    """
+    To give a utility as an int. The miners whose bounds need whole numbers use it, so that a fraction is refused and
+    not cut: sums of fractions are rounded, and patterns at the threshold would be lost.
+    """
+    try:
+        number = int(value)
+        if isinstance(value, str) or number == value:
+            return number
+    except ValueError:
+        if isinstance(value, str) and value.strip().removesuffix('.0').lstrip('+-').isdigit():
+            return int(value.strip().removesuffix('.0'))
+    raise ValueError("The utility %s is no whole number. Express the utilities in a smaller unit, such as cents." % (value,))
+
+
 def _toNumber(text):
     text = text.strip()
     try:
