@@ -82,3 +82,13 @@ body.drop main { outline: 3px dashed var(--accent); outline-offset: -8px; }
   #sidebar { position: fixed; inset: 0 60px 0 0; width: auto; max-width: 300px; z-index: 2; }
   #model { max-width: 150px; }
 }
+progress { width: 100%; height: 6px; margin: 6px 0 12px; accent-color: var(--accent); }
+.lesson pre { font: 13px/1.35 ui-monospace, monospace; background: var(--side); padding: 10px; border-radius: 6px;
+  overflow-x: auto; }
+.lesson table, .question table { width: auto; }
+.question { border-top: 1px solid var(--line); margin: 14px 0; padding-top: 10px; }
+.options { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.options label { font-size: 15px; color: var(--text); }
+.question textarea, .question input:not([type=radio]):not([type=checkbox]) { width: 100%; }
+.outcome { border-left: 3px solid var(--line); padding-left: 12px; margin-top: 8px; }
+.outcome p { margin: 4px 0; }

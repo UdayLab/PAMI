@@ -12,6 +12,7 @@
   <div class="brand">PAMI</div>
   <button id="newChat" class="primary">New chat</button>
   <div id="chats"></div>
+  <button id="progress">Progress</button>
   <button id="memory">Memory</button>
   <button id="manageModels">Language models</button>
 </nav>
@@ -28,9 +29,10 @@
     <div id="datasets"></div>
     <form id="composer">
       <textarea id="text" rows="2" aria-label="Message"
-                placeholder="What do you want to learn from your data?"></textarea>
+                placeholder="What do you want to find in your data, or to learn?"></textarea>
       <div class="row">
-        <button type="button" id="attach">Add dataset</button>
+        <button type="button" id="attach">Add file</button>
+        <button type="button" id="learn">Learn</button>
         <button type="button" id="manual">Run an algorithm</button>
         <span class="space"></span>
         <select id="model" aria-label="Language model"></select>

@@ -19,11 +19,12 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from PAMI.agent import _prepare
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
+from PAMI.agent.teaching import KINDS, _documents, _learner
 from PAMI.assistant._discover import findModels
 from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
                                      plan, plans)
 from PAMI.assistant.find import machineLines, modelLine
-from PAMI.chat import _mining, _tools
+from PAMI.chat import _mining, _studies, _teaching, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import Store, addNote, deleteNote, notes
@@ -211,6 +212,15 @@ class _Handler(BaseHTTPRequestHandler):
             elif rest or method != "GET":
                 raise KeyError(self.path)
             return notes()
+        if kind == "learner" and not rest:
+            if method == "PATCH":
+                _learner.prefer(**{name: value for name, value in self._body().items()
+                                   if name in ("level", "formats", "language", "style")})
+            elif method == "DELETE":
+                _learner.forget()
+            elif method != "GET":
+                raise KeyError(self.path)
+            return _teaching.readLearner()
         if kind == "found" and not rest:
             if method == "GET":
                 return self._find()
@@ -220,6 +230,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._download(method)
         if kind == "package" and len(rest) == 1 and method == "POST":
             self._body()
+            if rest[0] == _documents.PDF_PACKAGE:
+                if missingPackage(_documents.PDF_PACKAGE):
+                    installPackage(_documents.PDF_PACKAGE)
+                return {}
             provider = vendors()[0][rest[0]][0]
             if provider._package and missingPackage(provider._package):
                 installPackage(provider._package)
@@ -243,7 +257,11 @@ class _Handler(BaseHTTPRequestHandler):
             for name, (provider, plugin) in found.items()], "failures": failures,
             "terms": TERMS_SUMMARY if termsAccepted() is None else None, "kinds": _mining.KINDS,
             "targets": _prepare.TARGETS, "layouts": _prepare.LAYOUTS,
-            "formats": list(_mining.FORMATS), "maxUpload": self.server.maxUpload}
+            "formats": list(_mining.FORMATS), "maxUpload": self.server.maxUpload,
+            "teaching": {"topics": {key: {"title": topic["title"], "database": topic["database"],
+                                          "algorithms": list(topic["algorithms"])}
+                                    for key, topic in _teaching.TOPICS.items()}, "levels": _teaching.LEVELS,
+                         "formats": {key: title for key, (title, _) in KINDS.items()}}}
 
     def _find(self):
         found = findModels()
@@ -295,7 +313,8 @@ class _Handler(BaseHTTPRequestHandler):
         if rest[1:] == ["models"] and method == "GET":
             return models.models(rest[0])
         if rest[1:] == ["permission"] and method == "POST":
-            models.allow(rest[0], self._body().get("allow") is True)
+            body = self._body()
+            models.allow(rest[0], body.get("allow") is True, body.get("documents") is True)
             return {}
         raise KeyError(self.path)
 
@@ -314,6 +333,8 @@ class _Handler(BaseHTTPRequestHandler):
                     item.update(text=message.get("shown", message["content"]), check=message.get("check"))
                 messages.append(item)
             view = {key: data[key] for key in ("id", "title", "created", "updated", "model", "datasets", "runs")}
+            view.update({kind: _teaching.items(chat, kind) for kind in ("documents", "lessons", "studies")},
+                        topic=_teaching.topicOfChat(chat), quizzes=[_teaching.publicQuiz(item) for item in _teaching.items(chat, "quizzes")])
             return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))
 
     def _chat(self, chat, rest, method, query):
@@ -337,8 +358,14 @@ class _Handler(BaseHTTPRequestHandler):
         if rest == ["example"] and method == "POST":
             _mining.exampleDataset(chat)
             return self._view(chat)
+        if rest == ["files"] and method == "POST":
+            return self._upload(chat, query)
         if rest[0] == "datasets":
             return self._datasets(chat, rest[1:], method, query)
+        if rest[0] == "studies" and len(rest) == 3:
+            return self._studies(chat, _studies.find(chat, rest[1]), rest[2], method, query)
+        if rest[0] in ("documents", "lessons", "quizzes"):
+            return self._teaching(chat, rest[0], rest[1:], method, query)
         if rest[0] == "runs":
             return self._runs(chat, rest[1:], method, query)
         raise KeyError(self.path)
@@ -352,6 +379,64 @@ class _Handler(BaseHTTPRequestHandler):
             if isinstance(choice, dict) and all(isinstance(choice.get(k), str) for k in ("connection", "model")):
                 chat.data["model"] = {"connection": choice["connection"], "model": choice["model"]}
             chat.save()
+
+    def _upload(self, chat, query):
+        """A file that is either a dataset or a document; ``as`` says which, if the user has."""
+        size, self._unread = self._unread, 0
+        wanted = {"document": True, "dataset": False}.get(query.get("as"))
+        try:
+            _teaching.addFile(chat, query.get("name", ""), self.rfile, size, self.server.maxUpload, wanted)
+        except _documents.MissingPackage as error:                     # the whole file has been read
+            raise _Refused(409, str(error), package=error.package) from None
+        except BaseException:
+            self.close_connection = True                               # a part of the file may still be on its way
+            raise
+        return self._view(chat)
+
+    def _teaching(self, chat, kind, rest, method, query):
+        if method == "GET" and rest[1:] == ["export"] and kind != "documents":
+            name, data, contentType = _teaching.export(chat, rest[0], query.get("format", "docx"),
+                                                       query.get("solutions") == "true")
+            self._send(200, data, contentType, [("Content-Disposition",
+                                                 f"attachment; filename*=UTF-8''{quote(name)}")])
+            return None
+        if chat.answering.locked():
+            raise _Refused(409, "the model is still answering")
+        if kind == "documents" and method == "DELETE" and len(rest) == 1:
+            _teaching.removeDocument(chat, rest[0])
+        elif kind == "lessons" and method == "POST" and not rest:
+            body = self._body()
+            _teaching.startLesson(chat, body.get("topic"), body.get("level"), body.get("dataset"), body.get("algorithm"))
+        elif kind == "lessons" and method == "PATCH" and len(rest) == 1:
+            _teaching.moveLesson(chat, rest[0], self._body().get("step"))
+        elif kind == "quizzes" and method == "POST" and not rest:
+            body = self._body()
+            _teaching.startQuiz(chat, body.get("topic"), body.get("questions", 5), body.get("formats"), body.get("level"))
+        elif kind == "quizzes" and method == "POST" and rest[1:] == ["answers"]:
+            answers = self._body().get("answers")
+            if not isinstance(answers, list):
+                raise ValueError("the answers must be a list")
+            _teaching.submit(chat, rest[0], answers)
+        elif kind == "quizzes" and method == "PATCH" and len(rest) == 1:
+            body = self._body()
+            if body.get("reveal") is True:
+                _teaching.reveal(chat, rest[0])
+            else:
+                _teaching.judge(chat, rest[0], body.get("question"), body.get("points"))
+        else:
+            raise KeyError(self.path)
+        return self._view(chat)
+
+    def _studies(self, chat, study, action, method, query):
+        if action == "export" and method == "GET":
+            name, data, contentType = _studies.export(chat, study["id"], query.get("format", "docx"))
+            self._send(200, data, contentType, [("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}")])
+            return None
+        if method != "POST" or action not in ("start", "cancel"):
+            raise KeyError(self.path)
+        self._body()
+        (_studies.start if action == "start" else _studies.stop)(chat, study)
+        return self._view(chat)
 
     def _datasets(self, chat, rest, method, query):
         if not rest and method == "POST":
@@ -406,6 +491,10 @@ class _Handler(BaseHTTPRequestHandler):
         if rest[1] == "significance" and method == "POST":
             _mining.significance(chat, run, self._body().get("alpha", 0.05))
             return self._view(chat)
+        if rest[1] == "why" and method == "GET":
+            return {"text": _studies.explanationText(_studies.explain(chat, run["id"], int(query.get("number") or 0), True))}
+        if rest[1] == "compare" and method == "GET":
+            return {"text": _studies.comparisonText(_studies.compare(chat, run["id"], query.get("other")))}
         if rest[1] in ("patterns", "export") and method == "GET":
             numbers = [int(number) for number in query.get("numbers", "").split(",") if number]
             names, rows = _mining.patterns(chat, run, query.get("search", ""), int(query.get("minLength") or 1),
@@ -433,7 +522,8 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 events = answer(chat, self.server.models, text.strip())
             except PermissionNeeded as needed:
-                raise _Refused(403, "permission needed", permission=needed.address) from None
+                raise _Refused(403, "permission needed", permission=needed.address,
+                               documents=needed.documents) from None
             self.send_response(200)
             for name, value in {**_HEADERS, "Content-Type": "application/x-ndjson", "Connection": "close"}.items():
                 self.send_header(name, value)

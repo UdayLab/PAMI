@@ -126,9 +126,13 @@ class Chat:
                     self.data, self._stamp = data, self._modified()
 
     def runsHere(self):
-        """Whether this program executes a run of the chat."""
-        return any(run["status"] in ("running", "checking") and run.get("process") == thisProcess()
-                   for run in self.data["runs"])
+        """Whether this program executes a run or a study of the chat."""
+        return any(process == thisProcess() for process in self._working())
+
+    def _working(self):
+        """The processes of the runs and studies that have not ended."""
+        return [item.get("process") for item in [*self.data["runs"], *self.data.get("studies", [])]
+                if item["status"] in ("running", "checking")]
 
     def requireFree(self):
         """Raise :class:`ChatBusy` if another program answers in this chat or runs an algorithm for it: the changes of
@@ -136,8 +140,7 @@ class Chat:
         if not self.folder.is_dir():
             raise ValueError("another program has deleted this chat; start a new one")
         holder = readJson(self.folder / "busy.json", None)
-        runs = [run.get("process") for run in self.data["runs"] if run["status"] in ("running", "checking")]
-        if any(process != thisProcess() and isAlive(process) for process in [holder, *runs]):
+        if any(process != thisProcess() and isAlive(process) for process in [holder, *self._working()]):
             raise ChatBusy
 
     def beginAnswer(self):
@@ -188,10 +191,11 @@ class Chat:
         return found[0] if found else None
 
     def nextId(self, kind):
-        """D1, D2, ... for datasets and R1, R2, ... for runs; the number of a deleted one is not used again."""
+        """D1, D2, ... for datasets, R for runs, S for studies, B for documents, L for lessons and Q for quizzes; the number of a deleted
+        one is not used again."""
         with self.lock:
-            self.data["counters"][kind] += 1
-            return {"datasets": "D", "runs": "R"}[kind] + str(self.data["counters"][kind])
+            number = self.data["counters"][kind] = self.data["counters"].get(kind, 0) + 1
+            return {"datasets": "D", "runs": "R", "studies": "S", "documents": "B", "lessons": "L", "quizzes": "Q"}[kind] + str(number)
 
 
 class Store:
@@ -244,6 +248,9 @@ class Store:
             for run in chat.data["runs"]:
                 if run["status"] in ("running", "checking") and not isAlive(run.get("process")):
                     run.update(status="error", message="the program was closed during the run")
+            for study in chat.data.get("studies", []):
+                if study["status"] == "running" and not isAlive(study.get("process")):
+                    study.update(status="stopped", ended=now())
         return chat
 
     def chats(self):

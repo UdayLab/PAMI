@@ -56,6 +56,73 @@ An algorithm can also be run without a language model, with *Run an algorithm* i
    A language model can be wrong. The patterns and their measures are computed by PAMI, whereas the advice and the
    explanations are text of the model, which the user should compare with the table.
 
+Studies, comparisons and reasons
+--------------------------------
+
+**The kind of pattern.** You need not name it. The model infers it from the conversation and the statistics of the dataset
+and says which kind it chose; a kind that you name prevails.
+
+**Studies.** For a question that needs several runs, such as two datasets or several thresholds, the model proposes a study
+of two to eight runs. You approve the plan once with *Execute all runs* or ``/study S1``, PAMI executes the runs one after
+another, and a run that fails does not end the others. *Save as*, or ``/report S1 report.docx``, writes the report: the
+question, the data, the runs, their first patterns, the comparisons, the limits and Python code that repeats the runs.
+
+**Comparisons.** *Compare with* below a result, or ``/compare R1 R2``, lists the patterns that only one run has and the
+largest changes. The supports of two datasets are compared as shares of their transactions. Two algorithms with the same
+question are expected to agree, and PAMI states whether they do. The comparison is not a statistical test.
+
+**Reasons.** *Why was it found?* for one selected pattern, or ``/why R1 3``, computes its measures again from the database by
+the definition of :mod:`PAMI.agent` and shows the thresholds, the support of each item, how many times more often the items
+occur together than independent ones would, and the gaps between the occurrences in temporal data. It covers patterns that
+are sets of items.
+
+**PAMI for other agents.** The Model Context Protocol (MCP) lets another agent call PAMI:
+
+.. code-block:: console
+
+   $ python -m PAMI.agent --accept-terms
+   $ claude mcp add pami -- python -m PAMI.agent --mcp --data ~/shop
+
+The agent can add only files of the folders named with ``--data`` and never sees the rows of a dataset. The statistics and
+patterns that it reads go to its own language model. A call of ``run_algorithm`` starts a run without a question of PAMI,
+since the program of the other agent asks for the permission of a call.
+
+.. _chat-teaching:
+
+Learning and teaching
+---------------------
+
+The agent also teaches. *Teach me periodic patterns* opens a lesson, and *ask me 10 questions on it, multiple choice and
+matching* opens a quiz; *Learn* in the browser and ``/learn`` and ``/quiz`` in the terminal do the same without a
+language model.
+
+**Lessons.** The topics are frequent, closed and maximal, periodic-frequent, high-utility and sequential patterns, at
+the levels *beginner*, *intermediate* and *advanced*. A lesson gives the motivation, the definitions, an example, every
+step of the algorithm, the run of PAMI and a discussion of the result. PAMI computes the tables, mines the same data with
+the algorithm of the library, and states whether both results agree.
+
+**Quizzes.** The formats are multiple choice with one or several answers, true or false, fill in the blank, match the
+following, put in order, calculate, short answer, and question and answer. The answers are computed or belong to the
+lessons, PAMI marks them, and *Progress*, or ``/progress``, advises what to practise. The learner compares an open answer
+with a model answer.
+
+**Documents.** With *Add file* or ``/add book.pdf`` you add a PDF, Word, PowerPoint, LibreOffice, EPUB, HTML, Markdown,
+LaTeX, RTF, notebook or text file. The model is not trained with it: it searches the document, reads the passages that fit
+the question and names their place. A question that it writes must quote a sentence of the document, which PAMI looks up;
+the question and its answer are still text of a language model, which a teacher should read. PDF files need the package
+``pypdf`` (``pip install 'pami[documents]'``), and a scanned PDF needs a text recognition (OCR) first. The passages are
+sent to a model on another computer only after a permission of its own.
+
+**Files.** Lessons and quizzes are saved as docx, html, ipynb or md, with the solutions in a file of their own, and
+quizzes also as ``gift`` for Moodle. The same is possible without a chat:
+
+.. code-block:: console
+
+   $ python -m PAMI.agent --teach periodic --level advanced --save lesson.docx
+   $ python -m PAMI.agent --quiz frequent --questions 10 --formats choice,blank,match --save quiz.docx
+
+:func:`PAMI.agent.teach` and :func:`PAMI.agent.quiz` do it in Python.
+
 Language models
 ---------------
 
@@ -116,7 +183,8 @@ Plugin                      An installed package that adds a vendor, as describe
 
 Before anything is sent to a model on another computer, the user is asked once for each service. What is then sent are
 the messages, the saved notes, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns
-that the model asks for, with the names of their items; the rows of a dataset are not sent. When you add a service, PAMI
+that the model asks for, with the names of their items; the rows of a dataset are not sent. Passages of your
+documents need a permission of their own (:ref:`chat-teaching`). When you add a service, PAMI
 contacts it once for the list of its models. The permission can be withdrawn in the browser under
 *Language models*.
 

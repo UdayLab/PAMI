@@ -115,13 +115,16 @@ class Index:
     ----------
     items : sequence of Passage or None, default=None
         The passages; None uses :func:`passages`.
+    split : collections.abc.Callable, default=tokens
+        Splits a text into the words that are compared.
     """
 
-    def __init__(self, items=None, k1=1.4, b=0.75):
+    def __init__(self, items=None, k1=1.4, b=0.75, split=tokens):
+        self._split = split
         self.items = tuple(passages() if items is None else items)
         self.k1, self.b = k1, b
         # the source and the section are indexed with the text, so that "FPGrowth parameters" finds that section
-        self._counts = [Counter(tokens(f"{p.source.rsplit('.', 1)[-1]} {p.section} {p.text}")) for p in self.items]
+        self._counts = [Counter(split(f"{p.source.rsplit('.', 1)[-1]} {p.section} {p.text}")) for p in self.items]
         self._lengths = [sum(counts.values()) for counts in self._counts]
         self._average = sum(self._lengths) / max(len(self._lengths), 1)
         frequency = Counter(word for counts in self._counts for word in counts)
@@ -147,9 +150,9 @@ class Index:
         list of Passage
             The passages, best first; passages that share no word with the query are not returned.
         """
-        words = set(tokens(query))
+        words = set(self._split(query))
         named = words & self._names                    # classes, modules and families named in the question
-        sections = {name for name in self._sectionNames if all(part in words for part in tokens(name))}
+        sections = {name for name in self._sectionNames if all(part in words for part in self._split(name))}
         if words & _CONSTRAINT_WORDS:                  # questions on valid values are answered by the constraints
             sections.add("validity constraints")
         scored = []

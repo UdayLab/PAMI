@@ -34,7 +34,7 @@ Your browser opens a page. It comes from your own computer, not from the Interne
 
 ![Animation: baskets.csv is added, FPGrowth is chosen with minSup 12, and 22 patterns appear, which are searched and saved](../img/tutorial/beginner.gif)
 
-1. Click **Add dataset** and choose `baskets.csv`.
+1. Click **Add file** and choose `baskets.csv`.
 2. Click **Run an algorithm**, and choose **FPGrowth**.
 3. Type `12` into **minSup**, and click **Run**.
 

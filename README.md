@@ -57,6 +57,7 @@ Add one or more extras in brackets, separated by commas, for example `pip instal
 | `docs` | sphinx, pydata-sphinx-theme, sphinx-design, sphinx-copybutton | building the documentation |
 | `test` | pytest, pyspark, openpyxl, bitarray | running the test suite (the Spark tests also need Java) |
 | `dev` | twine, setuptools, build, pyyaml | building and publishing the package |
+| `documents` | pypdf | Reading PDF files in PAMI.chat and PAMI.gui; Word, PowerPoint and other formats need no package |
 | `agent` | anthropic | Claude as the language model of PAMI.chat, PAMI.gui, PAMI.agent and PAMI.assistant (AnthropicProvider); the local open-weight model needs no Python package |
 | `all` | every extra above except `gpu` and `rapids` | a complete installation on a machine without a GPU |
 
@@ -608,6 +609,7 @@ You can also use PAMI without programming. Tell a language model what you want t
 ```shell
 python -m PAMI.gui                     # in your browser
 python -m PAMI.chat purchases.csv      # in the terminal
+python -m PAMI.agent --teach periodic  # a lesson; --quiz periodic makes questions
 ```
 
 ![A recorded session in the browser: an example dataset is added, an algorithm is run with minSup 0.2, 16 patterns are found, those with bread are searched, and the button to save them is shown](images/pamiChat.gif)
