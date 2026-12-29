@@ -75,6 +75,9 @@ class _Node:
         self.next = None
         self.batchIndex = batchIndex
         self.utility[batchIndex] = utility
+        # the number of transactions of every batch that pass through the node
+        self.count = [0 for _ in range(batchSize)]
+        self.count[batchIndex] = 1
         self.parent = None
         self.tail = None
 
@@ -92,6 +95,7 @@ class _Node:
         """
 
         self.utility[batchIndex] += utility
+        self.count[batchIndex] += 1
 
     def removeUtility(self, utility):
         """
@@ -110,6 +114,8 @@ class _Node:
         """
         self.utility.pop(0)
         self.utility.append(0)
+        self.count.pop(0)
+        self.count.append(0)
 
     def shiftTail(self):
         """
@@ -181,8 +187,6 @@ class _HeaderTable:
 
         else:
             self.table[item] = [utility, node]
-    
-        self.itemOrdering()
 
     def addUtility(self, item, utility):
         """
@@ -213,10 +217,8 @@ class _HeaderTable:
         """
         self.table[item][0] -= utility
 
-        if self.table[item][0] == 0:
+        if self.table[item][1] is None:
             del self.table[item]
-
-        self.itemOrdering()
 
     def itemOrdering(self):
         """
@@ -375,7 +377,7 @@ class _SHUTree:
             self.windowUtility -= self.tailUtilities(currentNode.children[child])
             self.removeBatchUtility(currentNode.children[child])
 
-            if sum(currentNode.children[child].utility) == 0:
+            if not any(currentNode.children[child].count):
                 del currentNode.children[child]
 
 
@@ -398,7 +400,7 @@ class _SHUTree:
         tempNode.shiftUtility()
         tempNode.shiftTail()
 
-        if sum(tempNode.utility) == 0:
+        if not any(tempNode.count):
             if tempNode.itemName in self.headerTable.table:
                 curNode = self.headerTable.table[tempNode.itemName][1]
 
@@ -412,13 +414,12 @@ class _SHUTree:
                     if curNode is not None:
                         curNode.next = tempNode.next
 
-                del tempNode.tail
         
         self.headerTable.removeUtility(tempNode.itemName, curBatchUtility)
 
         curChilds = list(tempNode.children.keys())
         for child in curChilds:
-            if sum(tempNode.children[child].utility) == 0:
+            if not any(tempNode.children[child].count):
                 del tempNode.children[child]
 
     
@@ -750,7 +751,7 @@ class SHUGrowth(_hus._highUtilityPatternStreamMining):
                 continue
             children = 0
             for child in node.children.values():
-                if child.utility[batch] != 0:
+                if child.count[batch] != 0:
                     children += 1
             if children != 1:
                 batches.discard(batch)
@@ -847,25 +848,6 @@ class SHUGrowth(_hus._highUtilityPatternStreamMining):
 
         return tempTree
     
-    def contains(self, superset, subset):
-        """
-        Checks if the superset contains the subset
-
-        :param superset: list of items in the superset
-
-        :type superset: list
-
-        :param subset: list of items in the subset
-
-        :type subset: list
-
-        :return: True if superset contains subset, False otherwise
-
-        :rtype: bool
-        """
-     
-        return reduce(and_, [i in superset for i in subset])
-
     def treeGenerations(self, root, netUtil, candidatePattern, curItem =None):
         """
         Generates the tree of the high utility patterns
@@ -891,6 +873,7 @@ class SHUGrowth(_hus._highUtilityPatternStreamMining):
             return
 
 
+        root.headerTable.itemOrdering()
         for item in reversed(root.headerTable.orderedItems):
             if root.localTree:
                 # in a local tree the header value is the summed utility of the branches, used to remove items in
@@ -1004,14 +987,19 @@ class SHUGrowth(_hus._highUtilityPatternStreamMining):
             self.treeGenerations(self.__tree, self._minUtil, filteredItemsets)
 
             results = []
+            # the transactions of the window that hold each item
+            holders = {}
+            for transId in range(startIndex, endIndex):
+                for item in transactionwiseUtility[transId]:
+                    holders.setdefault(item, set()).add(transId)
 
             for itemSetLen in filteredItemsets:
                 for itemSet in filteredItemsets[itemSetLen]:
                     itemSetUtility = 0
-                    for transId in range(startIndex, endIndex):
-                        if self.contains(list(transactionwiseUtility[transId].keys()), itemSet):
-                            for item in itemSet:
-                                itemSetUtility += transactionwiseUtility[transId][item]
+                    for transId in sorted(set.intersection(*(holders[item] for item in itemSet))):
+                        utilities = transactionwiseUtility[transId]
+                        for item in itemSet:
+                            itemSetUtility += utilities[item]
 
                     if itemSetUtility >= self._minUtil:
                         results.append([itemSet, itemSetUtility])

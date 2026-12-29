@@ -3,6 +3,12 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **Utility, weighted and uncertain miners, after a review of the package.**
+    - EFIM, HMiner, HUFIM, SHUFIM and RHUIM refuse utilities that are no whole numbers in a data frame, as in a file; they were cut. A fractional `minUtil` is no longer cut.
+    - RHUIM and parallelRHUIM accept items whose utility is 0, and RHUIM keeps a pattern whose ratio equals `minUR`. HUPMS and SHUGrowth accept utilities of 0 and fractions.
+    - WFIM and WFRIMiner keep a pattern whose weighted support equals the threshold, and read a file of weights with empty lines.
+    - SHUFIM, SHUIM, HDSHUIM and TKSHUIM take two items as neighbours only if each lists the other. The result depended on the order of the lines, and TKSHUIM could return fewer than k patterns.
+    - Faster with the same patterns, on examples: the uncertain miners 5 to 15 times, HUPMS 6 times, SHUGrowth 2.7 times, VBFTMine, SHUIM, TKSHUIM and SHUFIM 1.3 to 1.9 times.
   - **CertiPAMI.** The framework inside `PAMI.agent` has a name, CertiPAMI (Certified PAttern MIning), and a page on the website that explains it with a figure, an example and its limits. The software is still called PAMI Agent-AI, and no command changes.
   - **A request is read twice, and the data decide.** `PAMI.agent` lets the language model read a request at once and, after the scheme of ReAct, in steps, in which it reads definitions and tries specifications on the database. If the two readings differ, PAMI looks for patterns that only one of them returns, and the model judges these cases instead of two definitions, in both orders. The nearest other definition is tested in the same way. Every condition and every number of the request must have its place in the specification. Whatever stays unclear is a question to the user and no answer. The model sees counts and measures, but no items and no rows. `Policy(explore=False)` or `--read-once` reads the request once, with about a third of the calls.
   - **Conditions in a request.** A request may say which patterns to show: with or without certain items, with a minimum or maximum number of items, or only the strongest ones, as in "which products are bought together with bread" or "the ten most frequent pairs". `PAMI.agent` finds and checks the complete result first and selects then, so that the certificate still covers everything. In a specification, this is `conditions`, with `items`, `minLength`, `maxLength` and `top`.

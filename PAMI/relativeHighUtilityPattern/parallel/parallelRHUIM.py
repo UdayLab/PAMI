@@ -325,7 +325,7 @@ class efimParallel(_ab._utilityPatterns):
         # at least u({k}); the single items themselves are reported without a ratio test, so that the primary items
         # of the root are not restricted by the ratio
         secondary = set(k for k in self._rename.keys()
-                        if twu[self._rename[k]] / self._allStore[self._rename[k]] >= self._ratio)
+                        if twu[self._rename[k]] >= self._ratio * self._allStore[self._rename[k]])
 
         # Filter and sort transactions
         subtree = {}
@@ -466,9 +466,9 @@ class efimParallel(_ab._utilityPatterns):
         # divided by this sum
         itemUtilitySum = sum(self._allStore[self._rename[x]] for x in beta)
         nprimary = [key for key in subtree_utils.keys() if subtree_utils[key] >= self._minUtil and
-                    subtree_utils[key] / (itemUtilitySum + self._allStore[self._rename[key]]) >= self._ratio]
+                    subtree_utils[key] >= self._ratio * (itemUtilitySum + self._allStore[self._rename[key]]) * (1 - 1e-12)]
         nsecondary = set([key for key in local_utils.keys() if local_utils[key] >= self._minUtil and
-                          local_utils[key] / (itemUtilitySum + self._allStore[self._rename[key]]) >= self._ratio])
+                          local_utils[key] >= self._ratio * (itemUtilitySum + self._allStore[self._rename[key]]) * (1 - 1e-12)])
 
         return beta, projected_db, nsecondary, nprimary, utility
     
