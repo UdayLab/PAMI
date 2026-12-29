@@ -362,6 +362,6 @@ class _fuzzyPartialPeriodicFrequentPatterns(_TabularPatternMiner):
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        with open(outFile, 'w') as f:
+        with open(outFile, 'w', encoding='utf-8') as f:
             for pattern, (support, periodicSupport) in self._finalPatterns.items():
                 f.write('%s:%s:%s\n' % (pattern, support, periodicSupport))

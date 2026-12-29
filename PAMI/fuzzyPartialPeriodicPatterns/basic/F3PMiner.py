@@ -69,6 +69,7 @@ class _FFList:
         self.item = itemName
         self.sumIUtil = 0.0
         self.elements = []
+        self.byTid = {}
 
     def addElement(self, element):
         """
@@ -79,6 +80,7 @@ class _FFList:
         """
         self.sumIUtil += element.iUtils
         self.elements.append(element)
+        self.byTid[element.tid] = element
 
     def printElement(self):
         """
@@ -229,8 +231,8 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
     3. *Fuzzy lists.* The events whose fuzzy support reaches minSup are sorted in ascending order of fuzzy
        support (ties in ascending order of label), and a second scan builds the fuzzy list of each of them.
     4. *Depth-first search.* Each member :math:`X` of a class is a candidate; if
-       :math:`fsup(X) \geq minSup`, it is output, and it is joined with every later member :math:`Y` that is not
-       a region of the same timed item: the fuzzy list of :math:`X \cup Y` keeps the transactions common to both
+       :math:`fsup(X) \geq minSup`, it is output, and it is joined with every later member :math:`Y` that reaches
+       minSup and is not a region of the same timed item: the fuzzy list of :math:`X \cup Y` keeps the transactions common to both
        lists with the smaller degree. The joins form the class of :math:`X`, which is searched recursively.
        Since :math:`\min_{e \in X \cup Y} \mu_e(T) \leq \min_{e \in X} \mu_e(T)` and the transactions of
        :math:`X \cup Y` are among those of :math:`X`, the fuzzy support is anti-monotone, which implies that a
@@ -522,7 +524,7 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
                 self._WriteOut(prefix, prefixLen, X.item, support)
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
-                    if self._baseItem(Y.item) == self._baseItem(X.item):
+                    if Y.sumIUtil < minSup.lower or self._baseItem(Y.item) == self._baseItem(X.item):
                         # a pattern holds at most one region of a timed item
                         continue
                     exULs.append(self._construct(X, Y))
@@ -543,10 +545,10 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
         """
         pxyUL = _FFList(py.item)
         for ex in px.elements:
-            ey = self._findElementWithTID(py, ex.tid)
+            ey = py.byTid.get(ex.tid)
             if ey is None:
                 continue
-            eXY = _Element(ex.tid, min([ex.iUtils, ey.iUtils], key=lambda x: float(x)))
+            eXY = _Element(ex.tid, min(ex.iUtils, ey.iUtils))
             pxyUL.addElement(eXY)
         return pxyUL
 

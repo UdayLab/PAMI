@@ -623,7 +623,7 @@ class PGeoBitGrowth(FSPGrowth):
         m = len(ptr) - 1
         self._lno = m
         self._minSup = minSup = self._convert(self._minSupInput)
-        thr = int(math.ceil(minSup))  # sup >= minSup  <=>  sup >= ceil(minSup) for integer supports
+        thr = max(1, int(math.ceil(minSup)))  # sup >= minSup  <=>  sup >= ceil(minSup) for integer supports
         nid = tt.n_ids
         counts = np.bincount(ids, minlength=nid)
         freq = np.nonzero(counts >= thr)[0]

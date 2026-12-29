@@ -34,19 +34,16 @@ class _GFPVerticalMiner(FSPGrowth):
 
     def _materialize(self, tmp):
         """Read a URL or DataFrame input with FSPGrowth's reader and write it to tab-separated files in tmp."""
-        tdb, nb = self._iFile, self._nFile
-        if not self._isLocalFile(tdb):
-            self._creatingItemSets()
-            tdb = os.path.join(tmp, "transactions.txt")
-            with open(tdb, "w", encoding="utf-8") as f:
-                for t in self._Database:
-                    f.write("\t".join(t) + "\n")
-        if not self._isLocalFile(nb):
-            self._mapNeighbours()
-            nb = os.path.join(tmp, "neighbours.txt")
-            with open(nb, "w", encoding="utf-8") as f:
-                for item, ns in self._neighbourList.items():
-                    f.write("\t".join([item] + [y for y in ns if y != item]) + "\n")
+        self._creatingItemSets()
+        tdb = os.path.join(tmp, "transactions.txt")
+        with open(tdb, "w", encoding="utf-8") as f:
+            for t in self._Database:
+                f.write("\t".join(t) + "\n")
+        self._mapNeighbours()
+        nb = os.path.join(tmp, "neighbours.txt")
+        with open(nb, "w", encoding="utf-8") as f:
+            for item, ns in self._neighbourList.items():
+                f.write("\t".join([item] + [y for y in ns if y != item]) + "\n")
         return tdb, nb
 
     def mine(self):
@@ -56,7 +53,8 @@ class _GFPVerticalMiner(FSPGrowth):
         self._finalPatterns = {}
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
-        local = self._isLocalFile(self._iFile) and self._isLocalFile(self._nFile)
+        local = self._isLocalFile(self._iFile) and self._isLocalFile(self._nFile) and \
+            len(self._sep.encode("utf-8")) == 1
         with tempfile.TemporaryDirectory() as tmp:
             if local:
                 tdb, nb, sep = self._iFile, self._nFile, self._sep

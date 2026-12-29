@@ -218,6 +218,39 @@ def mergeRepeated(items, *values):
     return (list(place), *merged)
 
 
+def fuzzyTransactions(transactions, degrees, sep, algorithm, repeated='larger'):
+    """
+    To check the transactions of a fuzzy database: every fuzzy item needs one degree
+
+    :param repeated: 'larger' keeps the larger degree of a fuzzy item that a transaction lists twice, which is the union
+        of fuzzy sets; 'refuse' raises an error, for quantities that are no degrees
+    :return: the lists of the transactions and of their degrees; the cells of a data frame may be strings
+    """
+    split = lambda cell: [part.strip() for part in cell.split(sep) if part.strip()] if isinstance(cell, str) else list(cell)
+    allItems, allDegrees = [], []
+    for number, (items, values) in enumerate(zip(transactions, degrees), start=1):
+        items, values = split(items), split(values)
+        if len(items) != len(values):
+            raise ValueError(f"{algorithm}: transaction {number} has {len(items)} fuzzy items and {len(values)} values; "
+                             "every item needs one")
+        if len(set(items)) < len(items):
+            if repeated == 'refuse':
+                raise ValueError(f"{algorithm}: transaction {number} lists an item twice")
+            larger = {}
+            for item, value in zip(items, values):
+                larger[item] = max(larger.get(item, 0.0), float(value))
+            items, values = list(larger), list(larger.values())
+        allItems.append(items)
+        allDegrees.append(values)
+    return allItems, allDegrees
+
+
+def itemLists(cells, sep):
+    """To split the cells of a data frame that are strings of items, instead of taking them for lists of characters"""
+    return [[part.strip() for part in cell.split(sep) if part.strip()] if isinstance(cell, str) else cell
+            for cell in cells]
+
+
 def utilityLines(lines, sep='\t'):
     """
     To read the lines ``items:transactionUtility:utilities[:bounds]`` of a utility database so that no item occurs

@@ -238,13 +238,14 @@ class SpatialECLAT(_ab._spatialFrequentPatterns):
                 self._Database = self._iFile['Patterns'].tolist()
             self._Database = [[item.strip() for item in cell.split(self._sep) if item.strip()]
                               if isinstance(cell, str) else cell for cell in self._Database]
+            self._Database = [transaction for transaction in self._Database if len(transaction)]
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
+                    temp = [i.rstrip() for i in line.strip().split(self._sep)]
                     temp = [x for x in temp if x]
                     if temp:
                         self._Database.append(temp)
@@ -252,7 +253,7 @@ class SpatialECLAT(_ab._spatialFrequentPatterns):
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            temp = [i.rstrip() for i in line.split(self._sep)]
+                            temp = [i.rstrip() for i in line.strip().split(self._sep)]
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
@@ -302,7 +303,7 @@ class SpatialECLAT(_ab._spatialFrequentPatterns):
             if 'items' in i:
                 items = self._nFile['items'].tolist()
             if 'Neighbours' in i:
-                data = self._nFile['Neighbours'].tolist()
+                data = _dbIO.itemLists(self._nFile['Neighbours'], self._sep)
             for k in range(len(items)):
                 item = items[k]
                 neighbours = set(data[k])
@@ -314,7 +315,7 @@ class SpatialECLAT(_ab._spatialFrequentPatterns):
                 data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
+                    temp = [i.rstrip() for i in line.strip().split(self._sep)]
                     temp = [x for x in temp if x]
                     if not temp:
                         continue
