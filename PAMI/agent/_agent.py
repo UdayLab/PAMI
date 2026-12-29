@@ -34,8 +34,8 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_certify, _conditions, _definitions, _domain, _execute, _goal, _interpret, _memory, _prepare, _profile, _report, _search, _select,
-                        _significance, _terms, _understand, _validate)
+from PAMI.agent import (_certify, _conditions, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
+                        _prepare, _profile, _report, _search, _select, _significance, _terms, _understand, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
 
@@ -50,6 +50,7 @@ _READABLE = {
 
 
 AUTONOMY = ("semi", "full", "manual")
+TRY_SECONDS = 20                                   # of a run that only shows the model what a specification returns
 MAX_REPAIRS = 2                                    # other algorithms that are tried after a refuted result
 BACKENDS = ("cpu", "cuda", "spark")
 
@@ -92,6 +93,10 @@ class Policy:
         Time limit, 60 s by default, of the checker that proves a result sound and complete on the full database. A
         refuted result is replaced by that of the next algorithm of the ranking that is certified. 0 or None makes no
         certificate, and only the other checks of the Validation agent remain.
+    explore : bool
+        Whether a request is also read in steps, in which the model tries specifications on the database, and whether
+        patterns of the database decide between two readings. It needs about three times as many calls of the model.
+        False reads the request at once.
 
     Raises
     ------
@@ -112,6 +117,7 @@ class Policy:
     maxRounds: int = 12
     budgetSeconds: float = 1200
     certifySeconds: float = 60
+    explore: bool = True
 
     def __post_init__(self):
         # a NumPy number (numpy.int64(300), numpy.float64(60.0)) stands for the Python int or float
@@ -577,13 +583,19 @@ class PAMIAgent:
             answer = plain(answer)
             return dict(answer, parameters=dict(answer["parameters"], **(overrides or {})))
 
-        found = _understand.understand(
-            ask, objective + "".join(f" {value}" for value in (overrides or {}).values()), read, self.policy.backends,
-            lambda problems, answer: experiment.ledger.record("orchestrator", "correction", {"problems": problems},
-                                                              answer), unfit)
-        found = _understand.reread(
-            ask, found, read, self.policy.backends,
-            lambda readings, answer: experiment.ledger.record("orchestrator", "readings", {"readings": readings}, answer))
+        request = objective + "".join(f" {value}" for value in (overrides or {}).values())
+
+        def direct():
+            """The reading of the request at once."""
+            answer = _understand.understand(
+                ask, request, read, self.policy.backends, lambda problems, answer: experiment.ledger.record(
+                    "orchestrator", "correction", {"problems": problems}, answer), unfit)
+            return _understand.reread(
+                ask, answer, read, self.policy.backends, lambda readings, answer: experiment.ledger.record(
+                    "orchestrator", "readings", {"readings": readings}, answer))
+
+        found = self._deliberated(experiment, direct, read, unfit, request, first, database, bool(kept)) \
+            if self.policy.explore else direct()
         found = plain(found)
         left = (found.pop("unsupported", None) or "").strip()
         if not _understand.isEmpty(left):         # an answer without this part would look complete
@@ -603,6 +615,145 @@ class PAMIAgent:
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
             experiment.ledger.record("user", "thresholds", {"overrides": dict(overrides)}, found)
         return found
+
+    def _tried(self, experiment, spec, database, number):
+        """The patterns of a specification on the whole database, for a comparison of two readings: a dict with
+        ``patterns``, ``columns``, ``of`` and the ``entry``, or a text that says why there are none."""
+        parameters = dict(spec["parameters"])
+        reason = "no algorithm accepts it"
+        for entry in _deliberate.candidatesOf(spec, self.policy.backends)[:3]:
+            target = experiment.path(f"reading-{number}.jsonl")
+            try:
+                result = _execute.run(entry["id"], database[0], parameters, target, database[1],
+                                      min(self.policy.trialSeconds, TRY_SECONDS), self.policy.maxMemoryMB, keepKeys=True)
+            except _execute.ExecutionError as error:
+                reason = str(error)
+                continue
+            experiment.ledger.record("explorer", "try", {"algorithm": entry["id"], "parameters": parameters}, {
+                key: result.get(key) for key in ("status", "patterns", "seconds", "message")})
+            if result["status"] == "ok":
+                of = result["patterns"]
+                if spec.get("conditions"):
+                    selected = target.with_name(f"reading-{number}-selected.jsonl")
+                    _conditions.select(target, selected, spec["conditions"], entry, *database)
+                    target = selected
+                return {"patterns": _execute.readPatterns(target), "columns": result.get("columns"), "of": of,
+                        "entry": entry}
+            reason = f"the run ended with {result['status']}" + (f": {result['message']}" if result.get("message") else "")
+        return reason
+
+    def _deliberated(self, experiment, direct, read, unfit, request, first, database, repeated):
+        """The answer of the model after a second, stepwise way to it (:mod:`PAMI.agent._deliberate`), and after a
+        decision with patterns from the database if the two ways lead to different specifications."""
+        note = lambda action, arguments, result: experiment.ledger.record("explorer", action, arguments, result)
+        backends, results, raised = self.policy.backends, {}, []
+
+        def tried(spec):
+            key = _understand._reading(spec)
+            if key not in results:
+                results[key] = self._tried(experiment, spec, database, len(results) + 1) if database else \
+                    "it is a raw table, so that nothing can be tried before it is prepared"
+            return results[key]
+
+        def problemsOf(answer):
+            """``(specification or None, problems, open)``; open: a value is missing or a part is not possible."""
+            try:
+                spec = read(answer)
+            except ValueError as error:
+                return None, [str(error)], False
+            open_ = bool(spec.get("missing")) or not _understand.isEmpty(answer.get("unsupported"))
+            return spec, _understand.problems(spec, backends) + unfit(spec), open_
+
+        def trial(answer):
+            spec, wrong, open_ = problemsOf(answer)
+            if wrong:
+                return False, "; ".join(wrong[:6])
+            doubts = [doubt for doubt in _understand.unstated(spec, request) if doubt not in raised]
+            if doubts:                                  # a question and no error: the number may be written as a word
+                raised.extend(doubts)
+                return None, "; ".join(doubts) + ". If it is stated, give the same specification again"
+            idle = _understand.unused(spec, request)
+            text = "it passes the checks" + (f", but does not use the numbers {', '.join(idle)} of the request" if idle
+                                             else "")
+            if open_:
+                return True, text + "; it cannot be run, because it says that something is missing or not possible"
+            result = tried(spec)
+            return True, text + "; " + (_deliberate.outcome(result) if isinstance(result, dict) else result)
+
+        failure, answer = None, None
+        try:
+            answer = direct()
+        except Exception as error:                      # noqa: BLE001 - the other way may still lead to an answer
+            failure = error
+        if answer is not None and answer.get("previous") and repeated:
+            return answer                               # it states only what changes in the last experiment
+        schema = _deliberate.stepSchema(specSchema())
+        ask = lambda messages, wanted=schema: self.provider.structured(
+            [dict(first, content=first["content"] + "\n\n" + messages[0]["content"]), *messages[1:]], wanted,
+            system=_SPEC_SYSTEM)
+        other = _deliberate.explore(ask, trial, backends, record=lambda step, seen: note("step", step, {"seen": seen}))
+        if other is None:
+            if failure:
+                raise failure
+            return answer
+        other.pop("previous", None)
+        mine = problemsOf(answer) if answer is not None else (None, ["none"], False)
+        if mine[0] is None or mine[1]:                  # only the stepwise way led to a specification
+            note("decision", {"reason": "the first reading cannot be run"}, {"chosen": "stepwise"})
+            return other
+        theirs = problemsOf(other)
+        stops = [part if not _understand.isEmpty(part) else None for part in (
+            answer.get("unsupported"), other.get("unsupported"))]
+        same = _understand._reading(mine[0]) == _understand._reading(theirs[0])
+        if same and bool(stops[0]) == bool(stops[1]) and set(mine[0]["missing"]) == set(theirs[0]["missing"]):
+            note("decision", {"reason": "both readings agree"}, {"chosen": "both"})
+            return answer
+        for one, two, value in ((mine, theirs, answer), (theirs, mine, other)):
+            invented = [name for name in one[0]["missing"] if name in two[0]["parameters"]]
+            if one[0]["family"] == two[0]["family"] and invented and all(any(f"for {name};" in doubt for doubt in
+                                                                          _understand.unstated(two[0], request)) for name in invented):
+                note("decision", {"reason": f"the request has no value for {', '.join(invented)}"}, {"chosen": "missing"})
+                return value
+        found = [tried(one[0]) if not one[2] else None for one in (mine, theirs)]
+        both = all(isinstance(result, dict) for result in found)
+        if both and found[0]["patterns"].keys() == found[1]["patterns"].keys() and found[0]["patterns"]:
+            note("decision", {"reason": "both readings return the same patterns"}, {"chosen": "direct"})
+            return answer
+
+        def meaning(one, stop):
+            spec = one[0]
+            text = _understand.meaning(spec["family"], spec["output"], spec["parameters"], spec.get("conditions"))
+            if spec["missing"]:
+                text += f" The request does not state {', '.join(spec['missing'])}, so that the user is asked."
+            if stop:
+                text += f" The library cannot do this part of the request, so that the user is asked: {stop!r}."
+            return text
+
+        def measure(which, items):
+            """The measures of a pattern under the definition of a reading, also if it does not satisfy it."""
+            try:
+                if which not in models:
+                    entry = found[which]["entry"]
+                    models[which] = _definitions.model(entry, *_definitions.read(entry, database[0], database[1]),
+                                                       (mine, theirs)[which][0]["parameters"], database[1])
+                verdict = models[which].evaluate(items)
+                return verdict and verdict.values
+            except Exception:                           # noqa: BLE001 - the witness is shown without them
+                return None
+
+        models = {}
+        lines = _deliberate.witnesses(*found, measure) if both else []
+        chosen = _deliberate.decide(
+            lambda text: ask([{"role": "user", "content": text}], _deliberate.CHOICE),
+            [meaning(mine, stops[0]), meaning(theirs, stops[1])],
+            (lambda order: _deliberate.differences(*found, lines, order)) if both else None,
+            lambda order, choice: note("judge", {"order": list(order)}, choice))
+        note("decision", {"reason": "the readings differ", "witnesses": len(lines)},
+             {"chosen": {0: "direct", 1: "stepwise", None: "none"}[chosen]})
+        if chosen is None:
+            raise _understand.Ambiguous("the request can be read in more than one way: " + "; or: ".join(
+                meaning(one, stop) for one, stop in zip((mine, theirs), stops)))
+        return (answer, other)[chosen]
 
     def _goalStart(self, candidates, database, profileOf, folder, goal, control, high, parameters, record):
         """A first value of the control, found on a sample of at most 2000 transactions within ``trialSeconds`` per

@@ -38,9 +38,9 @@ def database(tmp_path, monkeypatch):
     return path
 
 
-def mined(tmp_path, database, request, *answers, **options):
+def mined(tmp_path, database, request, *answers, explore=False, **options):
     script = Script(*answers)
-    agent = PAMIAgent(provider=script, policy=Policy(autonomy="full"), folder=tmp_path / "experiments")
+    agent = PAMIAgent(provider=script, policy=Policy(autonomy="full", explore=explore), folder=tmp_path / "experiments")
     result = agent.run(request, database=str(database), **options)
     return result, script, result.experiment.path("ledger.jsonl").read_text()
 

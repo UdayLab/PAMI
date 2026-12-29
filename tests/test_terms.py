@@ -57,7 +57,7 @@ class _Model(ModelProvider):
 
 def _run(database, tmp_path, provider=None, **request):
     # an unknown family ends the run after the questions, when the specification is read
-    agent = PAMIAgent(provider, Policy(autonomy="full"), lambda question: False, tmp_path / "experiments")
+    agent = PAMIAgent(provider, Policy(autonomy="full", explore=False), lambda question: False, tmp_path / "experiments")
     return agent.run(database=database, **(request or {"spec": {"family": "none"}}))
 
 
@@ -107,7 +107,7 @@ def test_a_remote_model_is_asked_for_once(database, tmp_path, terminal, capsys):
     acceptTerms()
     for _ in range(2):
         _run(database, tmp_path, model, objective="find frequent patterns")
-    assert len(model.sent) == 2 and len(questions) == 1
+    assert len(model.sent) == 4 and len(questions) == 1     # every request is read twice
     assert "not its rows" in " ".join(capsys.readouterr().out.split())
     assert termsAccepted()                                          # the answers do not overwrite each other
 
@@ -115,7 +115,7 @@ def test_a_remote_model_is_asked_for_once(database, tmp_path, terminal, capsys):
 def test_a_local_model_needs_no_permission(database, tmp_path, terminal):
     questions, model = terminal(None), _Model(False)
     _run(database, tmp_path, model, objective="find frequent patterns")
-    assert len(model.sent) == 1 and questions == []
+    assert len(model.sent) == 2 and questions == []
 
 
 @pytest.mark.parametrize("url, remote", [

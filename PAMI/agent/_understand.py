@@ -198,6 +198,21 @@ def unstated(spec, request):
             if isinstance(value, (int, float)) and not isinstance(value, bool) and round(float(value), 12) not in stated]
 
 
+def unused(spec, request):
+    """The numbers of the request that the specification does not hold. This, too, is a question to the model, since a number
+    may belong to a remark; 0 and 1 are left out."""
+    held = " ".join(str(value) for part in (spec["parameters"], spec.get("conditions") or {}, spec.get("goal") or {},
+                                            {"alpha": spec.get("alpha")}) for value in part.values())
+    known = {float(number) for number in re.findall(r"\d+(?:\.\d+)?(?:e-?\d+)?", held)}
+    known |= {round(value * 100, 10) for value in known} | {round(value / 100, 12) for value in known}
+    found = []
+    for match in _NUMBER.finditer(request):
+        value = float(re.sub(r"[,_']", "", match[0]))
+        if value not in (0, 1) and value not in known and round(1 - value / 100, 12) not in known and match[0] not in found:
+            found.append(match[0])
+    return found
+
+
 def doubtOf(unsupported):
     """The question to a model that has named a part of the request which no field can express."""
     return (f'"unsupported" is {unsupported!r}. Does this part leave out some of the transactions of the file, or ask for a '
@@ -230,12 +245,17 @@ def understand(ask, request, read, backends=("cpu",), record=None, unfit=None):
         try:
             spec = read(answer)
             found = problems(spec, backends)
+            if not found and unfit:
+                found = unfit(spec)
             if not asked:
                 doubts = unstated(spec, request)
                 asked = bool(doubts)
                 found = found + doubts
-            if not found and unfit:
-                found = unfit(spec)
+                left = unused(spec, request)
+                if left and not answer.get("unsupported"):
+                    asked, found = True, [*found, f"the request has the number{'s' * (len(left) > 1)} {', '.join(left)}, "
+                                          "which the specification does not use: is it a threshold or a condition, and does "
+                                          "the family have it? If it belongs to a remark, leave the specification as it is"]
             if not doubted and not isEmpty(answer.get("unsupported")):
                 doubted, found = True, [*found, doubtOf(answer["unsupported"])]
         except ValueError as error:

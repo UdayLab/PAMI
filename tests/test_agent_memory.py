@@ -37,7 +37,7 @@ def database(tmp_path):
 
 
 def _agent_(tmp_path, provider=None, asked=None):
-    return PAMIAgent(provider, Policy(autonomy="semi"), lambda request: asked.append(request["summary"]) is None
+    return PAMIAgent(provider, Policy(autonomy="semi", explore=False), lambda request: asked.append(request["summary"]) is None
                      if asked is not None else True, tmp_path / "e")
 
 
@@ -188,7 +188,7 @@ def test_a_running_experiment_is_not_deleted(tmp_path, database):
 
 
 def test_a_deleted_folder_ends_the_run(tmp_path, database):
-    agent = PAMIAgent(None, Policy(autonomy="semi"), lambda request: shutil.rmtree(next((tmp_path / "e").iterdir()))
+    agent = PAMIAgent(None, Policy(autonomy="semi", explore=False), lambda request: shutil.rmtree(next((tmp_path / "e").iterdir()))
                       or True, tmp_path / "e")
     result = agent.run(database=str(database), spec=FREQUENT)
     assert result.state == "CANCELLED" and "was deleted" in result.reason and not list((tmp_path / "e").iterdir())
