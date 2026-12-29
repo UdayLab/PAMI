@@ -10,6 +10,15 @@ The changes of each release of PAMI, the newest first.
     - The statistics read transactions that are strings in a data frame as the miners do, instead of counting their characters. A second `run()` no longer doubles the numbers. Two transactions with the same `tid` in a data frame raise a `ValueError` instead of being merged silently. `-1` ends an itemset only as a word of its own, not inside `-10`.
     - FCPGrowth reads the empty transactions that the fuzzy converters write.
     - Faster with the same output, on examples: neighbours by geodesic distance (400 points, 9.9 to 0.06 s), conversion of dense frames (5000 x 100 cells, 6.9 to 0.07 s) and the matrix of the statistics (4.4 to 0.1 s). Euclidean neighbours of 8000 points need 0.3 instead of 3 GB.
+  - **Agent and checker, after a review of the package.**
+    - A pattern whose ratio of two counts equals a threshold, such as `minAllConf`, is decided exactly. It was reported as undecided, so that a result without it was still certified.
+    - `certifyResult` refutes a result that lists a pattern twice, and refuses unknown, missing and invalid parameters.
+    - A file with a byte order mark, as Excel and Notepad write it, is read without the mark; the first item was a wrong one. The checker splits lines and reads letters as the miners do, on every system.
+    - The checker stops at 2 GB, and at patterns of about a thousand items, and then gives a partial certificate; the experiment failed. A neighbourhood file with two lines for one item is refused.
+    - In manual mode the user is asked before the model tries specifications on the data.
+    - `checkExplanation` accepts the difference of two supports, and the expected support, only in a sentence that speaks of them.
+    - The strongest local periodic patterns are the longest ones, and the strongest patterns of kPFPMiner those with the smallest periodicity.
+    - Reading a web page ends after a minute. Addresses with letters outside ASCII are read. A ledger that a crash has torn is reported as not verified.
   - **CertiPAMI.** The framework inside `PAMI.agent` has a name, CertiPAMI (Certified PAttern MIning), and a page on the website that explains it with a figure, an example and its limits. The software is still called PAMI Agent-AI, and no command changes.
   - **A request is read twice, and the data decide.** `PAMI.agent` lets the language model read a request at once and, after the scheme of ReAct, in steps, in which it reads definitions and tries specifications on the database. If the two readings differ, PAMI looks for patterns that only one of them returns, and the model judges these cases instead of two definitions, in both orders. The nearest other definition is tested in the same way. Every condition and every number of the request must have its place in the specification. Whatever stays unclear is a question to the user and no answer. The model sees counts and measures, but no items and no rows. `Policy(explore=False)` or `--read-once` reads the request once, with about a third of the calls.
   - **Graph and sequence miners, after a review of the package.**

@@ -54,6 +54,8 @@ _ALL_AFTER = re.compile(r"\s*(?:" + _ROWS + r"\s+(?:in total|in all|of the (?:da
 _NOT = re.compile(r"\b(?:not|without|no|never|neither|nor|lacks?|cannot|\w+n't)\b", re.I)
 _EITHER = re.compile(r"\b(?:or|either|at least one)\b", re.I)
 _COMPARED = re.compile(r"\b(?:more|fewer|less|than|difference|differ|as|ratio|compared|versus|vs)\b", re.I)
+_REST = re.compile(r"\b(?:only|alone|rest|remaining|other|lose|lost|drops?|falls?)\b", re.I)
+_EXPECTED = re.compile(r"\b(?:expect\w*|chance|independen\w*|random\w*|would)\b", re.I)
 _PATTERNS = r"(?:\w+[- ]){0,3}?(?:patterns?|itemsets?|combinations?|subgraphs?|rules?|associations?)\b"
 _NOT_CLAIMS = [re.compile(expression, re.I | re.M) for expression in (
     r"^\s*(?:#+\s*)?\(?\d+[.)](?:\s|$)",                                                        # the number of a list
@@ -186,16 +188,18 @@ class Facts:
                 alone = self.support(part)
                 if alone:
                     ratios.append((f"the share of {{{', '.join(sorted(part))}}} that contains {name}", support / alone))
-                    plain.append((f"the difference between {{{', '.join(sorted(part))}}} and {name}", alone - support))
+                    if _COMPARED.search(sentence) or _NOT.search(sentence) or _REST.search(sentence):
+                        plain.append((f"the difference between {{{', '.join(sorted(part))}}} and {name}", alone - support))
             for split in [part for part in parts if self.support(part) and self.support(whole - part)]:
                 if self.transactions:
                     expected = self.support(split) * self.support(whole - split) / self.transactions
-                    plain += [(f"the lift of {name}", support / expected),
-                              (f"the expected support of {name}", expected)]
+                    plain += [(f"the lift of {name}", support / expected)] + (
+                        [(f"the expected support of {name}", expected)] if _EXPECTED.search(sentence) else [])
             singles = [self.support([item]) for item in whole]
             if self.transactions and all(singles):
                 expected = math.prod(singles) / self.transactions ** (len(singles) - 1)
-                plain += [(f"the lift of {name}", support / expected), (f"the expected support of {name}", expected)]
+                plain += [(f"the lift of {name}", support / expected)] + (
+                    [(f"the expected support of {name}", expected)] if _EXPECTED.search(sentence) else [])
         counts = [(f"the number of patterns with {{{', '.join(sorted(items))}}}",
                    sum(len(found) for other, found in self.patterns.items() if items <= other)) for items in sets]
         self._compared(sentence, union, sets, plain, ratios)

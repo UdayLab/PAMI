@@ -63,7 +63,7 @@ def describe(conditions):
     if "maxLength" in conditions:
         texts.append(f"at most {conditions['maxLength']} item" + "s" * (conditions["maxLength"] > 1))
     if "top" in conditions:
-        texts.append(f"the {conditions['top']} with the largest first measure")
+        texts.append(f"the {conditions['top']} strongest")
     return "; ".join(texts)
 
 
@@ -87,7 +87,7 @@ def absent(conditions, database, sep="\t"):
 def _namesOf(database, sep):
     """Every item of a database file, to tell an item without a pattern from a part of a name."""
     names, split = set(), re.compile(re.escape(sep or "\t") + "|:")
-    with open(database, encoding="utf-8", errors="replace") as file:
+    with open(database, encoding="utf-8-sig", errors="replace") as file:
         for line in file:
             names.update(_search.normal(part) for part in split.split(line))
     return names
@@ -123,7 +123,7 @@ def select(source, target, conditions, entry, database=None, sep="\t", meanings=
     low, high = conditions.get("minLength", 0), conditions.get("maxLength", float("inf"))
     positions = [position for position in positions if low <= sum(map(len, held.elements[position])) <= high]
     if len(positions) > conditions.get("top", float("inf")):
-        top, first = conditions["top"], lambda position: (rows[position]["values"] or [0])[0]
+        top, first = conditions["top"], lambda position: _strength(entry, rows[position]["values"])
         ordered = sorted(positions, key=lambda position: -first(position))
         last = first(ordered[top - 1])
         positions = [position for position in ordered if first(position) >= last]
@@ -132,6 +132,17 @@ def select(source, target, conditions, entry, database=None, sep="\t", meanings=
         file.writelines(json.dumps(rows[position]) + "\n" for position in positions)
     return {"conditions": conditions, "patterns": str(target), "kept": len(positions), "of": len(rows), "terms": terms,
             "ties": ties}
+
+
+def _strength(entry, values):
+    """How strong a pattern is: its first measure, unless that is a time or better the smaller it is."""
+    if not values:
+        return 0
+    if entry["family"] == "localPeriodicPattern":                    # the intervals: how long they are together
+        return sum(end - start for start, end in zip(values[::2], values[1::2]))
+    if entry["family"] == "recurringPattern":                        # the intervals and then the support
+        return values[-1]
+    return -values[0] if entry["name"] == "kPFPMiner" else values[0]             # a periodicity
 
 
 def outcome(found):

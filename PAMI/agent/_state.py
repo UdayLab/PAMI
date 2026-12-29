@@ -101,9 +101,13 @@ class Ledger:
 
     def __init__(self, path):
         self.path = Path(path)
-        self.entries = []
+        self.entries, self.torn = [], False
         if self.path.exists():
-            self.entries = [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+            for line in self.path.read_text().splitlines():
+                try:
+                    self.entries += [json.loads(line)] if line.strip() else []
+                except ValueError:                                 # torn by a crash; verify() finds that it is missing
+                    self.torn = True
 
     @staticmethod
     def _digest(entry):
@@ -155,6 +159,8 @@ class Ledger:
         from the end. A ledger with entries but without its head file is therefore not verified. Since both files
         lie in the experiment folder, the check detects accidental or partial changes, not a rewrite of both files.
         """
+        if self.torn:
+            return False
         previous = None
         for number, entry in enumerate(self.entries, 1):
             if entry["id"] != f"L{number}" or entry["previous"] != previous or entry["hash"] != self._digest(entry):
