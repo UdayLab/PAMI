@@ -118,7 +118,7 @@ def test_a_model_refers_to_the_last_experiment(tmp_path, database):
     _run(agent, database=str(database), spec=FREQUENT)
     provider.answers.pop(0)
     assert _run(agent, objective="the same with minSup 2").parameters == {"minSup": 2}
-    assert provider.contexts[0]["lastExperiment"] == {"family": "frequentPattern", "output": "all", "goal": None,
+    assert provider.contexts[0]["lastExperiment"] == {"family": "frequentPattern", "output": "all", "goal": None, "conditions": None,
                                                       "primary": "runtime", "significant": False, "alpha": None,
                                                       "parameters": {"minSup": 3}}
     assert "db.txt" not in json.dumps(provider.contexts)
