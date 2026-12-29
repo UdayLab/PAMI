@@ -302,7 +302,12 @@ def readSource(source):
     """
     if isAddress(source):
         return _page(str(source))
-    path = Path(source).expanduser()
+    root = Path.cwd().resolve()
+    path = Path(source).expanduser().resolve(strict=False)
+    try:
+        path.relative_to(root)
+    except ValueError:
+        raise DomainError("the path is outside the allowed folder") from None
     if path.is_dir():
         return _folder(path)
     if not path.is_file():
