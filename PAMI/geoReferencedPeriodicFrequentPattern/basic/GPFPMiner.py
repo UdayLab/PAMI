@@ -271,7 +271,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             # the timestamp may be named as the other temporal miners read it: TS, Timestamp, ...
             _dbIO.checkColumns(self._iFile, 'GPFPMiner', 'temporal', columns=(_dbIO.TIMESTAMP, 'Transactions'))
             ts = self._iFile[_dbIO.findColumn(self._iFile, _dbIO.TIMESTAMP)].tolist()
-            data = self._iFile['Transactions'].tolist()
+            data = _dbIO.itemLists(self._iFile['Transactions'], self._sep)
             for i in range(len(data)):
                 stamp = ts[i]
                 if isinstance(stamp, (list, tuple)) or (hasattr(stamp, '__len__') and hasattr(stamp, 'dtype')):
@@ -374,6 +374,8 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             cur = ts
             sup += 1
         per = max(per, self._maxTS - cur)
+        if per > self._maxPer:
+            return [0, 0]
         return [sup, per]
 
     def _save(self, prefix, suffix, tidSetX):
@@ -421,7 +423,8 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             classItemSets = []
             classTidSets = []
             itemSetX = [itemX]
-            neighboursItemsI = self._getNeighbourItems(itemSets[i])
+            neighboursItemsI = self._NeighboursMap.get(itemSets[i], ())
+            setX = set(tidSetX)
             for j in range(i + 1, len(itemSets)):
                 if not itemSets[j] in neighboursItemsI:
                     continue
@@ -429,7 +432,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
                 tidSetJ = tidSets[j]
                 # the pattern that _Generation saves for this pair is newPrefix + [itemJ] (see below)
                 self._recordCandidate((itemX,) + tuple(prefix) + (itemJ,))
-                y = sorted(set(tidSetX).intersection(tidSetJ))
+                y = sorted(setX.intersection(tidSetJ))
                 if self._getSupportAndPeriod(y)[0] >= self._minSup:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
@@ -465,8 +468,9 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
         """
         self._readNeighbours()
         listed = {item: set(neighbours) for item, neighbours in self._NeighboursMap.items()}
-        self._NeighboursMap = {item: [y for y in neighbours if item in listed.get(y, ())]
+        self._NeighboursMap = {item: {y for y in neighbours if item in listed.get(y, ())}
                                for item, neighbours in self._NeighboursMap.items()}
+        self._NeighboursMap = {item: near & self._NeighboursMap.keys() for item, near in self._NeighboursMap.items()}
 
     def _readNeighbours(self):
         """
@@ -479,7 +483,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
                 print("its empty..")
             _dbIO.checkColumns(self._nFile, 'GPFPMiner', 'neighbourhood', columns=('Neighbours',), argument='nFile',
                                note=', each cell a list of an item followed by its neighbours')
-            data = self._nFile['Neighbours'].tolist()
+            data = _dbIO.itemLists(self._nFile['Neighbours'], self._sep)
             if 'items' in self._nFile.columns:      # the layout of the other miners: an item and its neighbours
                 data = [[item, *near] for item, near in zip(self._nFile['items'].tolist(), data)]
             for i in data:
@@ -541,14 +545,15 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             itemSetX = [itemX]
             itemSets = []
             tidSets = []
-            neighboursItems = self._getNeighbourItems(plist[i])
+            neighboursItems = self._NeighboursMap.get(plist[i], ())
+            setX = set(tidSetX)
             for j in range(i + 1, len(plist)):
                 if not plist[j] in neighboursItems:
                     continue
                 itemJ = plist[j]
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemX, itemJ))
-                y1 = sorted(set(tidSetX).intersection(tidSetJ))
+                y1 = sorted(setX.intersection(tidSetJ))
                 # the periodicity is anti-monotone, as the support is: a join that fails either threshold is not
                 # extended (_getSupportAndPeriod gives the support 0 when a gap exceeds maxPer)
                 if self._getSupportAndPeriod(y1)[0] >= self._minSup:
@@ -578,7 +583,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
+        with open(self._oFile, 'w+', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():
                 pat = ""
                 for i in x:

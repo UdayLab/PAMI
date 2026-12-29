@@ -172,6 +172,6 @@ class TabularPatternMiner(PatternMiner):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        with open(outFile, 'w') as writer:
+        with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, measures in self._patternRows(self._textStyle):
                 writer.write(':'.join([pattern, *map(str, measures)]) + self._lineEnd)
