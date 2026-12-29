@@ -27,7 +27,7 @@ from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
 
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
-from PAMI._thresholds import proportion as _proportion
+from PAMI._thresholds import commonUnit as _commonUnit, proportion as _proportion
 
 
 class SPPEclat(_ab._stablePeriodicFrequentPatterns):
@@ -332,9 +332,9 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
             self._recordCandidate(frozenset(pattern))
             self._finalPatterns['\t'.join(pattern)] = [len(tids), self._calculateLa(tids)]
             extensions = []
+            tidSet = set(tids)
             for other, otherTids in candidates[i + 1:]:
-                otherSet = set(otherTids)
-                common = [t for t in tids if t in otherSet]
+                common = [t for t in otherTids if t in tidSet]
                 if len(common) >= self._minSup and self._calculateLa(common) <= self._maxLa:
                     extensions.append((other, common))
                 else:
@@ -347,17 +347,18 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         To calculate the largest lability of a pattern from its transaction numbers (in increasing order)
         """
         times = self._times
+        unit, maxPer = self._unit, self._scaledMaxPer
         previous = 0
         la = 0
         maxla = 0
         for tid in tids:
             ts = times[tid]
-            la = max(0, la + ts - previous - self._maxPer)
+            la = max(0, la + (ts - previous) * unit - maxPer)
             if la > maxla:
                 maxla = la
             previous = ts
-        la = max(0, la + self._last - previous - self._maxPer)
-        return max(maxla, la)
+        la = max(maxla, la + (self._last - previous) * unit - maxPer)
+        return la if unit == 1 else la / unit
 
     def mine(self):
         """Mine the complete set of stable periodic-frequent patterns from the input database.
@@ -379,6 +380,8 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
         self._maxLa = self._convert(self._maxLaInput)
+        self._unit, self._scaledMaxPer, maxLa = _commonUnit(self._maxPer, self._maxLa)
+        self._maxLa = maxLa / self._unit
         self._finalPatterns = {}
         self._createSPPList()
         self._times = []
