@@ -536,8 +536,32 @@ def checkCitations(text, documents, library=None):
     return count, list(dict.fromkeys(problems))
 
 
+_WITH_NUMBER = re.compile(r"(?:([^\W\d]+)[^\w\n]{1,3})?(?<![\w.])(\d+(?:[.,:]\d+)*)(?![\w])(?:[^\w\n]{1,3}([^\W\d]+))?")
+
+
+def _quotedNumbers(text, documents):
+    """The text without the numbers that a sentence takes from the document that it names: the document must hold the
+    same number beside the same word, so that a support is never excused by a page that happens to hold its digits."""
+    lines = text.split("\n")
+    for document in documents.values():
+        held = None
+        for index, line in enumerate(lines):
+            if document["name"].lower() not in line.lower():
+                continue
+            if held is None:
+                held = set()
+                for passage in document["passages"]:
+                    for before, number, after in _WITH_NUMBER.findall(passage["text"].lower()):
+                        held.update(pair for pair in ((before, number, ""), ("", number, after)) if pair[0] or pair[2])
+            lines[index] = _WITH_NUMBER.sub(lambda found: found[0].replace(found[2], " ") if held & {
+                ((found[1] or "").lower(), found[2], ""), ("", found[2], (found[3] or "").lower())} else found[0], line)
+    return "\n".join(lines)
+
+
 def withoutCitations(text, documents):
-    """A text without its citations, whose numbers of pages and rows are no numbers of a result."""
+    """A text without its citations, whose numbers of pages and rows are no numbers of a result, and without the numbers
+    that it takes from a document that the same line names."""
+    text = _quotedNumbers(text, documents)
     for key, document in documents.items():
         kinds = {passage["place"].split()[0] for passage in document["passages"]}
         names = "|".join(re.escape(name) for name in (document["name"], key))

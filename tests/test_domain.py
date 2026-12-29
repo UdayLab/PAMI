@@ -434,3 +434,12 @@ def test_a_lookup_of_the_agent_needs_the_approval(tmp_path, monkeypatch):
     text = agent.explain(result, web=True)
     assert len(sent) == 2 and "Milk is a white liquid. (Wikipedia (en), article Milk, https://" in text
     assert _interpret.BASES and result.experiment.ledger.verify()
+
+
+def test_a_number_beside_the_same_word_in_the_named_document_is_no_claim_about_the_result():
+    documents = {"B1": {"name": "notes.md", "passages": [{"place": "section Shop", "text": "The bakery opens at 6 in the morning."}]}}
+    text = "According to *notes.md*, bread is ready because the bakery opens at 6 in the morning."
+    assert "6" not in _domain.withoutCitations(text, documents)
+    # the same digit as a support, or without the name of the document, is still checked
+    assert "6 transactions" in _domain.withoutCitations("notes.md says that bread occurs in 6 transactions.", documents)
+    assert "6 in" in _domain.withoutCitations("The bakery opens at 6 in the morning.", documents)

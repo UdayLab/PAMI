@@ -348,7 +348,9 @@ class Terminal:
             self._chat.save()
         source = self._read("What do the items of your data mean? Name a file, a folder, a zip file or a web address that says "
                             "it, write web to look them up in Wikipedia, or press Enter if the names say enough: ").strip()
-        if source.lower() == "web":
+        if source.startswith("/") and not Path(source.strip("'\"")).exists():             # the next command, not a path
+            self._guard(self._command, source)
+        elif source.lower() == "web":
             self._guard(self._lookup, run["id"])
         elif source:
             self._guard(self._knowledge, source.strip("'\""))
