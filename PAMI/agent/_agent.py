@@ -358,6 +358,7 @@ def specSchema():
             "significant": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
             "alpha": {"anyOf": [{"type": "number"}, {"type": "null"}]},
             "missing": {"type": "array", "items": {"type": "string"}},
+            "unsupported": {"anyOf": [{"type": "string"}, {"type": "null"}]},
             "previous": {"type": "boolean"},
         },
         "required": ["family", "output", "parameters", "primary", "missing"],
@@ -411,7 +412,9 @@ threshold and not a goal. "conditions" is null unless the user wants to see only
 the complete result, so that the thresholds stay as they are. Its "items" is a search text, such as "bread, milk" (with \
 both items), "bread | milk" (with one of them), "bread, -beer" (with bread, without beer) or "only: bread, milk" (no other \
 items), with the names as the user writes them; "minLength" and "maxLength" are numbers of items; "top" is how many of the \
-strongest patterns to show, among those that satisfy the thresholds. "significant" is true if the user asks for statistically significant patterns, or for \
+strongest patterns to show, among those that satisfy the thresholds. "unsupported" is null, unless the request limits \
+which transactions or rows of the data are used, or combines several mining tasks: no other field can say this, so \
+quote that part of the request here. Explanations and the format of the file never belong there. "significant" is true if the user asks for statistically significant patterns, or for \
 items that belong together and not merely by chance; "alpha" is the significance level if the user states one, \
 otherwise null. "primary" is memory if the \
 user asks to save memory, otherwise runtime. "lastExperiment" is the last experiment of the user, if there is one. Set \
@@ -559,6 +562,10 @@ class PAMIAgent:
             ask, found, read, self.policy.backends,
             lambda readings, answer: experiment.ledger.record("orchestrator", "readings", {"readings": readings}, answer))
         found = plain(found)
+        left = (found.pop("unsupported", None) or "").strip()
+        if left and left.lower() not in ("null", "none", "no"):         # an answer without this part would look complete
+            raise ValueError(f"PAMI Agent cannot do this part of the request: {left!r}. Prepare a file with only the "
+                             "transactions that are meant, or make one request for every task")
         if found.pop("previous", False) and kept:
             # the model states only what changes: null and an empty list or object are no change
             changes = {name: value for name, value in found.items() if value not in (None, [], {})}

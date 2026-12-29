@@ -5,7 +5,7 @@ from itertools import combinations
 
 import pytest
 
-from PAMI.agent import PAMIAgent, Policy, _conditions, _understand, registry
+from PAMI.agent import ModelProvider, PAMIAgent, Policy, _conditions, _understand, registry
 
 ROWS = [line.split() for line in ("bread milk 112", "bread milk beer 112", "bread beer", "milk 112 tea", "bread milk 12",
                                   "bread milk 112 tea", "beer tea", "bread beer 112")]
@@ -78,6 +78,17 @@ def test_impossible_conditions_are_refused(tmp_path, shop, conditions):
     with pytest.raises(ValueError):
         _conditions.normalize(conditions)
     assert run(tmp_path, shop, conditions).state in ("REQUIRES_USER_INPUT", "FAILED")
+
+
+@pytest.mark.parametrize("left, state", [(None, "COMPLETED"), ("none", "COMPLETED"), ("only December", "REQUIRES_USER_INPUT")])
+def test_a_part_that_cannot_be_done_is_named_and_not_ignored(tmp_path, shop, left, state):
+    class Model(ModelProvider):
+        def structured(self, messages, schema, system=None, maxTokens=4096):
+            return {"family": "frequentPattern", "output": "all", "primary": None, "missing": [], "unsupported": left,
+                    "parameters": [{"name": "minSup", "value": 2}]}
+
+    result = PAMIAgent(Model(), Policy(autonomy="full"), folder=tmp_path / "exp").run("sets in 2 receipts, only December", shop)
+    assert result.state == state and ("only December" in result.reason) == (state != "COMPLETED"), result.reason
 
 
 def test_two_readings_with_other_conditions_differ():
