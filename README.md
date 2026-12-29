@@ -27,7 +27,7 @@ To update PAMI to the newest version, add `--upgrade`. This is enough for most u
 
 | Type this | What you can do then |
 |---|---|
-| `pip install pami` | run the 123 algorithms that need nothing else from Python or a terminal; use the agent, both chats, a free language model on your own computer, data generators, statistics and plots |
+| `pip install pami` | run 123 of the 159 algorithms, from Python or a terminal; use the agent, both chats, a free language model on your own computer, data generators, statistics and plots |
 | `pip install "pami[formats]"` | also read Excel, Parquet, Feather and Avro files |
 | `pip install "pami[agent]"` | also talk to Claude, with your own Anthropic account |
 | `pip install "pami[fast]"` | also run the 5 compiled, multi-threaded algorithms for places |
