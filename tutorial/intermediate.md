@@ -66,17 +66,17 @@ The result is a pandas data frame, so you can sort and filter it.
 
 ```python
 patterns["Length"] = patterns["Patterns"].str.count(",") + 1
-together = patterns[patterns["Length"] >= 2].sort_values("Support", ascending=False)
+together = patterns[patterns["Length"] >= 2].sort_values("Support", ascending=False, kind="stable")
 print(together.head(5).to_string(index=False))
 ```
 
 ```text
-    Patterns  Support  Length
-bread,butter       32       2
-coffee,sugar       23       2
-  bread,milk       16       2
- butter,milk       15       2
-bread,coffee       15       2
+         Patterns  Support  Length
+     bread,butter       32       2
+     coffee,sugar       23       2
+       bread,milk       16       2
+      butter,milk       15       2
+bread,butter,milk       15       3
 ```
 
 ## Step 4: choose the threshold
