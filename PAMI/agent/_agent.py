@@ -479,9 +479,11 @@ class PAMIAgent:
         first = {"role": "user", "content": json.dumps(context, default=str)}
 
         def ask(messages):
-            answer = self.provider.structured([first, *messages], specSchema(), system=_SPEC_SYSTEM)
+            asked = [dict(first, content=first["content"] + "\n\n" + messages)] if isinstance(messages, str) else \
+                [first, *messages]
+            answer = self.provider.structured(asked, specSchema(), system=_SPEC_SYSTEM)
             experiment.ledger.record("planner", "specification", {"request": objective, "provider":
-                                     self.provider.metadata(), "corrections": len(messages) // 2}, answer)
+                                     self.provider.metadata(), "messages": len(asked)}, answer)
             return answer
 
         def read(answer):
@@ -493,6 +495,9 @@ class PAMIAgent:
         found = _understand.understand(
             ask, objective + "".join(f" {value}" for value in (overrides or {}).values()), read, self.policy.backends,
             lambda problems, answer: experiment.ledger.record("orchestrator", "correction", {"problems": problems}, answer))
+        found = _understand.reread(
+            ask, found, read, self.policy.backends,
+            lambda readings, answer: experiment.ledger.record("orchestrator", "readings", {"readings": readings}, answer))
         found = dict(found, parameters=plainParameters(specParameters(found["parameters"])))
         if found.pop("previous", False) and kept:
             # the model states only what changes: null and an empty list or object are no change

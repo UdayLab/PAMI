@@ -6,8 +6,11 @@ output, and :func:`understand` checks the answer against the registry. The probl
 ``CORRECTIONS`` times. The checks never change an answer themselves, and an answer that still has a problem is
 passed on, so that the experiment stops with the reason, as it does for a specification of the user.
 
-The checks use only the registry and the request. They cannot tell whether the model chose the family that the user
-meant; this remains the decision of the user, who sees the definition before the run.
+The registry cannot tell whether the model chose the patterns that the user meant. :func:`reread` therefore lets the
+model compare the request with the definition of its choice and with those of the patterns most easily confused with
+it. If the two readings differ, a third one without the earlier answers decides; if all differ, :class:`Ambiguous`
+names the readings, and the user decides. Agreement of a model with itself is no proof: the user still sees, before
+the run, how the request was understood.
 """
 
 import json
@@ -31,6 +34,11 @@ _WORDS = re.compile(r"\b(half|halves|thirds?|quarters?|fifths?|tenths?|ten|eleve
                     r"seven|eigh|nine)ty|hundreds?|thousands?|millions?|percent|all|most|every|always)\b", re.I)
 
 
+def definition(family):
+    """The definition of a family without markup and without the remark on its variants."""
+    return re.sub(r":\w+:`([^`]*)`|\*", lambda match: match[1] or "", FAMILIES[family][2]).split(" The variants ")[0]
+
+
 def menu(backends=("cpu",)):
     """For every family that can be mined: its definition, the kind of its database, and the thresholds of each
     output. The text depends on the library alone, so that a model can keep it in its cache."""
@@ -39,7 +47,7 @@ def menu(backends=("cpu",)):
     for family, output in sorted({(entry["family"], entry["output"]) for entry in entries.values()}):
         candidates = compatible(family, output, backends, entries)
         if candidates:
-            item = found.setdefault(family, {"definition": FAMILIES[family][2], "database": candidates[0]["database"],
+            item = found.setdefault(family, {"definition": definition(family), "database": candidates[0]["database"],
                                              "thresholds": {}})
             item["thresholds"][output] = sorted({name for entry in candidates for name in entry["thresholds"]})
     return found
@@ -81,6 +89,85 @@ def problems(spec, backends=("cpu",)):
                     for name in absent]
 
 
+class Ambiguous(ValueError):
+    """The model read the request in different ways, and the user has to choose."""
+
+
+def meaning(family, output, parameters):
+    """A specification in words."""
+    values = ", ".join(f"{name} = {value}" for name, value in sorted(parameters.items())) or "no threshold given"
+    return f"{family}, output {output} ({OUTPUTS.get(output, output)}), with {values}: {definition(family)}"
+
+
+def _reading(spec):
+    """What decides on the patterns of a specification: two readings are equal if these are equal."""
+    values = {name: round(float(value), 12) if isinstance(value, (int, float)) else str(value)
+              for name, value in spec["parameters"].items()}
+    return spec["family"], spec["output"], tuple(sorted(values.items()))
+
+
+def alternatives(spec, backends=("cpu",)):
+    """The other outputs of the family, and the families on the same kind of database that need as many or one more or
+    fewer thresholds and share one with it: those that a request is most easily confused with."""
+    families = menu(backends)
+    own = families.get(spec["family"])
+    if not own:
+        return []
+    needs = set(own["thresholds"].get(spec["output"], []))
+    found = [f"output {output}: {OUTPUTS[output]}" for output in own["thresholds"]
+             if output != spec["output"] and output in OUTPUTS]
+    for family, item in families.items():
+        other = set(item["thresholds"].get("all", []))
+        if family != spec["family"] and item["database"] == own["database"] and other & needs \
+                and abs(len(other) - len(needs)) <= 1:
+            found.append(f"{family} (needs {', '.join(sorted(other))}): " + item["definition"])
+    return found
+
+
+def reread(ask, answer, read, backends=("cpu",), record=None):
+    """The answer after a second look, or a third one if the second differs from the first.
+
+    Raises
+    ------
+    Ambiguous
+        If the three readings are all different.
+    """
+    def later(messages):
+        """The answer and its specification, or None if the model gives none that can be run."""
+        try:
+            value = ask(messages)
+            spec = read(value)
+            return None if value.get("previous") or problems(spec, backends) else (value, spec)
+        except Exception:                                # noqa: BLE001 - the reading before it is kept
+            return None
+
+    try:
+        first = read(answer)
+    except ValueError:
+        return answer
+    if answer.get("previous") or problems(first, backends):
+        return answer                                    # it cannot be run, and the reason is reported
+    compare = ("The specification means:\n" + meaning(first["family"], first["output"], first["parameters"])
+               + "\nPatterns that are easily confused with it:\n- " + "\n- ".join(alternatives(first, backends))
+               + "\nCompare every condition of the request, one by one, with these definitions. Answer with the JSON "
+               "object of the specification that fits all conditions: the same one if it is right.")
+    second = later([{"role": "assistant", "content": json.dumps(answer)}, {"role": "user", "content": compare}])
+    if second is None or _reading(second[1]) == _reading(first):
+        return answer
+    readings = [meaning(spec["family"], spec["output"], spec["parameters"]) for spec in (first, second[1])]
+    choose = ("Two readings of the request were proposed:\n" + "\n".join(f"{number}. {text}" for number, text in
+              enumerate(sorted(readings), 1)) + "\nWhich one fits every condition of the request? Answer with the JSON "
+              "object of the specification.")
+    third = later(choose)                                # a new conversation, without the earlier answers
+    chosen = next((value for value, spec in ((answer, first), second) if third
+                   and _reading(spec) == _reading(third[1])), None)
+    if record:
+        record(readings, chosen)
+    if chosen is None:
+        raise Ambiguous("the request can be read in more than one way: " + "; or: ".join(readings))
+    return chosen
+
+
 def unstated(spec, request):
     """The thresholds whose value is not a number of the request, unless the request has a number in words, such as
     "half". It is a question to the model and not an error, since the request may be in another language."""
@@ -98,7 +185,8 @@ def understand(ask, request, read, backends=("cpu",), record=None):
     Parameters
     ----------
     ask : collections.abc.Callable
-        ``ask(messages) -> dict``: the answer of the model to further messages, which satisfies the schema.
+        ``ask(messages) -> dict``: the answer of the model, which satisfies the schema, to the request and further
+        messages, or to the request and a text that is added to it.
     request : str
         The request of the user, with the thresholds that the user gave apart from it.
     read : collections.abc.Callable

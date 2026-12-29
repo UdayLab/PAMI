@@ -81,16 +81,16 @@ def test_a_threshold_that_the_request_does_not_state_is_questioned():
 
 def test_a_wrong_threshold_is_corrected_by_the_model(tmp_path, database):
     result, script, ledger = mined(tmp_path, database, "What is bought together in at least 3 receipts?",
-                                   spec("frequentPattern", minSup=3, minPR=0.5), spec("frequentPattern", minSup=3))
+                                   spec("frequentPattern", minSup=3, minPR=0.5), *[spec("frequentPattern", minSup=3)] * 2)
     assert result.state == "COMPLETED" and result.spec["parameters"] == {"minSup": 3}
-    assert len(script.asked) == 2 and "has no threshold minPR" in script.asked[1][-1]["content"]
+    assert len(script.asked) == 3 and "has no threshold minPR" in script.asked[1][-1]["content"]
     assert '"correction"' in ledger
 
 
-def test_a_right_answer_is_asked_for_only_once(tmp_path, database):
+def test_a_right_answer_is_only_compared_with_its_definition(tmp_path, database):
     result, script, ledger = mined(tmp_path, database, "What is bought together in at least 3 receipts?",
-                                   spec("frequentPattern", minSup=3))
-    assert result.state == "COMPLETED" and len(script.asked) == 1 and '"correction"' not in ledger
+                                   *[spec("frequentPattern", minSup=3)] * 2)
+    assert result.state == "COMPLETED" and len(script.asked) == 2 and '"correction"' not in ledger
     assert "minPR" in json.dumps(script.asked[0]) and "bread" not in json.dumps(script.asked[0])
 
 
@@ -108,6 +108,36 @@ def test_a_failed_correction_keeps_the_first_answer(tmp_path, database):
 
 
 def test_thresholds_of_the_user_are_not_questioned(tmp_path, database):
-    result, script, _ = mined(tmp_path, database, "What is bought together?", spec("frequentPattern"),
+    result, script, _ = mined(tmp_path, database, "What is bought together?", *[spec("frequentPattern")] * 2,
                               parameters={"minSup": 3})
-    assert result.state == "COMPLETED" and len(script.asked) == 1
+    assert result.state == "COMPLETED" and len(script.asked) == 2
+
+
+ALL, CLOSED, MAXIMAL = (spec("frequentPattern", output, minSup=3) for output in ("all", "closed", "maximal"))
+
+
+@pytest.mark.parametrize("answers, output", [
+    ((MAXIMAL, CLOSED, CLOSED), "closed"),              # the third reading confirms the second
+    ((CLOSED, ALL, CLOSED), "closed"),                  # or the first
+    ((CLOSED, CLOSED), "closed"),
+    ((CLOSED, spec("frequentPattern", minPR=1)), "closed")])          # a second reading that cannot be run is no doubt
+def test_two_equal_readings_decide(tmp_path, database, answers, output):
+    result, script, ledger = mined(tmp_path, database, "In 3 receipts, without a group that tells nothing new", *answers)
+    assert result.state == "COMPLETED" and result.spec["output"] == output and len(script.asked) == len(answers)
+    assert ('"readings"' in ledger) == (len(answers) == 3)
+    if len(answers) == 3:                               # the third question names both readings and not who gave them
+        assert len(script.asked[2]) == 1 and "Two readings" in script.asked[2][0]["content"]
+
+
+@pytest.mark.parametrize("third", [ALL, RuntimeError("no answer")])
+def test_the_user_decides_if_no_two_readings_agree(tmp_path, database, third):
+    result, _, _ = mined(tmp_path, database, "In 3 receipts, without a group that tells nothing new", CLOSED, MAXIMAL,
+                         third)
+    assert result.state == "REQUIRES_USER_INPUT" and "more than one way" in result.reason
+    assert "output closed" in result.reason and "output maximal" in result.reason
+
+
+def test_the_comparison_names_what_is_easily_confused():
+    names = " ".join(_understand.alternatives(spec("partialPeriodicPattern")))
+    assert "partialPeriodicFrequentPattern" in names and "periodicFrequentPattern" in names and "minPR" in names
+    assert "maximal" in " ".join(_understand.alternatives(spec("frequentPattern", "closed")))
