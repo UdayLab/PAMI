@@ -39,6 +39,9 @@ def test_a_wish_for_code_without_a_dataset_is_about_code():
     reply = lambda prompt: reading("data", "a program")
     assert _intent.read(reply, "Write Python code that mines data.csv")["kind"] == "code"
     assert _intent.read(reply, "Write Python code that mines data.csv", ["D1 (data.csv)"])["kind"] == "data"
+    code = lambda prompt: reading("code", "a run")
+    assert _intent.read(code, "Now run it again with a minSup of 100.", ["D1 (data.csv)"])["kind"] == "data"
+    assert _intent.read(code, "Give me the Python code for this run.", ["D1 (data.csv)"])["kind"] == "code"
 
 
 def test_the_reader_knows_what_the_chat_has():
@@ -197,6 +200,18 @@ def test_the_family_that_the_reader_names_gives_the_facts():
     assert _intent.read(lambda prompt: reply.replace("highUtilityPattern", "wishPattern"), text)["family"] is None
     named = _intent.lookup(_intent.read(lambda prompt: reply, text), "What is a fuzzy frequent pattern?")
     assert "Family fuzzyFrequentPattern" in named and "Family highUtilityPattern" not in named
+
+
+def test_a_check_that_never_ends_is_given_up(chat, models, service):  # noqa: F811
+    service.replies += [reading("explain", "a"), "Good.", '{"faults": ["' + "Is it right? Yes. " * 400 + '"]}']
+    events = list(_conversation.answer(chat, models, "What is a closed pattern?"))
+    assert events[-1]["type"] == "end" and chat.data["messages"][-1]["content"] == "Good." and not service.replies
+
+
+def test_what_is_right_is_no_fault():
+    reply = json.dumps({"faults": ["The name is short, but this is acceptable.", "The threshold is missing.", "Thus no serious fault is found."]})
+    found = {"kind": "explain", "parts": ["a"]}
+    assert _intent.problems(lambda prompt: reply, found, "x", "", "A draft.") == ["The threshold is missing."]
 
 
 def test_the_layout_of_the_website_is_no_fact():

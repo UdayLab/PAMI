@@ -66,8 +66,9 @@ _HOW = {
                  "for as well, give it; if an algorithm is asked for, name one of the modules below and not only the kind of pattern.",
     "code": "Write the complete program or command in your answer, for the user to copy; you do not have to run it, and no file has to be "
             "added to the chat. Do not propose a run. Use PAMI for what PAMI does, with exactly the imports, parameters and methods of the "
-            "facts below, and do everything that the parts say. If data are to be generated, let the program generate them. The program must "
-            "really mine with the algorithm for the kind of pattern that is asked for, and not only print what could be done.",
+            "facts below, and do everything that the parts say. If data are to be generated, let the program generate them. If patterns are "
+            "asked for, the program must really mine them with an algorithm for that kind of pattern, and not only print what could be done; "
+            "if not, leave mining out. End with saving the result.",
 }
 # a request to work on data, in a chat that has none
 _MISSING = ("The chat has no dataset, document or result yet. If the message holds the data itself, or names a web address or a dataset of "
@@ -96,8 +97,10 @@ FACTS FROM THE DOCUMENTATION OF PAMI
 DRAFT
 %s
 
-Reply with a JSON object only: {"faults": ["..."]}, with an empty list if there is none."""
+Reply with a JSON object only: {"faults": ["..."]}, with an empty list if there is none. Name at most three faults, each in one \
+short sentence. Do not list what is right, and do not argue."""
 _LOOKED_UP = 9000
+LONGEST = 3000                                                          # characters of a reading or a check; a small model may never end
 _SKIPPED = {"See Also", "References", "Attributes"}
 
 
@@ -126,7 +129,8 @@ def read(ask, text, datasets=(), earlier="", documents=(), runs=()):
 
     ``ask`` sends one prompt to the model and returns its text; ``datasets``, ``documents`` and ``runs`` name those of the chat, and
     ``earlier`` is the end of the conversation so far."""
-    known = ("Datasets of this chat: " + ", ".join(datasets) if datasets else "The user has added no dataset to this chat.") + (
+    known = ("Datasets of this chat: " + ", ".join(datasets) + ". A question on what is in the data, such as which things occur often, "
+             "together or regularly, is of the kind data, also if it does not name a dataset." if datasets else "The user has added no dataset to this chat.") + (
         "\nDocuments of this chat: " + ", ".join(documents) if documents else "") + (
         "\nResults of this chat: " + ", ".join(runs) + ". A question on patterns, items or combinations is about them, and of the "
         "kind data, unless it asks for a definition." if runs else "") + (
@@ -139,6 +143,9 @@ def read(ask, text, datasets=(), earlier="", documents=(), runs=()):
     # software: a message that wants code is about code, and one without a dataset or a file cannot be about data
     if reading["kind"] == "data" and not datasets and re.search(r"\b(write|give|show)\b[^.?!]{0,60}\b(code|program|script|command)\b", text, re.I):
         reading["kind"] = "code"
+    if reading["kind"] == "code" and datasets and not re.search(r"\b(code|programs?|scripts?|commands?|python|function|notebook|terminal|shell)\b"
+                                                                r"|コード|プログラム", text, re.I):
+        reading["kind"] = "data"                                       # "run it again with a minSup of 5"
     return reading
 
 
@@ -390,7 +397,10 @@ def problems(ask, reading, message, facts, draft):
     faults = wrongNames(draft) + codeFaults(draft)
     found = _object(ask(_CHECK % (message, "\n".join(f"- {part}" for part in reading["parts"]) or "- an answer to the message",
                                   facts or "(none)", draft[:12000])))
-    return faults + _texts(found.get("faults"), 5, 400)
+    # a small model also lists what it has found to be right
+    fine = re.compile(r"\bno (?:serious |real )?(?:faults?|errors?|problems?)\b|\bis (?:correct|acceptable|not a fault)\b|\bnot a (?:factual )?"
+                      r"(?:fault|error)\b", re.I)
+    return faults + [fault for fault in _texts(found.get("faults"), 5, 400) if not fine.search(fault)]
 
 
 def request(faults):

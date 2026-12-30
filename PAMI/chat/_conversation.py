@@ -242,8 +242,9 @@ def _turn(chat, provider, model, text, allowed):
             written, reply = [], None
             sent, shortened = _fit(messages, provider.contextCharacters)
             if silent and sent:                                        # some models say nothing after the result of a tool
-                sent = [*sent[:-1], dict(sent[-1], content=sent[-1]["content"] + "\n\n[PAMI note: your last reply was empty. Call the "
-                                         "next tool, or answer the user now.]")]
+                more = "[PAMI note: your last reply was empty. Call the next tool, or answer the user now.]"
+                sent = [*sent, {"role": "user", "content": more}] if sent[-1]["role"] == "tool" else [
+                    *sent[:-1], dict(sent[-1], content=f"{sent[-1]['content']}\n\n{more}")]
             if shortened and round_ == 0:
                 yield {"type": "notice", "text": "The chat is long: its oldest messages are not sent to the model."}
             # the tools are always listed, since a conversation with calls of tools is invalid without them
@@ -331,7 +332,13 @@ def _asker(chat, provider, model, allowed):
         for event in _streamed(chat, lambda cancelled: provider.stream(
                 model, chat.data["system"] if messages else "You read and check texts carefully.", sent,
                 chat.data["tools"] if messages else [], cancelled)):
-            if event["type"] == "done":
+            if event["type"] == "text" and not messages:
+                text += event.get("text", "")
+                if len(text) > _intent.LONGEST:
+                    return ""
+            elif event["type"] == "restart":
+                text = ""
+            elif event["type"] == "done":
                 text = "" if event["message"].get("toolCalls") else event["message"]["content"]
         return text
     return ask
