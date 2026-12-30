@@ -54,6 +54,10 @@ A check mark means the loader provides that dataset and kind. Use the exact data
 | `WebDocs` | — | ✓ | — | — | — | — | — | — | — |
 | `wildFire` | — | — | — | — | — | — | ✓ | ✓ | — |
 
+!!! warning "Kosarak-x10 repeats items"
+
+    270 of the 9.9 million lines of `Kosarak-x10` list an item more than once, so the algorithms refuse it ([rule 5](rules.md#rules-for-every-type)). Use `Kosarak-dedup-x10` instead.
+
 ## Sources
 
 - Mushroom, T40I10D100K, and Accidents come from the [FIMI repository](https://fimi.uantwerpen.be/data/). Its Accidents entry covers traffic accidents and includes the source acknowledgment requirements.

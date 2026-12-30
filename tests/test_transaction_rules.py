@@ -18,12 +18,23 @@ from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
 
 ALGORITHMS = [a for a in registry.ALGORITHMS if a.kind not in databases.TEXT_ONLY_KINDS]
 IDS = [a.name for a in ALGORITHMS]
-ORDERED = ("sequence", "strings")
+
+
+def without(*layouts):
+    """The algorithms whose databases have none of the layouts; the modules are not loaded."""
+    def layout(algorithm):
+        parts = algorithm.module.split(".")
+        return "binary" if parts[1:3] == ["frequentPattern", "binary"] else rules._LAYOUTS[parts[1]]
+    return [pytest.param(a, id=a.name) for a in ALGORITHMS if layout(a) not in layouts]
 
 
 @pytest.fixture(scope="module")
 def files(tmp_path_factory):
-    return databases.writeAll(str(tmp_path_factory.mktemp("databases")))
+    folder = tmp_path_factory.mktemp("databases")
+    found = {(kind, "txt"): str(folder / f"{kind}.txt") for kind in databases.KINDS}
+    for (kind, _), path in found.items():
+        databases.writeDatabase(kind, path)
+    return found
 
 
 def layoutOf(algorithm):
@@ -66,11 +77,10 @@ def testEmptyTransactionsDoNotChangeTheResult(algorithm, files, tmp_path):
     assert len(messages) == 1 and f"3 empty transactions, the first in line {first + 1}." in messages[0]
 
 
-@pytest.mark.parametrize("algorithm", ALGORITHMS, ids=IDS)
+# an item may occur again in a sequence, and cannot occur twice in a row of a 0/1 matrix
+@pytest.mark.parametrize("algorithm", without("sequence", "strings", "binary"))
 def testARepeatedItemIsAnError(algorithm, files, tmp_path):
     layout, temporal = layoutOf(algorithm)
-    if layout in (*ORDERED, "binary"):
-        pytest.skip("the rule does not apply to sequences and to a 0/1 matrix")
     lines = linesOf(algorithm, files)
     if layout == "timed":
         sections = [["2", "3", "2"], ["f", "f", "f"], ["1", "2", "3"]]
@@ -113,11 +123,9 @@ def frameOf(algorithm, files):
     return frame
 
 
-@pytest.mark.parametrize("algorithm", ALGORITHMS, ids=IDS)
+# the other layouts have no data frame of named columns; they are tested with files
+@pytest.mark.parametrize("algorithm", without("sequence", "strings", "timed", "binary"))
 def testEmptyRowsOfADataFrame(algorithm, files, tmp_path):
-    layout, _ = layoutOf(algorithm)
-    if layout in (*ORDERED, "timed", "binary"):
-        pytest.skip("tested with files")
     frame = frameOf(algorithm, files)
     row = {name: [] if isinstance(frame[name].iloc[0], list) else "" if isinstance(frame[name].iloc[0], str)
            else frame[name].iloc[-1] for name in frame.columns}
