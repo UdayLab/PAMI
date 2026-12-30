@@ -265,7 +265,8 @@ def lookup(reading, text):
             taken.add(key)
             text = re.sub(r"(?m)^\s*(?::(?:link|link-type|img-\w+|gutter|class-\w+):.*|\.\. grid::.*)\n", "", item.text)   # layout only
             text = re.sub(r"(?m)^\s*\.\. grid-item-card::", "-", text)
-            found.append(f"[{item.source}, {item.section}] {text[:2800 if item.section == "Methods" else 1400]}")
+            length = 2800 if item.section == "Methods" else 1400
+            found.append(f"[{item.source}, {item.section}] {text[:length]}")
 
     wanted = ("Summary", "Methods", "Parameters", "Examples") if reading["kind"] == "code" else ("Summary", "Methods", "Parameters")
     for source in classes:
