@@ -70,7 +70,7 @@ If you ask for an explanation, every number in it is compared with the result.
 
     It says that the result is right *for the plan*. If the plan answers another question than yours, the result is certified and still not what you wanted. Two readings make this rarer, but they do not exclude it.
 
-- **Tables with one column per item**, such as `bread = yes, milk = no`, may be prepared wrongly: a *no* can become an item. Look at the steps of the preparation, and give a list of items per line if you can.
+- A **raw table with an unusual layout** may be prepared wrongly. Look at the steps of the preparation, and state the layout with `--prepare` if it was not recognised.
 - For a **raw table**, the two readings are compared by their words only, since there is no database yet on which they could be tried.
 - Reading twice takes **about three times as many calls** of the language model as reading once. With a model on your computer, this can take minutes. `--read-once` in the terminal and `Policy(explore=False)` in Python read the request only once.
 

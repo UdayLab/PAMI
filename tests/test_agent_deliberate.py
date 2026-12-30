@@ -197,3 +197,50 @@ def test_the_terminal_can_read_a_request_once(tmp_path, database, monkeypatch):
     assert main(["--database", str(database), "Sets in at least 3 receipts", "--url", "http://127.0.0.1:1", "--autonomy",
                  "full", "--read-once", "--folder", str(tmp_path / "e")]) == 0
     assert script.asked and not any("Work in steps" in text for text in script.asked)
+
+
+# ---- the user decides between two readings
+
+def ask(tmp_path, database, script, answer, autonomy="semi"):
+    asked, plans = [], []
+    agent = PAMIAgent(provider=script, policy=Policy(autonomy=autonomy), folder=tmp_path / "e",
+                      approve=lambda request: plans.append(request["summary"]) or True,
+                      choose=lambda question: asked.append(question) or answer)
+    return agent.run("What is bought together in at least 3 receipts?", database=str(database)), asked, plans
+
+
+@pytest.mark.parametrize("answer, output", [(1, "maximal"), (2, "all")])
+def test_the_user_chooses_with_patterns_that_only_one_reading_returns(tmp_path, database, answer, output):
+    script = Script([MAXIMAL], [step("submit", FREQUENT)])
+    result, asked, plans = ask(tmp_path, database, script, answer)
+    assert result.state == "COMPLETED" and result.spec["output"] == output
+    assert not any("The request was read in two ways" in text for text in script.asked)         # no model has to judge
+    assert len(asked) == 1 and len(asked[0]["options"]) == 2 and asked[0]["numbers"] == [2, 5]
+    assert {tuple(case["items"]) for case in asked[0]["cases"]} <= {("bread",), ("butter",), ("milk",)}
+    text = _deliberate.questionText(asked[0])
+    assert "1. frequentPattern, output maximal" in text and "is only in the answer to reading 2" in text
+    assert "You will get: frequentPattern, output " + output in plans[-1]                       # the plan in words
+
+
+def test_a_user_who_is_not_sure_leaves_the_decision_to_the_model(tmp_path, database):
+    script = Script([MAXIMAL], [step("submit", FREQUENT)], [{"comparison": "", "choice": c} for c in ("2", "1")])
+    result, asked, _ = ask(tmp_path, database, script, None)
+    assert len(asked) == 1 and result.spec["output"] == "all"
+
+
+def test_nobody_is_asked_in_the_mode_full_or_if_the_readings_agree(tmp_path, database):
+    script = Script([MAXIMAL], [step("submit", FREQUENT)], [{"comparison": "", "choice": c} for c in ("2", "1")])
+    assert ask(tmp_path, database, script, 1, "full")[1] == []
+    assert ask(tmp_path, database, Script([FREQUENT], [step("submit", FREQUENT)]), 1)[1] == []
+
+
+def test_the_terminal_asks_for_a_reading(monkeypatch, capsys):
+    from PAMI.agent import _agent
+    question = _deliberate.question(["first", "second"])
+    monkeypatch.setattr("sys.stdin", type("Terminal", (), {"isatty": lambda self: True})())
+    for typed, expected in (("2", 2), ("", None), ("3", None)):
+        monkeypatch.setattr("builtins.input", lambda prompt, typed=typed: typed)
+        assert _agent.terminalChoice(question) == expected
+    assert "2. second" in capsys.readouterr().out
+    monkeypatch.setattr("sys.stdin", None)
+    assert _agent.terminalChoice(question) is None

@@ -90,6 +90,8 @@ With a language model, write a sentence instead of the options:
 | `--memory` | prefer the algorithm that needs the least memory |
 | `--again --minSup 20` | the last task once more, with another threshold |
 | `--history` | list your earlier experiments |
+| `--database postgresql://...` | mine the tables of a [company database](database.md) |
+| `--store TABLE` | write the patterns to a new table of that database |
 | `--yes` | approve every step, for scripts |
 
 `python -m PAMI.agent --help` shows all of them.

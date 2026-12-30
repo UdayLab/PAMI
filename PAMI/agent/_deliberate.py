@@ -143,16 +143,54 @@ def witnesses(first, second, measure, number=2):
     ``measure(which, items)`` gives the measures of a pattern under the definition of a reading, or None.
     """
     lines = []
-    for one, other in ((0, 1), (1, 0)):
-        mine, others = (first, second)[one], (first, second)[other]
+    for one, items in cases(first, second, number):
+        mine, others = (first, second)[one], (first, second)[1 - one]
+        text = describe(len(items), mine["columns"], mine["patterns"][items])
+        seen = measure(1 - one, items)
+        lines.append((one, text, describe(len(items), others["columns"], seen).split(" with ", 1)[-1] if seen else None))
+    return lines
+
+
+def cases(first, second, number=2):
+    """``(which, items)`` of up to ``number`` patterns of each result that the other one does not contain."""
+    found = []
+    for one in (0, 1):
+        mine, others = (first, second)[one], (first, second)[1 - one]
         only = sorted(set(mine["patterns"]) - set(others["patterns"]), key=lambda items: (len(items), items))
         # one with several items, which says more, and a single one if there is any
         chosen = [items for items in only if len(items) > 1][:1] + only[:number]
-        for items in list(dict.fromkeys(chosen))[:number]:
-            text = describe(len(items), mine["columns"], mine["patterns"][items])
-            seen = measure(other, items)
-            lines.append((one, text, describe(len(items), others["columns"], seen).split(" with ", 1)[-1] if seen else None))
-    return lines
+        found += [(one, items) for items in list(dict.fromkeys(chosen))[:number]]
+    return found
+
+
+def question(meanings, found=None, measure=None):
+    """What the user is asked if a request has two readings: ``{"question", "options", "cases"}``.
+
+    Unlike the language model, the user sees the names of the items, since the database is theirs. ``found`` are the two
+    results, if both readings can be run.
+    """
+    lines = []
+    for one, items in cases(*found) if found else ():
+        def measures(which, values):
+            text = describe(len(items), found[which]["columns"], values)
+            return text.split(" with ", 1)[1] if " with " in text else ""
+        own, seen = measures(one, found[one]["patterns"][items]), measure(1 - one, items)
+        there = measures(1 - one, seen) if seen else ""
+        lines.append({"option": one + 1, "items": list(items), "text": "{" + ", ".join(map(str, items)) + "}"
+                      + (f" ({own})" if own else "") + f" is only in the answer to reading {one + 1}"
+                      + (f"; under reading {2 - one}, it has {there}" if there and there != own else "")})
+    return {"question": "Your request can be read in two ways. Which one do you mean?", "options": list(meanings),
+            "numbers": [len(result["patterns"]) for result in found] if found else None, "cases": lines}
+
+
+def questionText(asked):
+    """A :func:`question` as text."""
+    numbers = asked["numbers"] or [None, None]
+    lines = [asked["question"]] + [f"  {number}. {text}" + (f" ({count} patterns)" if count is not None else "")
+                                   for number, (text, count) in enumerate(zip(asked["options"], numbers), 1)]
+    if asked["cases"]:
+        lines += ["They differ, for example, in these patterns:"] + [f"  - {case['text']}" for case in asked["cases"]]
+    return "\n".join(lines)
 
 
 def reading(spec, stop=None):

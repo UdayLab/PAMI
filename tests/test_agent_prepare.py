@@ -470,3 +470,73 @@ def test_an_hour_is_the_time_only_in_the_order_of_the_rows(tmp_path, hours, foun
         f"O{number // 2},{hour},{'bread milk jam'.split()[number % 3]}\n" for number, hour in enumerate(hours)))
     table = _prepare.openTable(path)
     assert _prepare._Columns(table, {}, "temporal").time() == found
+
+
+# ---- tables whose layout was not recognised before
+
+def _made(tmp_path, text, target="transactional", **options):
+    path, seen = tmp_path / "raw.csv", []
+    path.write_text(text, encoding="utf-8")
+    log, scale = _prepare.prepare(_prepare.openTable(path, None, options), target, tmp_path / "made.txt",
+                                  lambda step: seen.append(step) or True, options)
+    return (tmp_path / "made.txt").read_text(encoding="utf-8").splitlines(), seen, scale
+
+
+FARMS = "farm,hectares,wheat,maize,oats,rye,barley\nF1,30,yes,no,no,yes,no\nF2,75,no,yes,no,no,no\n" \
+        "F3,30,yes,yes,no,no,yes\nF4,12,no,no,yes,no,no\n"
+
+
+def test_a_column_that_describes_the_rows_does_not_hide_a_binary_table(tmp_path):
+    lines, seen, _ = _made(tmp_path, FARMS)
+    assert lines == ["wheat\trye", "maize", "wheat\tmaize\tbarley", "oats"]
+    assert any(step.name == "unused columns" and "farm, hectares" in step.summary and not step.required for step in seen)
+
+
+def test_numbered_columns_hold_items(tmp_path):
+    lines, _, _ = _made(tmp_path, "student,course_1,course_2,course_3\nT1,algebra,physics,\nT2,physics,algebra,art\n"
+                                  "T3,art,,\nT4,algebra,art,\n")
+    assert lines == ["algebra\tphysics", "physics\talgebra\tart", "art", "algebra\tart"]
+
+
+def test_numbered_columns_with_different_meanings_are_attributes(tmp_path):
+    lines, _, _ = _made(tmp_path, "id,answer 1,answer 2\na,red,car\nb,red,bus\nc,blue,car\nd,red,car\n")
+    assert "answer 1=red" in lines[0]
+
+
+METER = "hour,kettle,oven,iron,lamp,fan\n2,60,0,0,0,0\n3,0,0,0,40,5.5\n5,30,0,200,0,0\n9,0,900,0,0,0\n"
+
+
+@pytest.mark.parametrize("target, expected", [
+    ("transactional", ["kettle", "lamp\tfan", "kettle\tiron", "oven"]),
+    ("temporal", ["2\tkettle", "3\tlamp\tfan", "5\tkettle\tiron", "9\toven"]),
+    ("utility", ["kettle:600:600", "lamp\tfan:455:400\t55", "kettle\tiron:2300:300\t2000", "oven:9000:9000"])])
+def test_amounts_of_zero_are_absent_items(tmp_path, target, expected):
+    lines, _, scale = _made(tmp_path, METER, target)
+    assert lines == expected and scale == (10 if target == "utility" else 1)
+
+
+def test_numbers_without_zeros_stay_attributes(tmp_path):
+    lines, _, _ = _made(tmp_path, "age,height,weight,pulse\n1,2,3,4\n2,2,3,4\n1,2,4,4\n1,3,3,5\n")
+    assert "age=1" in lines[0]
+
+
+def test_a_rate_is_multiplied_by_its_quantity(tmp_path):
+    lines, _, _ = _made(tmp_path, "session,exercise,sets,minutes_per_set\nS1,squat,3,5\nS1,press,2,4\nS2,squat,1,6\n"
+                                  "S2,squat,2,5\n", "utility")
+    assert lines == ["squat\tpress:23:15\t8", "squat:16:16"]
+
+
+def test_where_keeps_the_rows_of_the_request(tmp_path):
+    text = "session,site,exercise\nS1,park,squat\nS1,park,press\nS2,station,squat\nS2,station,row\nS3,Station,row\n" \
+           "S3,Station,squat\n"
+    lines, seen, _ = _made(tmp_path, text, where="site=station")
+    assert lines == ["squat\trow", "row\tsquat"]
+    assert "Only the 4 of the 6 rows with site = station are used" in seen[1].summary
+    assert len(_made(tmp_path, text, where="site=park|station")[0]) == 3
+
+
+@pytest.mark.parametrize("where, message", [("site", "column=value"), ("place=park", "no column 'place'"),
+                                            ("site=beach", "no row has site=beach")])
+def test_a_wrong_where_is_refused(tmp_path, where, message):
+    with pytest.raises(_prepare.PreparationError, match=message):
+        _made(tmp_path, "session,site,exercise\nS1,park,squat\nS1,park,press\n", where=where)
