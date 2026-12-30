@@ -186,11 +186,11 @@ def test_errors_survive_pickling():
 def test_duration_base_is_stated_and_returned():
     assert constraints.durationBase("PFPGrowth", "maxPer") == "timestamp"
     assert constraints.durationBase("PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth",
-                                    "maxPer") == "transactions"
+                                    "maxPer") == "timestamp"
     assert constraints.durationBase("FPGrowth", "minSup") is None
     assert "a proportion of the largest timestamp" in constraints.describe("PFPGrowth", ["maxPer"])
-    assert "a proportion of the number of transactions" in constraints.describe("GPFgrowth", ["maxPer"])
-    with pytest.raises(constraints.InvalidParameterError, match="a proportion of the number of transactions"):
+    assert "a proportion of the largest timestamp" in constraints.describe("GPFgrowth", ["maxPer"])
+    with pytest.raises(constraints.InvalidParameterError, match="a proportion of the largest timestamp"):
         constraints.check("GPFgrowth", maxPer=1.5)
 
 
@@ -201,9 +201,10 @@ def test_rule_resolves_the_algorithm_as_check_does():
 
     path = "PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth"
     for algorithm in (GPFgrowth, "GPFgrowth", path):
-        assert constraints.rule(algorithm, "maxPer").base == "transactions"
-        assert constraints.rule(algorithm, "maxPer") == constraints.rule("GPFgrowth", "maxPer")
-    assert constraints.rule("PFPGrowth", "maxPer").base == "timestamp"
+        assert constraints.rule(algorithm, "maxPer").kind == "duration"
+    from PAMI.uncertainFrequentPattern.basic.TUFP import TUFP
+    for algorithm in (TUFP, "TUFP", "PAMI.uncertainFrequentPattern.basic.TUFP.TUFP"):
+        assert constraints.rule(algorithm, "minSup") == constraints.OVERRIDES[("TUFP", "minSup")]
     assert constraints.rule(GPFgrowth, "noSuchParameter").kind == "free"
     with pytest.raises(constraints.InvalidParameterError, match="no algorithm of that name"):
         constraints.rule("NoSuchMiner", "minSup")

@@ -109,7 +109,7 @@ def test_GThreePGrowth_str_thresholds():
     assert _mine(GThreePGrowth, db, '0.4', 2, 0).getPatterns() == asCount       # 0.4 * 5 transactions = 2
     assert _mine(GThreePGrowth, db, '40%', 2, 0).getPatterns() == asCount
     assert _mine(GThreePGrowth, db, '2', 2, 0).getPatterns() == asCount
-    assert '%s' % sorted(_mine(GThreePGrowth, db, '80%', 2, 0).getPatterns()) == "['bread ']"   # PS >= 4
+    assert '%s' % sorted(_mine(GThreePGrowth, db, '80%', 2, 0).getPatterns()) == "['bread\\t']"   # PS >= 4
 
 
 # 11. a float maxPer (period) is a proportion of the largest timestamp, a float minSup (minPS) of the number of

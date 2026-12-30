@@ -59,8 +59,8 @@ class GPPF_DFS(partialPeriodicPatterns):
         (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     minPR : float or str
         Minimum periodic-ratio (minPR), in [0, 1]; it is converted with ``float``.
     sep : str, default='\t'
@@ -98,7 +98,7 @@ class GPPF_DFS(partialPeriodicPatterns):
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``minPR``: a number in (0, 1].
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -357,14 +357,14 @@ class GPPF_DFS(partialPeriodicPatterns):
         n = len(rows)
         self._tsFinal = self._tsOf[-1] if n else 0
 
-        # convert from the user's inputs, so that a second mine() gives the same result; a float threshold is a
-        # fraction of the number of transactions (rows), for minSup and maxPer alike
+        # convert from the user's inputs, so that a second mine() gives the same result; a float minSup is a
+        # fraction of the number of transactions (rows), and a float maxPer one of the largest timestamp
         if not hasattr(self, '_minSupInput'):
             self._minSupInput = self._minSup
             self._maxPerInput = self._maxPer
             self._minPRInput = self._minPR
         self._minSupport = self._convert(self._minSupInput, n)
-        self._maxPeriod = self._convert(self._maxPerInput, n)
+        self._maxPeriod = self._convert(self._maxPerInput, self._tsFinal)
         self._minPR = float(self._minPRInput)
         minSup = self._minSupport
         minPR = self._minPR

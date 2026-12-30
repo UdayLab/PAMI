@@ -334,12 +334,12 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
         is detected from its extension; any other extension is read as text.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     maxLa : int, float or str
         Maximum lability (maxLa), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     k : int or str
         Number of patterns to find (k). A str without a decimal point is read as an int. A float is multiplied by
         the number of transactions and rounded down, so that k should be given as an int.
@@ -377,9 +377,9 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``k``: an int of at least 1 (the number of patterns to find).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -423,7 +423,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a space) to the
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
     support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple
     of int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
     space) and ``Support``, ``Lability``:
@@ -456,7 +456,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
        conditional tree is mined recursively. A rejected pattern is not extended, since by the anti-monotonicity
        of support none of its supersets can exceed the internal minimum support either.
     6. *Termination.* The search ends when every tree has been processed; the result holds the k stable patterns
-       of highest support, each returned by :meth:`getPatterns` with its items followed by a space.
+       of highest support, each returned by :meth:`getPatterns` with its items followed by a tab.
 
     *Deviation.* Since a pattern must exceed the internal minimum support strictly once k patterns are kept, of
     several patterns that tie at the k-th support only the first ones found are kept; the result therefore has
@@ -508,7 +508,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
     """
     _resultsTitle = 'Total number of Periodic Frequent Patterns'
     _frameColumns = ('Patterns', 'Support', 'Lability')
-    _frameStyle = 'withoutTrailingSpace'
+    _frameStyle = 'spacedStripped'
     _startTime = float()
     _endTime = float()
     _maxLa = str()
@@ -644,10 +644,10 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
         """
         t1 = str()
         for i in itemSet:
-            t1 = t1 + self._rankedUp[i] + " "
+            t1 = t1 + self._rankedUp[i] + "\t"
         return t1
 
-    def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
+    def _convert(self, value: Union[int, float, str], size=None) -> Union[int, float]:
         """
         To convert the given user specified value
 
@@ -657,11 +657,11 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -690,8 +690,9 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
         self._creatingItemSets()
         if not hasattr(self, '_inputs'):
             self._inputs = (self._maxLa, self._maxPer, self._k)
-        self._maxLa = self._convert(self._inputs[0])
-        self._maxPer = self._convert(self._inputs[1])
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._maxLa = self._convert(self._inputs[0], largestTimestamp)
+        self._maxPer = self._convert(self._inputs[1], largestTimestamp)
         self._unit, self._scaledMaxPer, maxLa = _commonUnit(self._maxPer, self._maxLa)
         self._maxLa = maxLa / self._unit
         # k is a number of patterns: a float (a proportion of the database size) is rounded down to an int

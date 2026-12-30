@@ -204,7 +204,7 @@ UNIMPORTABLE = {
 # The documentation tools, the docstring lint, the validity constraints and PAMI.agent's registry find the algorithms
 # in the same way: by parsing the source files, without importing them. A public class is an algorithm if it defines a
 # mining entry point (mine, startMine, Mine or run) or if a base class of the same module or package does, so that a
-# class whose name differs from its file (SPPGrowthDump.py defines SPPGrowth) or that lies deeper than
+# class whose name differs from its file (gspan.py defines GSpan) or that lies deeper than
 # PAMI/<family>/<variant>/ (periodicFrequentPattern/topk/kPFPMiner/kPFPMiner.py) is found too.
 import ast as _ast
 from pathlib import Path as _Path

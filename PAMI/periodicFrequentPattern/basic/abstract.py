@@ -43,7 +43,7 @@ class _periodicFrequentPatterns(_TabularPatternMiner):
             Otherwise, it will be treated as float.
             Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
         maxPer : int or float or str
-            The user can specify maxPer either in count or proportion of database size.
+            The user can specify maxPer either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
@@ -91,7 +91,7 @@ class _periodicFrequentPatterns(_TabularPatternMiner):
             Otherwise, it will be treated as float.
             Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
         :type minSup: int or float or str
-        :param maxPer: The user can specify maxPer either in count or proportion of database size.
+        :param maxPer: The user can specify maxPer either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float

@@ -171,7 +171,7 @@ def test_count_GThreePGrowth():
     count, miner = _groupBCounts(lambda k: GThreePGrowth(_groupBTemporal([1, 2, 3, 4, 6]), minPS=2, maxPer=2,
                                                          relativePS=0.5, keepCandidates=k))
     assert count == 5
-    _groupBCovered(miner, ' ')
+    _groupBCovered(miner, '\t')
 
 
 def test_count_Max3PGrowth():
@@ -336,14 +336,6 @@ def test_count_SPPGrowth():
     assert count == 7
     assert set(miner.getCandidatePatterns()) == _groupAItemsTested | {
         ('butter', 'bread'), ('butter', 'milk'), ('milk', 'bread')}
-    _groupAReportedAreCandidates(miner)
-
-
-def test_count_SPPGrowthDump():
-    from PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump import SPPGrowth
-    count, miner = _groupACounts(lambda keep: SPPGrowth(_groupATemporal([1, 2, 3, 5, 6]), minSup=3, maxPer=2,
-                                                        maxLa=1, keepCandidates=keep))
-    assert count == 7
     _groupAReportedAreCandidates(miner)
 
 

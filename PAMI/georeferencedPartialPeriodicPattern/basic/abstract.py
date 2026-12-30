@@ -39,7 +39,7 @@ class _partialPeriodicSpatialPatterns(_TabularPatternMiner):
         nFile: str
             Neighbourhood file name
         maxPer: integer or float or str
-            The user can specify maxPer either in count or proportion of database size.
+            The user can specify maxPer either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float

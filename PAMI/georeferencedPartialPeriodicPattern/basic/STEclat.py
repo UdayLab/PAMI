@@ -59,7 +59,7 @@ class STEclat(_ab._partialPeriodicSpatialPatterns):
         int otherwise.
     maxPer : int, float or str
         Maximum inter-arrival time (maxPer), in units of the timestamps. A float in (0, 1] is a proportion of the
-        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+        largest timestamp. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
     timeout : float or None, default=2700
@@ -97,7 +97,7 @@ class STEclat(_ab._partialPeriodicSpatialPatterns):
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -303,7 +303,8 @@ class STEclat(_ab._partialPeriodicSpatialPatterns):
         Generating one frequent patterns
         """
         self._tidList = {}
-        self._maxIAT = self._convert(self._maxIATInput)
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._maxIAT = self._convert(self._maxIATInput, largestTimestamp)
         # the transactions are numbered in the order of their timestamps (stably, so that transactions that share a
         # timestamp keep the input order); a list of transaction numbers identifies the transactions that contain a
         # pattern even when timestamps repeat, and the timestamps are kept for the inter-arrival times
@@ -320,7 +321,7 @@ class STEclat(_ab._partialPeriodicSpatialPatterns):
         self._recordCandidates((item,) for item in self._tidList)
         return plist
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         To convert the given user specified value
 
@@ -335,11 +336,11 @@ class STEclat(_ab._partialPeriodicSpatialPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value

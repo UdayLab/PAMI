@@ -65,7 +65,7 @@ class cuGPPMiner(partialPeriodicPatterns):
       as an int otherwise.
   maxPer : int, float or str
       Maximum period (maxPer), in units of the timestamps; the same conversion as minSup applies (a float is
-      multiplied by the number of transactions, not by the largest timestamp).
+      multiplied by the largest timestamp of the database).
   minPR : float or str
       Minimum periodic-ratio (minPR), in [0, 1]; it is converted with ``float``.
   sep : str, default='\t'
@@ -104,7 +104,7 @@ class cuGPPMiner(partialPeriodicPatterns):
        the next.
      - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
      - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-       number of transactions); a str is read as a number.
+       largest timestamp); a str is read as a number.
      - ``minPR``: a number in (0, 1].
      - ``sep``: a non-empty str that does not occur inside an item.
      - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -300,7 +300,7 @@ class cuGPPMiner(partialPeriodicPatterns):
       self.__Database = []
       super().__init__(iFile, minSup, maxPer, minPR, sep)
 
-  def __convert(self, value):
+  def __convert(self, value, size=None):
         """
         To convert the given user specified value
 
@@ -310,11 +310,11 @@ class cuGPPMiner(partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, self._dbSize)
+            value = _proportion(value, self._dbSize if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, self._dbSize)
+                value = _proportion(value, self._dbSize if size is None else size)
             else:
                 value = int(value)
         return value
@@ -395,10 +395,12 @@ class cuGPPMiner(partialPeriodicPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-        # a float threshold is a proportion of the number of transactions (lines), as in GPFgrowth
+        # a float minSup is a proportion of the number of transactions (lines), a float maxPer one of the largest
+        # timestamp, as in GPFgrowth
         self._dbSize = len(self.__Database)
         self._minSup = self.__convert(self._minSupInput)
-        self._maxPer = self.__convert(self._maxPerInput)
+        largestTimestamp = max((int(line[0]) for line in self.__Database if line), default=0)
+        self._maxPer = self.__convert(self._maxPerInput, largestTimestamp)
         self._minPR = float(self._minPRInput)
 
         # one bit per transaction, in the order of timestamps: transactions with one timestamp stay distinct, and
