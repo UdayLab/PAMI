@@ -75,8 +75,11 @@ def test_the_gpu_miner_agrees_with_cmine(tmp_path, cuda):
 
 
 def _outputDirMiners():
-    spec = importlib.util.find_spec("pyspark")
-    return [] if spec is None else ["PAMI.frequentPattern.pyspark._distributed", "PAMI.frequentPattern.pyspark.ADFPGrowth"]
+    try:
+        found = importlib.util.find_spec("pyspark") is not None
+    except (ValueError, ImportError):                                 # the stand-in that other tests install without PySpark
+        found = False
+    return [] if not found else ["PAMI.frequentPattern.pyspark._distributed", "PAMI.frequentPattern.pyspark.ADFPGrowth"]
 
 
 class _Path:
