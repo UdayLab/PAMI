@@ -44,6 +44,8 @@ def _write(path, text, **options):
     ("periodicFrequentPattern.basic.PFPGrowthPlus", (1, 5))])
 @pytest.mark.parametrize("fileFormat", ["json", "xlsx"])
 def test_saved_items_keep_their_spaces(tmp_path, module, arguments, fileFormat):
+    if fileFormat == "xlsx":
+        pytest.importorskip("openpyxl")
     frame = _frame([["whole milk", "bread"], ["whole milk", "bread"], ["whole milk"]])
     if "periodic" in module:
         frame.insert(0, "TS", [1, 2, 3])
