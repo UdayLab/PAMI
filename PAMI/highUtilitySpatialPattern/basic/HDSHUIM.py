@@ -439,7 +439,7 @@ class HDSHUIM(_ab._utilityPatterns):
                 parts = line.split(":")
                 itemString = (parts[0].split("\n")[0]).split(self._sep)
                 utilityString = (parts[2].split("\n")[0]).split(self._sep)
-                transUtility = int(parts[1])
+                transUtility = _dbIO.wholeUtility(parts[1])
                 trans1 = set()
                 for i in range(0, len(itemString)):
                     trans1.add(itemString[i])
@@ -447,18 +447,18 @@ class HDSHUIM(_ab._utilityPatterns):
                     item = itemString[i]
                     twu = self._mapOfPMU.get(item)
                     if twu is None:
-                        twu = int(utilityString[i])
+                        twu = _dbIO.wholeUtility(utilityString[i])
                     else:
-                        twu += int(utilityString[i])
+                        twu += _dbIO.wholeUtility(utilityString[i])
                     self._mapOfPMU[item] = twu
                     if self._neighbors.get(item) is None:
                         continue
                     neighbours2 = trans1.intersection(self._neighbors.get(item))
                     for item2 in neighbours2:
                         if self._mapOfPMU.get(item2) is None:
-                            self._mapOfPMU[item2] = int(utilityString[i])
+                            self._mapOfPMU[item2] = _dbIO.wholeUtility(utilityString[i])
                         else:
-                            self._mapOfPMU[item2] += int(utilityString[i])
+                            self._mapOfPMU[item2] += _dbIO.wholeUtility(utilityString[i])
 
         listOfCUList = []
         hashTable = {}
@@ -487,7 +487,7 @@ class HDSHUIM(_ab._utilityPatterns):
                 for i in range(0, len(items)):
                     pair = _Pair()
                     pair.item = items[i]
-                    pair.utility = int(utilities[i])
+                    pair.utility = _dbIO.wholeUtility(utilities[i])
                     if self._mapOfPMU.get(pair.item) >= minUtil:
                         revisedTrans.append(pair)
                         txKey.append(pair.item)

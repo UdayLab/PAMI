@@ -129,7 +129,7 @@ class cudaAprioriGCT(_ab._frequentPatterns):
     :math:`sup(X)` is its sum. A candidate is a pattern whose support the algorithm computes and compares with
     minSup.
 
-    The keys of :meth:`getPatterns` are strings of the items separated by a space, the integer items first in
+    The keys of :meth:`getPatterns` are strings of the items separated by a tab, the integer items first in
     ascending numeric order and then the other items in ascending string order, and the values are the supports
     (int). The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
     with the module, so that the module cannot be imported without a GPU).
@@ -142,7 +142,7 @@ class cudaAprioriGCT(_ab._frequentPatterns):
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items separated by a space, integer items first in
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items separated by a tab, integer items first in
     ascending numeric order) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
     ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
@@ -428,7 +428,7 @@ class cudaAprioriGCT(_ab._frequentPatterns):
                 support = int(gpuarray.sum(totalArray, dtype=np.uint32).get())
                 if support >= self._minSup:
                     temp[union] = values
-                    final[" ".join(union)] = support
+                    final["\t".join(union)] = support
             basePattern = temp
 
         self.__time = time.time() - startTime

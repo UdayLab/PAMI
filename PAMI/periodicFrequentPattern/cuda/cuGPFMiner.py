@@ -208,7 +208,7 @@ class cuGPFMiner(_ab._periodicFrequentPatterns):
     """
     _resultsTitle = 'Total number of Periodic Frequent Patterns'
     _frameColumns = ('Patterns', 'Support', 'Periodicity')
-    _textStyle = 'tabbed'
+    _textStyle = 'key'
     
     _iFile = " "
     _oFile = " "

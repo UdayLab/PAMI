@@ -364,7 +364,7 @@ def test_gpu9_gpu10_supports_are_32_bit_ints(gpu, name):
     miner = gpu[name](pd.DataFrame({"Transactions": [["a", "b"]] * n}), 1)
     _quiet(miner.mine)
     patterns = miner.getPatterns()
-    assert patterns["a"] == n and patterns["a b"] == n
+    assert patterns["a"] == n and patterns["a\tb"] == n
     assert all(type(v) is int for v in patterns.values())
 
 

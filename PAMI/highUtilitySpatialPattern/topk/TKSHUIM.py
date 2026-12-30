@@ -207,7 +207,7 @@ class Dataset:
         """
         #pmuString = None
         trans_list = line.strip().split(':')
-        transactionUtility = int(trans_list[1])
+        transactionUtility = _dbIO.wholeUtility(trans_list[1])
         itemsString = trans_list[0].strip().split(self.sep)
         utilityString = trans_list[2].strip().split(self.sep)
         if len(trans_list) == 4:
@@ -224,9 +224,9 @@ class Dataset:
             if item_int > self.maxItem:
                 self.maxItem = item_int
             items.append(item_int)
-            utilities.append(int(utilityString[idx]))
+            utilities.append(_dbIO.wholeUtility(utilityString[idx]))
             if len(trans_list) == 4:
-                pmus.append(int(pmuString[idx]))
+                pmus.append(_dbIO.wholeUtility(pmuString[idx]))
         return Transaction(items, utilities, transactionUtility, pmus)
 
     def getMaxItem(self):

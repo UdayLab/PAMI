@@ -129,12 +129,12 @@ class CPPG(_ab._coveragePatterns):
 
     The projected database of a pattern :math:`X` is the multiset of the transactions that :math:`X` does not cover,
     each reduced to the coverage items ranked after the last item of :math:`X`. Unlike the other coverage miners, the
-    keys of :meth:`getPatterns` join the items with a space. :meth:`mine` raises an exception if minRF, minCS or maxOR,
+    keys of :meth:`getPatterns` join the items with a tab. :meth:`mine` raises an exception if minRF, minCS or maxOR,
     as a proportion, lies outside [0, 1].
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a space) to the number of
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the number of
     transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int). :meth:`getPatternsAsDataFrame` returns the
     columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
 
@@ -199,7 +199,7 @@ class CPPG(_ab._coveragePatterns):
     >>> miner.mine()
     Coverage patterns were generated successfully using CPPG algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
-    ...     print(pattern.split(" "), support)
+    ...     print(pattern.split("\t"), support)
     ['bread'] 5
     ['butter', 'jam'] 4
     ['milk'] 4
@@ -218,7 +218,7 @@ class CPPG(_ab._coveragePatterns):
        $ python -m PAMI.coveragePattern.basic.CPPG inputFile outputFile minRF minCS maxOR [sep]
     """
     _resultsTitle = 'Total number of Coverage Patterns'
-    _frameStyle = 'key'           # the keys join the items by a space already
+    _frameStyle = 'spaced'
     _startTime = float()
     _endTime = float()
     _minRF = str()
@@ -368,7 +368,7 @@ class CPPG(_ab._coveragePatterns):
             if (support - gain) / support <= self._maxOR:
                 pattern = prefix + [item]
                 if (coverage + gain) / len(self._Database) >= self._minCS:
-                    self._finalPatterns[" ".join(pattern)] = coverage + gain
+                    self._finalPatterns["\t".join(pattern)] = coverage + gain
                 self._generateFrequentPatterns(pattern, coverage + gain,
                                                self._buildProjectedDatabase(proData, item), uniqueItems[j + 1:])
 

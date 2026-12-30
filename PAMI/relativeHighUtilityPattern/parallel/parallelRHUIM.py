@@ -292,10 +292,10 @@ class efimParallel(_ab._utilityPatterns):
                 
                 # Parse and process the line
                 line = [x.split(self._sep) for x in line]
-                weight = int(line[1][0])
+                weight = _dbIO.wholeUtility(line[1][0])
 
                 # Update file data with the parsed items
-                file_data.append([line[0], [int(x) for x in line[2]]])
+                file_data.append([line[0], [_dbIO.wholeUtility(x) for x in line[2]]])
 
                 # utility of every single item, needed for the utility ratio of the itemsets that contain it
                 for k, u in zip(line[0], file_data[-1][1]):

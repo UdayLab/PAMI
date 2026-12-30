@@ -55,7 +55,7 @@ TEMPORAL = frozenset({
 })
 
 
-# they read a parquet file of bit vectors that PAMI has written from a database, and not the database
+# they also read a parquet file of bit vectors that PAMI has written from a database; the rules do not apply to it
 _BIT_VECTOR_MINERS = frozenset({"gdscuGPPMiner", "cpucuGPPMiner"})
 
 
@@ -84,7 +84,7 @@ class RepeatedItemError(ValueError):
 
 def layoutOf(miner):
     """``(layout, temporal)`` of the database of a miner; the layout is None if the rules do not apply to it."""
-    if type(miner).__name__ in _BIT_VECTOR_MINERS:
+    if type(miner).__name__ in _BIT_VECTOR_MINERS and "_iFile" in miner.__dict__ and miner._isBitVectorFile():
         return None, False
     for cls in type(miner).__mro__:
         parts = cls.__module__.split(".")
@@ -120,6 +120,8 @@ def _itemsOfLine(line, sep, layout, temporal):
         items = _fields(sections[0], sep)
         if len(sections) > 1:
             return list(zip(items, _fields(sections[1], sep)))
+        if len(items) == 1:                                      # only a time stamp
+            return []
     elif layout == "binary":
         return [k for k, value in enumerate(_fields(line, sep)) if value not in ("0", "0.0", "False")]
     else:

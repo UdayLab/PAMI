@@ -599,7 +599,7 @@ class UPGrowth(_ab._utilityPatterns):
             line = line.split("\n")[0]
             transaction = line.strip().split(':')
             items = transaction[0].split(self._sep)
-            transactionUtility = int(transaction[1])
+            transactionUtility = _dbIO.wholeUtility(transaction[1])
             for item in items:
                 Item = item
                 if Item in self._MapItemToTwu:
@@ -615,7 +615,7 @@ class UPGrowth(_ab._utilityPatterns):
             revisedTransaction = []
             for idx, item in enumerate(items):
                 Item = item
-                utility = int(utilities[idx])
+                utility = _dbIO.wholeUtility(utilities[idx])
                 if self._MapItemToTwu[Item] >= self._minUtil:
                     element = _UPItem(Item, utility)
                     revisedTransaction.append(element)
@@ -644,7 +644,7 @@ class UPGrowth(_ab._utilityPatterns):
             mapItemToUtility = {}
             for idx, item in enumerate(items):
                 Item = item
-                utility = int(utilities[idx])
+                utility = _dbIO.wholeUtility(utilities[idx])
                 if self._MapItemToTwu[Item] >= self._minUtil:
                     mapItemToUtility[Item] = utility
             for itemset in self._phuis:
