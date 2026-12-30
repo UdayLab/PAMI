@@ -4,8 +4,8 @@
 
    <div class="pami-hero">
 
-PAMI: Pattern Mining in Python
-==============================
+PAMI Agent-AI: From Data to Discovery
+=====================================
 
 .. rst-class:: lead
 
