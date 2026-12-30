@@ -36,7 +36,7 @@ from pathlib import Path
 from PAMI import _transactionRules, constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_certify, _conditions, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
+from PAMI.agent import (_certify, _conditions, _database, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
                         _prepare, _profile, _report, _search, _select, _significance, _terms, _understand, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
@@ -164,6 +164,15 @@ def terminalApproval(request):
         return False
     print("\n" + request["summary"])
     return input("Approve? [y/N] ").strip().lower() in ("y", "yes")
+
+
+def terminalChoice(asked):
+    """Ask in the terminal which of two readings is meant: 1 or 2, or None if the user is not sure or cannot answer."""
+    if not sys.stdin or not sys.stdin.isatty():
+        return None
+    print("\n" + _deliberate.questionText(asked))
+    answer = input("1, 2, or Enter if you are not sure: ").strip()
+    return int(answer) if answer in ("1", "2") else None
 
 
 class Found(dict):
@@ -445,6 +454,11 @@ class PAMIAgent:
     approve : collections.abc.Callable or None
         ``approve(request) -> bool`` for the approval gates; by default the terminal is asked, and without an
         interactive terminal every gated step is refused.
+    choose : collections.abc.Callable or None
+        ``choose(question) -> 1, 2 or None`` is asked if a request can be read in two ways, unless the autonomy is
+        ``full``. The question has the two readings in words (``options``), the ``numbers`` of patterns that they return
+        and ``cases``, patterns that only one of them returns. None means that the user is not sure; the language model
+        then decides. By default the terminal is asked if ``approve`` is not given, and nobody otherwise.
     folder : str or None
         Where experiments are stored; default ``<PAMI cache>/experiments``.
 
@@ -457,10 +471,11 @@ class PAMIAgent:
     >>> print(result.summary())  # doctest: +SKIP
     """
 
-    def __init__(self, provider=None, policy=None, approve=None, folder=None):
+    def __init__(self, provider=None, policy=None, approve=None, folder=None, choose=None):
         self.provider = provider
         self.policy = policy or Policy()
         self.approve = approve or terminalApproval
+        self.choose = choose or (None if approve else terminalChoice)
         self.folder = Path(folder) if folder else _memory.defaultFolder()
 
     # -- helpers ---------------------------------------------------------------------------------------------------
@@ -605,7 +620,8 @@ class PAMIAgent:
             if explore else direct()
         found = plain(found)
         left = (found.pop("unsupported", None) or "").strip()
-        if not _understand.isEmpty(left):         # an answer without this part would look complete
+        limited = left if profileOf.get("selects") and not _understand.isEmpty(left) else None
+        if not limited and not _understand.isEmpty(left):         # an answer without this part would look complete
             raise ValueError(f"PAMI Agent cannot do this part of the request: {left!r}. Prepare a file with only the "
                              "transactions that are meant, or make one request for every task")
         if found.pop("previous", False) and kept:
@@ -621,6 +637,8 @@ class PAMIAgent:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
             experiment.ledger.record("user", "thresholds", {"overrides": dict(overrides)}, found)
+        if limited:                               # the plan of what to read from the company database can say it
+            found["selection"] = limited
         return found
 
     def _tried(self, experiment, spec, database, number):
@@ -769,9 +787,12 @@ class PAMIAgent:
                 answer = dict(answer, output=output)
         return answer
 
-    def _judged(self, specs, stops, fresh, note, tried, database):
-        """0 or 1, the specification that the model chooses in both orders with patterns that only one of them returns, or
-        None; ``stops`` are the parts of the request that the readings call impossible."""
+    def _judged(self, specs, stops, fresh, note, tried, database, userFirst=False):
+        """0 or 1, the specification that the user or the model chooses with patterns that only one of them returns, or
+        None; ``stops`` are the parts of the request that the readings call impossible.
+
+        The user knows the intention better than a model, but should not be asked too often: first if ``userFirst``, and
+        otherwise only if the model gives two different answers to the question in both orders."""
         found = [tried(spec) if not spec["missing"] and not stop else None for spec, stop in zip(specs, stops)]
         both, models = all(isinstance(result, dict) for result in found), {}
 
@@ -787,12 +808,27 @@ class PAMIAgent:
             except Exception:                           # noqa: BLE001 - the witness is shown without them
                 return None
 
+        def user():
+            """The answer of the user, or None."""
+            if not self.choose or self.policy.autonomy == "full" or any(stops) or any(spec["missing"] for spec in specs):
+                return None
+            asked = _deliberate.question([_deliberate.reading(spec) for spec in specs], found if both else None, measure)
+            choice = self.choose(asked)
+            choice = choice - 1 if choice in (1, 2) and not isinstance(choice, bool) else None
+            note("askUser", asked, {"chosen": choice})
+            return choice
+
+        if userFirst:
+            chosen = user()
+            if chosen is not None:
+                return chosen
         lines = _deliberate.witnesses(*found, measure) if both else []
-        return _deliberate.decide(
+        chosen = _deliberate.decide(
             lambda text: fresh(text, _deliberate.CHOICE),
             [_deliberate.reading(spec, stop) for spec, stop in zip(specs, stops)],
             (lambda order: _deliberate.differences(*found, lines, order)) if both else None,
             lambda order, choice: note("judge", {"order": list(order), "witnesses": len(lines)}, choice))
+        return user() if chosen is None and not userFirst else chosen
 
     def _settled(self, direct, ask, fresh, note, tried, trial, problemsOf, request, database, repeated):
         """The answer on which the reading at once and the stepwise one agree, or the one that the decision chooses."""
@@ -835,7 +871,7 @@ class PAMIAgent:
         if both and found[0]["patterns"].keys() == found[1]["patterns"].keys() and found[0]["patterns"]:
             note("decision", {"reason": "both readings return the same patterns"}, {"chosen": "direct"})
             return answer
-        chosen = self._judged((mine[0], theirs[0]), stops, fresh, note, tried, database)
+        chosen = self._judged((mine[0], theirs[0]), stops, fresh, note, tried, database, userFirst=True)
         if chosen is None and not any(stops) and not mine[2] and not theirs[2]:
             left = [_deliberate.trace(fresh, one[0], lambda found: note("trace", {}, found)) for one in (mine, theirs)]
             if None not in left and len(left[0]) != len(left[1]):       # the one that fulfils more of the request
@@ -1063,8 +1099,9 @@ class PAMIAgent:
         ----------
         objective : str or None
             The request in natural language.
-        database : str, pathlib.Path or pandas.DataFrame
-            The database file, or a DataFrame in the form that PAMI's miners read (a column ``Transactions`` of
+        database : str, pathlib.Path, pandas.DataFrame or DatabaseSource
+            The database file, a :class:`PAMI.agent.DatabaseSource` or the address of a database, such as
+            ``postgresql://user@host/shop``, whose rows are read after an approval, or a DataFrame in the form that PAMI's miners read (a column ``Transactions`` of
             lists of items or of strings of items joined by ``sep``, and a column ``TS`` for a temporal database),
             which is written to ``database.txt`` in the experiment folder with ``sep`` (tab by default) and used
             from there; the ledger records that it came from a DataFrame.
@@ -1089,7 +1126,8 @@ class PAMIAgent:
             How to read a raw table, that is, a csv, xlsx or parquet file with a header, or a DataFrame without the
             column ``Transactions``. Such a table is recognised and turned into a database in steps, each of which
             needs an approval, also in the mode ``full``. The options replace the recognition: ``layout`` (long,
-            binary, list or attributes), the columns ``transaction``, ``item``, ``time``, ``quantity`` and ``price``,
+            binary, amounts, numbered, list or attributes), ``where`` (``site=station``, the rows to use), the columns
+            ``transaction``, ``item``, ``time``, ``quantity`` and ``price``,
             ``bins``, the number of ranges of a column of numbers, ``header`` (``no`` if the first line is data; the
             columns are then ``column 1``, ``column 2``, ...) and ``encoding``; with them, a file is read as a table even
             if it was not recognised. ``kind`` states that the file is no raw table.
@@ -1150,7 +1188,48 @@ class PAMIAgent:
                                          {"database": str(path), "steps": steps, "scale": scale})
         return path, entry, steps, scale
 
+    def _extracted(self, experiment, source, target, objective, spec, preparation, selection=None):
+        """The raw table that a :class:`PAMI.agent.DatabaseSource` holds for a kind of database, with the options of its
+        preparation. ``selection`` is the part of the request that limits the rows; a plan without a condition is then refused. The user approves what is read, and before it, that a remote model sees the names of the columns."""
+        if target not in _prepare.TARGETS:
+            raise _prepare.PreparationError(f"a table can be prepared as {', '.join(_prepare.TARGETS)} database, but not as "
+                                            f"{target}; convert it with PAMI.extras")
+        provider = self.provider if objective and source.given is None else None
+        if provider is not None and not _terms.mayUse(provider):
+            provider = None
+        if provider is not None and provider.remote and not self._gate(experiment, (
+                f"Send the names and types of the columns, the keys and the numbers of rows of {len(source.tables())} tables of "
+                f"{source} to the remote model {provider.name}, so that it can plan what to read? No row is sent. Without it, "
+                "rules make the plan."), {"schema": {"database": source.url, "tables": len(source.tables())}}):
+            provider = None
+        plan, author = source.plan(target, objective + (f"\n(This part limits the rows: {selection!r})" if selection else "")
+                                   if objective else None, provider)
+        if selection and not plan["where"]:
+            raise _prepare.PreparationError(f"the request limits the rows ({selection!r}), but the plan of what to read has no "
+                                            "condition for it; give a plan with where",
+                                            "the plan of what to read has no condition for the part of the request that "
+                                            "limits the rows")
+        rows, notes = source.count(plan)
+        if not rows:
+            raise _prepare.PreparationError(f"the plan reads no rows: {source.summary(plan)}", "the plan reads no rows")
+        path = experiment.path("program.py")
+        path.write_text(source.program(plan, spec), encoding="utf-8")
+        details = {"database": source.url, "plan": source.written(plan), "author": author, "query": source.query(plan),
+                   "rows": rows, "notes": notes, "program": str(path)}
+        if not self._gate(experiment, f"{source.summary(plan, rows, notes)}\n  The program {path} does the same.",
+                          {"extraction": details}):
+            raise _prepare.Refused(_prepare.Step("reading the database", source.summary(plan), True))
+        frame = source.extract(plan)
+        experiment.ledger.record("preparer", "extract", details, {"rows": len(frame), "columns": list(frame.columns)})
+        table = _prepare.fromDataFrame(frame, str(source))
+        if table is None:
+            raise _prepare.PreparationError("the plan needs at least two columns and one row")
+        return table, dict(source.options(plan) or {}, **(preparation or {})) or None
+
     def _run(self, experiment, objective, database, spec, sep, kind, overrides=None, preparation=None):
+        if _database.isAddress(database):
+            database = _database.DatabaseSource(database)
+        source = database if isinstance(database, _database.DatabaseSource) else None
         frame = _profile.isDataFrame(database)
         experiment.ledger.record("user", "request", {"objective": objective, "database": _profile.describeDataFrame(
                                  database) if frame else str(database), "spec": spec, "parameters": overrides,
@@ -1191,7 +1270,9 @@ class PAMIAgent:
             return self._stop(experiment, "REQUIRES_USER_INPUT" if spec is None else "FAILED", "no database was given")
         given = dict(database=database, sep=sep, kind=kind, preparation=preparation)
         table = steps = preparationEntry = None
-        if kind is None and (spec or {}).get("output") != "binary":    # a binary miner reads a 0/1 table as it is
+        if source is not None:
+            table = source                          # its rows are read when the kind of patterns is known
+        elif kind is None and (spec or {}).get("output") != "binary":    # a binary miner reads a 0/1 table as it is
             try:
                 if not frame:
                     table = _prepare.openTable(database, sep, preparation)
@@ -1206,12 +1287,14 @@ class PAMIAgent:
         if table is not None:
             # the kind of patterns decides which database is needed, so that the specification comes first
             try:
-                spec = self._specification(experiment, objective, spec, {"kind": "raw table", "transactions":
-                                           len(table.rows), "recalled": recalled}, overrides, kept)
+                spec = self._specification(experiment, objective, spec, {"kind": "raw table", "transactions": None if source
+                                           else len(table.rows), "recalled": recalled, "selects": source is not None}, overrides, kept)
             except Exception as error:              # noqa: BLE001 - every reason is reported
                 return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
-            target = FAMILIES[spec["family"]][1]
+            target, selection = FAMILIES[spec["family"]][1], spec.pop("selection", None)
             try:
+                if source is not None:
+                    table, preparation = self._extracted(experiment, source, target, objective, spec, preparation, selection)
                 database, preparationEntry, steps, scale = self._prepared(experiment, table, target, preparation)
             except _prepare.PreparationError as error:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
@@ -1439,7 +1522,9 @@ class PAMIAgent:
             memory = "no memory limit" if self.policy.maxMemoryMB is None else f"at most {self.policy.maxMemoryMB} MB"
             unit = "graphs" if profileOf["kind"] == "graph" else "transactions"
             summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} {unit}) with "
-                       f"{parameters}, {seconds} and {memory}.")
+                       f"{parameters}, {seconds} and {memory}. You will get: "
+                       + _understand.meaning(family, output, parameters) + ("" if control is None else
+                       f" The agent chooses {control}."))
             if header:
                 summary += (f" The first line ({header}) may be a header, but it is mined as a transaction: if the "
                             "file is a table, refuse, and give preparation options, such as layout=long.")

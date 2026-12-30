@@ -137,8 +137,11 @@ TOOLS = [
           {"dataset": _DATASET, "target": {"type": "string", "enum": list(_prepare.TARGETS), "description":
                                            "The kind of database that the wanted pattern needs."},
            "options": {"type": "object", "description": "Only what the names of the columns do not make clear: layout "
-                       "(long: one row per item; binary: one 0/1 column per item; list: a column with a list of items; "
-                       "attributes: columns that describe the row), the names of the columns transaction, item, time, "
+                       "(long: one row per item; binary: one 0/1 column per item; amounts: one column of "
+                       "numbers per item, 0 if it is absent; numbered: items in course_1, course_2, ...; list: a column "
+                       "with a list of items; "
+                       "attributes: columns that describe the row), where, the rows to use, such as "
+                       "site=station, the names of the columns transaction, item, time, "
                        "quantity and price, bins, the number of ranges of a column of numbers, and header: no if the "
                        "user says that the first line is data (the columns are then column 1, column 2, ...)."}},
           ["dataset", "target"]),

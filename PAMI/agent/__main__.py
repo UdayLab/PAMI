@@ -24,7 +24,9 @@ terms of use, and before the first request to a remote model whether the data ma
 """
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 
 def _value(text):
@@ -152,12 +154,30 @@ def _teach(args, parameters):
     return 0
 
 
+def _source(args):
+    """The database of --database, whose password is asked for in a terminal if none is given."""
+    from PAMI.agent import DatabaseSource
+
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
+    source = DatabaseSource(args.database, schema=args.schema, plan=plan)
+    if source.password is None and "@" in source.url and sys.stdin.isatty():
+        import getpass
+
+        source.password = getpass.getpass(f"Password for {source} (empty if it needs none): ") or None
+    return source
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m PAMI.agent", description=__doc__, allow_abbrev=False,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("request", nargs="?", help="the request in natural language (needs --local, --url or "
                                                    "--anthropic)")
-    parser.add_argument("--database", help="the database file")
+    parser.add_argument("--database", help="the database file, or the address of a database, such as "
+                        "postgresql://user@host/shop; its password is asked for, or taken from PAMI_DATABASE_PASSWORD")
+    parser.add_argument("--schema", help="the schema of the tables of a SQL database, if not the default one")
+    parser.add_argument("--plan", metavar="FILE", help="a JSON file that states what to read from a database: table, "
+                        "joins, columns and where")
+    parser.add_argument("--store", metavar="TABLE", help="write the patterns to this new table of the database")
     parser.add_argument("--family", help="the pattern family, e.g. frequentPattern (instead of a request)")
     parser.add_argument("--output", help="all (the default), closed, maximal or topk")
     parser.add_argument("--memory", action="store_true", help="prefer the algorithm that uses the least memory")
@@ -179,7 +199,8 @@ def main(argv=None):
     parser.add_argument("--min-length", type=int, help="goal: count only patterns with at least so many items")
     parser.add_argument("--prepare", action="append", default=[], metavar="NAME=VALUE", help="how to read a raw "
                         "table with a header, such as transaction=receipt, item=product, time=date, quantity=qty, "
-                        "price=price, bins=3, layout=long, header=no or encoding=cp932; repeat it for several options")
+                        "price=price, bins=3, layout=long, where=site=station (the rows to use), header=no or "
+                        "encoding=cp932; repeat it for several options")
     parser.add_argument("--significant", action="store_true", help="keep only the itemsets that are statistically "
                         "significant after the correction for multiple testing")
     parser.add_argument("--alpha", type=float, help="significance level of --significant (default 0.05)")
@@ -299,6 +320,7 @@ def main(argv=None):
 
     from PAMI.agent import AnthropicProvider, LocalProvider, OpenAICompatibleProvider, PAMIAgent, Policy
     from PAMI.agent._agent import terminalApproval
+    from PAMI.agent._database import isAddress
     from PAMI.agent._providers import ProviderError
     from PAMI.agent.teaching import TeachingError
 
@@ -357,10 +379,25 @@ def main(argv=None):
     elif args.significant or args.alpha is not None:
         parser.error("with a request in natural language, ask for significant patterns in the request")
     # with a request in natural language, the thresholds given here replace those that the model reads
-    result = agent.run(args.request, args.database, spec=spec, sep=args.sep, kind=args.kind,
+    source = None
+    if isAddress(args.database):
+        try:
+            source = _source(args)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+    elif args.plan or args.schema or args.store:
+        parser.error("--plan, --schema and --store need the address of a database as --database")
+    result = agent.run(args.request, source or args.database, spec=spec, sep=args.sep, kind=args.kind,
                        parameters=None if spec else parameters,
                        preparation=dict(option.split("=", 1) for option in args.prepare) or None)
     print(result.summary())
+    if args.store and result.state == "COMPLETED":
+        try:
+            stored = source.store(result, args.store, approve)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 2
+        print(f"{stored:,} patterns were written to the table {args.store}." if stored else "Nothing was written.")
     if result.patterns and (args.search or args.explain or args.knowledge):
         try:
             _explore(agent, result, args)

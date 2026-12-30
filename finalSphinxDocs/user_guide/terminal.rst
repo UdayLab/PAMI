@@ -123,9 +123,10 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
 .. code-block:: console
 
    $ python -m PAMI.agent --help
-   usage: python -m PAMI.agent [-h] [--database DATABASE] [--family FAMILY] [--output OUTPUT]
-                               [--memory] [--kind KIND] [--sep SEP] [--autonomy {semi,full,manual}]
-                               [--yes] [--max-seconds MAX_SECONDS] [--max-memory MAX_MEMORY] [--gpu]
+   usage: python -m PAMI.agent [-h] [--database DATABASE] [--schema SCHEMA] [--plan FILE]
+                               [--store TABLE] [--family FAMILY] [--output OUTPUT] [--memory]
+                               [--kind KIND] [--sep SEP] [--autonomy {semi,full,manual}] [--yes]
+                               [--max-seconds MAX_SECONDS] [--max-memory MAX_MEMORY] [--gpu]
                                [--spark] [--min-patterns MIN_PATTERNS] [--max-patterns MAX_PATTERNS]
                                [--min-length MIN_LENGTH] [--prepare NAME=VALUE] [--significant]
                                [--alpha ALPHA] [--max-rounds MAX_ROUNDS]
@@ -169,7 +170,13 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
 
    options:
      -h, --help            show this help message and exit
-     --database DATABASE   the database file
+     --database DATABASE   the database file, or the address of a database, such as
+                           postgresql://user@host/shop; its password is asked for, or taken from
+                           PAMI_DATABASE_PASSWORD
+     --schema SCHEMA       the schema of the tables of a SQL database, if not the default one
+     --plan FILE           a JSON file that states what to read from a database: table, joins,
+                           columns and where
+     --store TABLE         write the patterns to this new table of the database
      --family FAMILY       the pattern family, e.g. frequentPattern (instead of a request)
      --output OUTPUT       all (the default), closed, maximal or topk
      --memory              prefer the algorithm that uses the least memory
@@ -195,7 +202,8 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                            goal: count only patterns with at least so many items
      --prepare NAME=VALUE  how to read a raw table with a header, such as transaction=receipt,
                            item=product, time=date, quantity=qty, price=price, bins=3, layout=long,
-                           header=no or encoding=cp932; repeat it for several options
+                           where=site=station (the rows to use), header=no or encoding=cp932; repeat
+                           it for several options
      --significant         keep only the itemsets that are statistically significant after the
                            correction for multiple testing
      --alpha ALPHA         significance level of --significant (default 0.05)

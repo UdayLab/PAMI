@@ -18,10 +18,12 @@ _extras = {
     'spark': ['pyspark'],                    # */pyspark/ miners and ADFPGrowth (also needs Java)
     'formats': ['pyarrow', 'openpyxl', 'fastavro'],  # parquet, feather, Excel and Avro input/output files
     'fast': ['numba'],                       # compiled, multi-threaded geo-referenced miners (GFP*DFSPlus, PGeoBitGrowth)
+    # PAMI.agent.DatabaseSource: PostgreSQL, MySQL and MariaDB, SQLite (needs only sqlalchemy) and MongoDB
+    'database': ['sqlalchemy>=2', 'psycopg[binary]', 'pymysql', 'pymongo'],
     'maps': ['folium', 'geopy'],             # map plots and geodesic neighbourhoods in PAMI.extras
     'notebook': ['ipython'],                 # display helpers in PAMI.extras.graph
     'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
-    'test': ['pytest', 'pyspark', 'openpyxl', 'bitarray', 'pypdf'],   # the Spark tests also need Java
+    'test': ['pytest', 'pyspark', 'openpyxl', 'bitarray', 'pypdf', 'sqlalchemy>=2'],   # the Spark tests also need Java
     'dev': ['twine', 'setuptools', 'build', 'pyyaml'],   # pyyaml: tools/ci reads the environments
     # PAMI.agent and PAMI.assistant with Claude as the language model (AnthropicProvider); the local open-weight
     # model needs no Python package, since llama-server is downloaded as a binary on first use.
