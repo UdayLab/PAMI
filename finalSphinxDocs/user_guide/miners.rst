@@ -126,9 +126,6 @@ of an algorithm, or the *Returns* section of its own ``getPatterns``, states the
    * - items and separators joined by a tab
      - ``'e\t-1\td\t-1\t-2'``, ``'e\t-2'``
      - SPAM, which writes ``-1`` after every itemset and ``-2`` at the end of the sequence
-   * - items joined by a space, with a trailing space
-     - ``'a b '``, ``'a '``
-     - SPPGrowth of ``stablePeriodicFrequentPattern.basic.SPPGrowthDump``
    * - ``str`` of a Python list
      - ``"['a', ':', 'd', ':']"``
      - PrefixSpan, whose separator is ``':'``; PrefixSpanPlus, as in ``"['a', '-1', 'd', '-1']"``; and

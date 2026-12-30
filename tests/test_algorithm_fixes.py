@@ -2250,7 +2250,6 @@ def test_fix_cuCMine_missingInputFile(monkeypatch, tmp_path):
 # the CPU algorithms of PAMI.agent.registry() that PAMI.extras.inputOutputExamples.registry does not run, with the
 # kind of their example database and their arguments
 _BLANK_CUSTOM = {
-    'SPPGrowthDump.SPPGrowth': ('temporal', [6, 6, 10]),
     'FSPGrowth.SpatialFPGrowth': ('transactional', ['@neighbours', 6]),
     'GeoBitGrowth.GeoBitGrowth': ('transactional', ['@neighbours', 6]),
     'GeoBitGrowth.GeoBitGrowthNoMerge': ('transactional', ['@neighbours', 6]),

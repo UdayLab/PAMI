@@ -34,7 +34,7 @@ def words():
     return cards("Four words <span>before you begin</span>", [
         ("violet", "brain", "LLM", "Language model", "A program that has learned to read and write text. ChatGPT, Claude and Gemini are built on one", ""),
         ("blue", "robot", "", "Agent", "A program that carries out a task in several steps, checks them, and asks you when it matters", ""),
-        ("green", "box", "", "PAMI", "159 algorithms that find patterns in data by exact counting", ""),
+        ("green", "box", "", "PAMI", "158 algorithms that find patterns in data by exact counting", ""),
         ("orange", "person", "", "You", "You say what you want to know, approve the plan and judge the result", "")])
 
 
