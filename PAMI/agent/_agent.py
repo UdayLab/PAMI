@@ -685,9 +685,14 @@ class PAMIAgent:
             found["selection"] = limited
         return found
 
+    def _confirms(self):
+        """Whether a user reads how the request was understood, and can correct it, before anything is mined."""
+        return bool(self.confirm and self.policy.confirm and self.policy.autonomy != "full" and (
+            self.confirm is not terminalConfirm or sys.stdin and sys.stdin.isatty()))
+
     def _confirmed(self, experiment, spec, request, database):
         """What the user corrects after reading how the request was understood, or None."""
-        if not self.confirm or not self.policy.confirm or self.policy.autonomy == "full":
+        if not self._confirms():
             return None
         mine, others = None, []
         # in the mode manual, no algorithm runs on the data before it is approved
@@ -842,14 +847,14 @@ class PAMIAgent:
                     chosen = 1                          # it fulfils more of the request
                 note("decision", {"reason": "a condition had no place", "conditions": left},
                      {"chosen": {0: "unchanged", 1: "corrected", None: "none"}[chosen]})
-                if chosen is None:
+                if chosen is None and not self._confirms():
                     raise _understand.Ambiguous(f"the request can be read in more than one way: it is not clear whether "
                                                 f"{'; '.join(left)!r} is fulfilled by " + _understand.meaning(
                                                     spec["family"], spec["output"], spec["parameters"], spec.get("conditions")))
                 if chosen:
                     answer, spec = other, theirs[0]
         idle = _understand.unused(spec, request)
-        if idle:                                        # an answer without this number would look complete
+        if idle and not self._confirms():               # an answer without this number would look complete
             raise _understand.Ambiguous(f"the request has the number{'s' * (len(idle) > 1)} {', '.join(idle)}, but the "
                                         "specification does not use it: " + _understand.meaning(
                                             spec["family"], spec["output"], spec["parameters"], spec.get("conditions"))
@@ -959,6 +964,11 @@ class PAMIAgent:
             if None not in left and len(left[0]) != len(left[1]):       # the one that fulfils more of the request
                 chosen = int(len(left[1]) < len(left[0]))
         note("decision", {"reason": "the readings differ"}, {"chosen": {0: "direct", 1: "stepwise", None: "none"}[chosen]})
+        if chosen is None and self._confirms():         # the user reads one of them in plain words and corrects it
+            for one, stop, value in ((mine, stops[0], answer), (theirs, stops[1], other)):
+                if one[0] and not one[1] and not one[2] and not stop:
+                    note("decision", {"reason": "neither reading is clearly right"}, {"chosen": "shown to the user"})
+                    return value
         if chosen is None:
             raise _understand.Ambiguous("the request can be read in more than one way: " + "; or: ".join(
                 _deliberate.reading(one[0], stop) for one, stop in zip((mine, theirs), stops)))

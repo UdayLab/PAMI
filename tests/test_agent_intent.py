@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from PAMI.agent import PAMIAgent, Policy, _intent, _understand
+from PAMI.agent import PAMIAgent, Policy, _agent, _intent, _understand
 from test_agent_deliberate import Script, database, spec, step  # noqa: F401 - database is a fixture
 
 pytestmark = pytest.mark.pami_group("general")
@@ -150,6 +150,20 @@ def test_a_reading_that_the_user_has_corrected_is_not_accepted_again(tmp_path, d
     assert result.state == "COMPLETED" and result.spec["output"] == "closed" and len(asked) == 2
     told = [text for text in script.asked if "the user has read this specification" in text]
     assert told and all("exactly as many lines" in text for text in told)
+
+
+def test_the_user_settles_what_the_model_cannot(tmp_path, database, monkeypatch):  # noqa: F811
+    # the request has a number that no specification uses: the user is told so, and without a user the agent stops
+    text = "Which articles are bought together in at least 3 receipts within 9 weeks?"
+    one = spec("frequentPattern", minSup=3)
+    script = lambda: Script([one] * 6, [step("submit", one)] * 6)
+    result, asked = ask(tmp_path, database, script(), [True], request=text)
+    assert result.state == "COMPLETED" and len(asked) == 1
+    assert any(row["quote"] == "9" and row["status"] == "not expressed" for row in asked[0]["record"])
+    monkeypatch.setattr("sys.stdin", None)              # the function for the terminal, but no terminal
+    alone = PAMIAgent(provider=script(), policy=Policy(autonomy="semi"), confirm=_agent.terminalConfirm)
+    assert not alone._confirms()
+    assert not PAMIAgent(provider=script(), policy=Policy(autonomy="full"), confirm=lambda asked: True)._confirms()
 
 
 @pytest.mark.parametrize("autonomy, policy", [("full", {}), ("semi", {"confirm": False})])
