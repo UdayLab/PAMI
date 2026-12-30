@@ -42,7 +42,7 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
         frame. Each line of a file is ``ts<sep>term<sep>term...:degree<sep>degree...``, for example
         ``1<tab>a.UH<tab>b.UH:0.5<tab>0.25``; a term is ``item.term``, and the part after the last ``.`` is the
         linguistic term. The lines need not be sorted, but two lines with the same timestamp raise ValueError. Terms
-        with degree 0 are ignored, and a term written twice in a line keeps its larger degree. A data frame with the
+        with degree 0 are ignored. A data frame with the
         columns ``TS``, ``Transactions`` (lists of terms) and ``fuzzyValues`` (lists of degrees) is converted to
         these lines.
     minSup : int, float or str

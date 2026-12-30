@@ -23,7 +23,6 @@ class GFPCBitDFS(_GFPVerticalMiner):
         transaction whose items (e.g. locations such as ``Point(0 0)``) are separated by ``sep``; the format (csv,
         tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data frame has a column
         ``Transactions`` (or ``Patterns``) whose rows are lists of items or strings of items joined by ``sep``.
-        Duplicate items of a transaction are removed.
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
         separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the

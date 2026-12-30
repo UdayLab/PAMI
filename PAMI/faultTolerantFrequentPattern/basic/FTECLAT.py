@@ -48,7 +48,7 @@ class FTECLAT(_ab._faultTolerantFrequentPatterns):
     iFile : str, os.PathLike or pandas.DataFrame
         Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
         per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
-        as a string of items joined by ``sep``. Duplicate items of a transaction are counted once. The format of a
+        as a string of items joined by ``sep``. The format of a
         file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.
     minSup : int, float or str
         Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1] is a

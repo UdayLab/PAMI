@@ -397,7 +397,7 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
     :math:`X` is a weighted frequent regular pattern if :math:`ws(X) \geq WS` and :math:`per(X) \leq regularity`.
 
     The weighted support is not anti-monotone, since adding an item of large weight can raise the average weight.
-    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
+    Every line that holds an item is one transaction, and the lines are ordered by timestamp.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With the weights bread 0.6, milk 0.8, butter 0.9 and

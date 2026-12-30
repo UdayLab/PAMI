@@ -437,8 +437,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
     smallest of their supports as an internal minimum support, which increases as better patterns are found. The
     algorithm has the following steps.
 
-    1. *Preparation.* Every line is one transaction: empty lines are dropped, the repeated items of a line are
-       removed, and the transactions are sorted by timestamp.
+    1. *Preparation.* Every line that holds an item is one transaction, and the transactions are sorted by timestamp.
     2. *Stable items.* One scan computes the support and the largest lability of every item, and the items whose
        largest lability exceeds maxLa are removed, since :math:`maxla(Y) \geq maxla(X)` for every superset
        :math:`Y` of :math:`X`.

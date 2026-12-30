@@ -448,7 +448,7 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
     at the end of a transaction keep its timestamps, and every pattern is grown from the conditional tree of its
     suffix, in which the four measures are computed from ts-lists. The algorithm has the following steps.
 
-    1. *Preprocessing.* Every line is one transaction; repeated items of a line are dropped, and the transactions are
+    1. *Preprocessing.* Every line that holds an item is one transaction, and the transactions are
        ordered by timestamp (a stable sort), so that :math:`ts_{final}` is the timestamp of the last transaction.
     2. *Periodic-frequent items.* One scan computes the support and the periodicity of every item. The items with
        :math:`sup(\{i\}) < minSup` or :math:`per(\{i\}) > maxPer` are removed, since by anti-monotonicity no

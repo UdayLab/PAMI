@@ -200,30 +200,10 @@ def _plainItems(cell):
     return [item if type(item) is str else _toItem(item) for item in cell]
 
 
-def mergeRepeated(items, *values):
-    """
-    To merge the items that occur more than once in a transaction, whose values (such as utilities) are added
-
-    :return: the lists of distinct items and of their values, or the arguments themselves if no item is repeated
-    """
-    if len(set(items)) == len(items) or any(len(value) != len(items) for value in values):
-        return (items, *values)
-    place = {}
-    for item in items:
-        place.setdefault(item, len(place))
-    merged = [[0] * len(place) for _ in values]
-    for total, value in zip(merged, values):
-        for item, number in zip(items, value):
-            total[place[item]] += number
-    return (list(place), *merged)
-
-
-def fuzzyTransactions(transactions, degrees, sep, algorithm, repeated='larger'):
+def fuzzyTransactions(transactions, degrees, sep, algorithm):
     """
     To check the transactions of a fuzzy database: every fuzzy item needs one degree
 
-    :param repeated: 'larger' keeps the larger degree of a fuzzy item that a transaction lists twice, which is the union
-        of fuzzy sets; 'refuse' raises an error, for quantities that are no degrees
     :return: the lists of the transactions and of their degrees; the cells of a data frame may be strings
     """
     split = lambda cell: [part.strip() for part in cell.split(sep) if part.strip()] if isinstance(cell, str) else list(cell)
@@ -234,12 +214,7 @@ def fuzzyTransactions(transactions, degrees, sep, algorithm, repeated='larger'):
             raise ValueError(f"{algorithm}: transaction {number} has {len(items)} fuzzy items and {len(values)} values; "
                              "every item needs one")
         if len(set(items)) < len(items):
-            if repeated == 'refuse':
-                raise ValueError(f"{algorithm}: transaction {number} lists an item twice")
-            larger = {}
-            for item, value in zip(items, values):
-                larger[item] = max(larger.get(item, 0.0), float(value))
-            items, values = list(larger), list(larger.values())
+            raise ValueError(f"{algorithm}: transaction {number} lists an item more than once")
         allItems.append(items)
         allDegrees.append(values)
     return allItems, allDegrees
@@ -251,33 +226,11 @@ def itemLists(cells, sep):
             for cell in cells]
 
 
-def utilityLines(lines, sep='\t'):
-    """
-    To read the lines ``items:transactionUtility:utilities[:bounds]`` of a utility database so that no item occurs
-    twice in a transaction. The utilities of an item that is repeated are added, as are its bounds, which remain upper
-    bounds. Every other line is passed on unchanged.
-
-    :param lines: the lines, as str or, from a URL, as bytes
-    :param sep: separator of the values in a line. The default separator is tab space.
-    """
-    for line in lines:
-        text = line.decode('utf-8') if isinstance(line, bytes) else line
-        sections = text.strip().split(':')
-        items = [item.strip() for item in sections[0].split(sep) if item.strip()]
-        if len(set(items)) < len(items) and len(sections) > 2:
-            values = [[_toNumber(value) for value in section.split(sep) if value.strip()] for section in sections[2:]]
-            items, *values = mergeRepeated(items, *values)
-            text = ':'.join([sep.join(items), sections[1], *(sep.join(map(str, value)) for value in values)]) + '\n'
-            line = text.encode('utf-8') if isinstance(line, bytes) else text
-        yield line
-
-
 def plainInput(value):
     """
     To give the input of a miner the form in which every algorithm reads it. A path becomes a str. In a data frame,
     the items of ``Transactions``, and those of the frames of neighbours, weights and minimum supports, become str as
-    in a file, so that the items of two inputs match; the utilities of an item that is repeated in a transaction are
-    added. The frame of the user is never changed: a frame that needs a change is copied.
+    in a file, so that the items of two inputs match. The frame of the user is never changed: a frame that needs a change is copied.
     """
     if isinstance(value, _os.PathLike):
         return _os.fspath(value)
@@ -294,13 +247,6 @@ def plainInput(value):
             [_plainItems(cell) for cell in cells]
         if any(new is not old for new, old in zip(plain, cells)):
             frame = frame.assign(**{name: _pd.Series(plain, index=frame.index, dtype=object)})
-    if {'Transactions', 'Utilities'} <= names:
-        measures = [name for name in ('Utilities', 'PMUs', 'pmuString') if name in names]
-        rows = list(zip(*(frame[name].tolist() for name in ['Transactions', *measures])))
-        merged = [mergeRepeated(*row) if all(map(_isListLike, row)) else row for row in rows]
-        if any(new[0] is not old[0] for new, old in zip(merged, rows)):
-            for name, cells in zip(['Transactions', *measures], zip(*merged)):
-                frame = frame.assign(**{name: _pd.Series(list(cells), index=frame.index, dtype=object)})
     return frame
 
 

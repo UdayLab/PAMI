@@ -2388,12 +2388,7 @@ def test_fix_withExamples_leavesOutOnlyGTCP():
 
 
 @pytest.mark.parametrize("algorithm", _withExamples(_blankAlgorithms()))
-def test_fix_blankLines_skippedOrEmptyTransactions(_blankDatabases, tmp_path, algorithm):
-    from PAMI._families import FAMILIES
-    from PAMI.agent._profile import blankLinesAreTransactions
-    from PAMI.agent._registry import registry
-    entry = registry()[algorithm]
-    counted = blankLinesAreTransactions(FAMILIES[entry["family"]][1], entry["output"])
+def test_fix_blankLines_areSkipped(_blankDatabases, tmp_path, algorithm):
     for fraction in (False, True):
         try:
             original = _blankRun(algorithm, _blankDatabases, tmp_path, "orig", fraction)
@@ -2404,18 +2399,12 @@ def test_fix_blankLines_skippedOrEmptyTransactions(_blankDatabases, tmp_path, al
             continue
         found = {variant: _blankRun(algorithm, _blankDatabases, tmp_path, variant, fraction)
                  for variant in ("mid", "ws", "trail")}
-        if counted:
-            # an empty transaction, wherever it is and whatever white space it holds; with a count threshold it
-            # supports no pattern, with a proportion it counts in the number of transactions
-            assert found["mid"] == found["ws"] == found["trail"], fraction
-        else:
-            for variant, patterns in found.items():
-                assert patterns == original, (variant, fraction)
+        for variant, patterns in found.items():
+            assert patterns == original, (variant, fraction)
 
 
-def test_fix_blankLines_transactionalMinersCountThem(tmp_path):
-    # 40 transactions and a blank line: minSup = 0.15 is 0.15 * 41 = 6.15 transactions, so that the patterns are
-    # those of minSup = 7 without the blank line, whereas without it 0.15 * 40 = 6 transactions
+def test_fix_blankLines_areNotCountedInTheSize(tmp_path):
+    # 40 transactions and a blank line: minSup = 0.15 is 0.15 * 40 = 6 transactions with and without the blank line
     import contextlib
     import io
     from PAMI.extras.inputOutputExamples import databases
@@ -2435,7 +2424,7 @@ def test_fix_blankLines_transactionalMinersCountThem(tmp_path):
                 miner.mine()
             return {frozenset(k.split("\t")) if isinstance(k, str) else frozenset(k): v
                     for k, v in miner.getPatterns().items()}
-        assert patterns(blank, 0.15) == patterns(plain, 7) != patterns(plain, 0.15) == patterns(plain, 6), cls
+        assert patterns(blank, 0.15) == patterns(plain, 0.15) == patterns(plain, 6) != patterns(plain, 7), cls
 
 
 def test_fix_noBreakpointInPAMI():

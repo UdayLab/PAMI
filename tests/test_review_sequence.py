@@ -42,7 +42,7 @@ def _covering(miner):
 
 
 @pytest.mark.parametrize("ids", [(1, 2, 3, 4), (3, 0, 2, 1), (70, 5, 900, 6)])
-def test_the_numbers_of_the_graphs_do_not_matter(tmp_path, ids):
+def testTheNumbersOfTheGraphsDoNotMatter(tmp_path, ids):
     for seed in range(12):
         plain, other = _graphs(tmp_path / "a.txt", seed, range(4)), _graphs(tmp_path / "b.txt", seed, ids)
         assert _supports(GSpan(plain, 2)) == _supports(GSpan(other, 2))
@@ -54,14 +54,14 @@ def test_the_numbers_of_the_graphs_do_not_matter(tmp_path, ids):
         assert _covering(GTCP(plain, 2, 0.5, 0.5, 0.5)) == _covering(GTCP(other, 2, 0.5, 0.5, 0.5))
 
 
-def test_tkg_leaves_no_thread(tmp_path):
+def testTkgLeavesNoThread(tmp_path):
     before = threading.active_count()
     TKG(_graphs(tmp_path / "a.txt", 1, range(4)), 5).mine()
     assert threading.active_count() == before
     assert TKG(str(tmp_path / "a.txt"), 5).getSubgraphsList() == []
 
 
-def test_graphs_that_are_not_simple(tmp_path):
+def testGraphsThatAreNotSimple(tmp_path):
     path = tmp_path / "g.txt"
     path.write_text("t # 0\nv 0 1\nv 1 2\ne 0 1 1\ne 1 0 2\n")
     with pytest.raises(ValueError, match="different labels"):
@@ -75,7 +75,7 @@ def test_graphs_that_are_not_simple(tmp_path):
     assert len([p for p in miner.getPatterns() if len(p) == 1]) == 2     # 01 and 1 are two labels
 
 
-def test_exact_product_of_x(tmp_path):
+def testExactProductOfX(tmp_path):
     path = tmp_path / "s.txt"
     path.write_text("a\t-1\tb\t-1\n" * 7 + "a\t-1\n" * 93 + "b\t-1\n" * 93)
     miner = MMSBprefixSpan(str(path), 1, 0.07)
@@ -84,7 +84,7 @@ def test_exact_product_of_x(tmp_path):
     assert constraints.check(MMSBprefixSpan, iFile=str(path), minSup=1, X=0)["X"] == 0
 
 
-def test_save_keeps_the_items(tmp_path):
+def testSaveKeepsTheItems(tmp_path):
     (tmp_path / "s.txt").write_text("O'Brien\t-1\tx,y\t[z]\t-1\n" * 2)
     miner = PrefixSpan(str(tmp_path / "s.txt"), 2)
     miner.mine()
@@ -93,7 +93,7 @@ def test_save_keeps_the_items(tmp_path):
     assert {"O'Brien", "x,y", "[z]"} <= tokens and not any(token.startswith(" ") for token in tokens)
 
 
-def test_int_items_in_a_frame():
+def testIntItemsInAFrame():
     for first, second in ((1, 2), ("1", "2")):
         miner = SPADE(pd.DataFrame({"tid": [1, 1, 2, 2], "Transactions": [first, second, first, second]}), 2)
         miner.mine()
@@ -129,7 +129,7 @@ def _bruteForce(database, minSup, items="abc", longest=6):
 
 
 @pytest.mark.parametrize("algorithm", [PrefixSpan, PrefixSpanPlus, GSP, SPAM, SPADE, SPADEPlus, bitSPADE])
-def test_faster_miners_agree_with_the_definition(tmp_path, algorithm):
+def testFasterMinersAgreeWithTheDefinition(tmp_path, algorithm):
     for seed in range(8):
         choose = random.Random(seed)
         database = [[sorted(choose.sample("abc", choose.randint(1, 3))) for _ in range(choose.randint(1, 4))]
