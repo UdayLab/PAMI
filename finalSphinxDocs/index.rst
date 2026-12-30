@@ -4,8 +4,8 @@
 
    <div class="pami-hero">
 
-PAMI: Pattern Mining in Python
-==============================
+PAMI Agent-AI: From Data to Discovery
+=====================================
 
 .. rst-class:: lead
 
@@ -17,9 +17,9 @@ PAMI: Pattern Mining in Python
 
    </div>
 
-.. image:: ../images/pamiBanner.jpg
+.. image:: ../images/newBanner_v2.png
    :width: 100%
-   :alt: PAMI Agent-AI: pattern mining in Python
+   :alt: PAMI Agent-AI: From Data to Discovery. A robot genie in a magician's dress with the letters KDD holds the wand PAMI and asks a data scientist beside a database: What's your wish? 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Four steps: plan, approve, mine, explain.
 
 .. code-block:: console
 

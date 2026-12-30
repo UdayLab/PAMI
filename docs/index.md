@@ -1,11 +1,15 @@
 ---
 hide: [navigation, toc]
-title: PAMI Agent-AI
+title: From Data to Discovery
 ---
+
+![PAMI Agent-AI: From Data to Discovery. A robot genie in a magician's dress with the letters KDD holds the wand PAMI and asks a data scientist beside a database: What's your wish? 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Four steps: plan, approve, mine, explain.](img/readme/newBanner_v2.png)
 
 <div class="pami-hero" markdown>
 
-# Find the patterns in your data. Just ask.
+# PAMI Agent-AI: From Data to Discovery
+
+**Find the patterns in your data. Just ask.**
 
 PAMI is a free Python library with 158 algorithms that find what occurs together in data: on receipts, in sensors, on maps, in networks. **PAMI Agent-AI** adds an agent and a conversation, so that you can begin with a question instead of an algorithm.
 
