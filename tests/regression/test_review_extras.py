@@ -1,4 +1,5 @@
 """Faults found by the review of December 2026 in the converters, statistics and neighbour finders."""
+import importlib
 import pandas as pd
 import pytest
 
@@ -12,7 +13,6 @@ from PAMI.extras.dbStats.TransactionalDatabase import TransactionalDatabase
 from PAMI.extras.dbStats.UncertainTransactionalDatabase import UncertainTransactionalDatabase
 from PAMI.extras.dbStats.UtilityDatabase import UtilityDatabase
 from PAMI.extras.neighbours.FindNeighboursUsingEuclidean import FindNeighboursUsingEuclidean
-from PAMI.extras.neighbours.FindNeighboursUsingGeodesic import FindNeighboursUsingGeodesic
 from PAMI.extras.stats.sequentialDatabase import sequentialDatabase
 from PAMI.extras.stats.TransactionalDatabase import TransactionalDatabase as OtherTransactionalDatabase
 from PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth import FCPGrowth
@@ -68,8 +68,12 @@ def test_sparse_frame_with_a_missing_value():
     assert read("t.txt") == "a\n"
 
 
-@pytest.mark.parametrize("finder", [FindNeighboursUsingEuclidean, FindNeighboursUsingGeodesic])
+@pytest.mark.parametrize("finder", ["Euclidean", "Geodesic"])
 @pytest.mark.parametrize("stamps", [False, True])
+    if finder == "Geodesic":
+        pytest.importorskip("geopy")
+    module = importlib.import_module("PAMI.extras.neighbours.FindNeighboursUsing" + finder)
+    finder = getattr(module, "FindNeighboursUsing" + finder)
 def test_neighbours_with_and_without_time_stamps(finder, stamps):
     lines = ["Point(0 0)\tPoint(0 1)", "Point(0 2)"]
     write("db.txt", "".join((f"{k}\t" if stamps else "") + line + "\n" for k, line in enumerate(lines, 1)))
