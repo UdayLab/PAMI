@@ -45,6 +45,11 @@ dependencies:
   - cxx-compiler
   # extra: agent (Claude as the language model of PAMI.agent)
   - anthropic
+  # extra: database (PAMI.agent.DatabaseSource)
+  - sqlalchemy>=2
+  - psycopg
+  - pymysql
+  - pymongo
   # extra: docs
   - sphinx
   - pydata-sphinx-theme

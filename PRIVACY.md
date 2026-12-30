@@ -37,6 +37,8 @@ Data leaves your machine only in the following cases, each of which you start yo
 The search for language models (`python -m PAMI.assistant.find`, and the choice of a model in the chats) asks the usual
 ports of your own computer only and sends nothing to another one.
 
+If PAMI.agent mines a company database (`DatabaseSource`), it may also send the names of the tables and columns, their types, the keys and the numbers of rows to the model, so that the model can plan what to read. For a remote model, it asks before this in every run.
+
 The rows of a database are never sent to a language model by PAMI.agent, PAMI.chat or PAMI.gui. Note, however, that your request in natural
 language is sent as you wrote it, so that anything confidential that you write in it reaches the provider. With the
 `LocalProvider` of PAMI.agent, or the default local model of PAMI.assistant, no text leaves your machine. PAMI.agent, PAMI.chat

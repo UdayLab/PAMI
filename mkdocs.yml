@@ -70,6 +70,7 @@ nav:
           - 🎯 Master - in Python: agent/python.md
           - 🔬 Expert - build with it: agent/build.md
       - For everyone:
+          - 🗄️ Mine a company database: agent/database.md
           - 🧭 Search and explain patterns: agent/meaning.md
           - 🔍 Studies and comparisons: agent/studies.md
           - 🎓 Learn and teach: agent/learn.md
