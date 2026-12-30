@@ -177,6 +177,15 @@ def testARepeatedItemInADataFrame():
         PFPGrowth(frame, 1, 2).mine()
 
 
+def testAnUnreadableUrlIsLeftToTheMiner(tmp_path, monkeypatch):
+    monkeypatch.setattr(rules.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(rules._dbIO, "openUrl", lambda url, sep: io.BytesIO(b"\x80\x04pickle\n"))
+    url = "http://127.0.0.1:9/d.pickle"
+    with rules.checkedDatabase(url, "\t", "items", False, "parallelFPGrowth") as checked:
+        assert checked == url
+    assert not list(tmp_path.iterdir())
+
+
 def testNoTemporaryFileIsLeft(tmp_path, monkeypatch):
     folder = tmp_path / "temporary"
     folder.mkdir()
