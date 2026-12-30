@@ -1595,8 +1595,7 @@ def _javaQuote(sep):
 def _sqlItemsFrame(spark, path, sep):
     """
     Text database as a DataFrame with one column items (array<string>): every line is split at sep in the JVM, the
-    items are trimmed, and empty items and duplicates are dropped, as _parseLine does in Python. An empty
-    transaction stays: it holds no item, but it counts for a minSup that is a proportion of the database.
+    items are trimmed, and empty items and duplicates are dropped, as _parseLine does in Python.
     """
     from pyspark.sql import functions as F
     line = F.regexp_replace('value', '^\\s+|\\s+$', '')
@@ -3378,6 +3377,12 @@ class ADFPGrowth(_frequentPatterns):
         import uuid as _uuid
         seconds = self._timeout if timeout is _UNSET else _timeoutSeconds(timeout)
         memory = self._memoryLimitMB if memoryLimitMB is _UNSET else _memoryLimit(memoryLimitMB)
+        try:                                    # imported here: the module itself is shipped without PAMI
+            from PAMI._transactionRules import checkOnly
+        except ImportError:
+            pass
+        else:
+            checkOnly(self._iFile, self._sep, 'items', False, 'ADFPGrowth')
         sc = self._getSparkContext()
         group = 'ADFPGrowth-%s' % _uuid.uuid4().hex
         prevGroup = sc.getLocalProperty('spark.jobGroup.id')
@@ -3424,7 +3429,7 @@ class ADFPGrowth(_frequentPatterns):
             # ---- stages 0 and 1 in Spark SQL: read, split and deduplicate in the JVM; one aggregation job counts
             # the items and the transactions (Python does not touch the data)
             t = _time.time()
-            txFrame = self._itemsFrame(sc, spark)
+            txFrame = self._itemsFrame(sc, spark).where('size(items) > 0')   # an empty transaction is none
             if not (self._arrowScans or self._arrowShuffle):
                 # read again only by the conversion to an RDD; with the columnar stages the frame is read twice
                 # (item scan and ranking), which is cheaper in the JVM than building a cache of string arrays
@@ -3444,7 +3449,7 @@ class ADFPGrowth(_frequentPatterns):
         else:
             # ---- stage 0: read
             t = _time.time()
-            transactions = self._readTransactions(sc).persist(_StorageLevel.MEMORY_AND_DISK)
+            transactions = self._readTransactions(sc).filter(len).persist(_StorageLevel.MEMORY_AND_DISK)
             self._dbSize = transactions.count()
             if self._dbSize == 0:
                 raise ValueError("The input database is empty")

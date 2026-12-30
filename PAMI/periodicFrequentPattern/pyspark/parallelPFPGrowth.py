@@ -687,7 +687,7 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
             sep = self._sep
             # a pattern is a set of items, so an item repeated within a transaction counts once
             data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-                lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
+                lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 1) \
                 .map(lambda x: [x[0], *dict.fromkeys(x[1:])])
             data.cache()
             self._numTrans = sc.broadcast(data.count())

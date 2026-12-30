@@ -59,6 +59,11 @@ TEMPORAL = frozenset({
 _BIT_VECTOR_MINERS = frozenset({"gdscuGPPMiner", "cpucuGPPMiner"})
 
 
+# a miner on Spark outside the packages pyspark, and the extensions of the text files that Spark reads
+_SPARK_MINERS = frozenset({"parallelPFPGrowth"})
+_TEXT_EXTENSIONS = frozenset({"", ".csv", ".tsv", ".txt", ".dat", ".tab"})
+
+
 class EmptyTransactionWarning(UserWarning):
     """The database has transactions without items, which are not part of it."""
 
@@ -91,6 +96,10 @@ def layoutOf(miner):
                 layout = "sections"
             return layout, parts[1] in TEMPORAL
     return None, False
+
+
+def _usesSpark(miner):
+    return any(".pyspark." in cls.__module__ or cls.__name__ in _SPARK_MINERS for cls in type(miner).__mro__)
 
 
 def _fields(text, sep):
@@ -292,6 +301,25 @@ def checkedDatabase(source, sep, layout, temporal, algorithm):
             os.unlink(copy)
 
 
+def checkOnly(source, sep, layout, temporal, algorithm):
+    """Apply the rules for a miner that runs on Spark. It skips the empty transactions itself, since the computers of a
+    cluster cannot read a temporary copy. The check covers text files and tables with a column ``Transactions``; the other
+    inputs, such as a table with one row per item, hold an item of a transaction once or are read as sets."""
+    if isinstance(source, str):
+        extension = os.path.splitext(source.split("?")[0])[1].lower()
+        reader = {".parquet": pd.read_parquet, ".feather": pd.read_feather}.get(extension)
+        if reader and os.path.isfile(source):
+            with contextlib.suppress(Exception):                 # another layout; the miner reads it
+                source = reader(source, columns=["Transactions"])
+        elif extension in _TEXT_EXTENSIONS:
+            with checkedDatabase(source, sep, layout, temporal, algorithm):
+                return
+    if isinstance(source, pd.DataFrame) and "Transactions" in source.columns:
+        findings = _Findings(algorithm, "the table", "row")
+        _checkedFrame(source[["Transactions"]].rename(columns=str), sep, "items", False, findings)
+        findings.report()
+
+
 @contextlib.contextmanager
 def applied(miner):
     """Give a miner the checked database for one run of ``mine()``."""
@@ -301,6 +329,10 @@ def applied(miner):
         yield
         return
     sep = miner.__dict__.get("_databaseSep", "\t")
+    if _usesSpark(miner):
+        checkOnly(source, sep, layout, temporal, type(miner).__name__)
+        yield
+        return
     with checkedDatabase(source, sep, layout, temporal, type(miner).__name__) as checked:
         names = []
         if checked is not source:

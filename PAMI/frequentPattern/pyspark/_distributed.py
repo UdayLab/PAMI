@@ -1584,7 +1584,7 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
         # ---- stage 0: read
         t = _time.time()
         self._describe(sc, "read the database")
-        transactions = self._readTransactions(sc).persist(_StorageLevel.MEMORY_AND_DISK)
+        transactions = self._readTransactions(sc).filter(len).persist(_StorageLevel.MEMORY_AND_DISK)
         self._dbSize = self._lno = transactions.count()
         minSup = self._convert(self._minSupInput)
         self._minSup = minSup
