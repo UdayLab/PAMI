@@ -15,25 +15,32 @@
 <filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
 
-<!-- the data scientist -->
+<!-- the data scientist: legs, trunk, head; the arms follow with the database -->
 <g stroke-linecap="round" stroke-linejoin="round">
-<ellipse cx="236" cy="590" rx="140" ry="14" fill="#050a35" fill-opacity=".45"/>
-<path d="M196 520L192 566M268 520L274 566" stroke="#27327f" stroke-width="42"/>
-<path d="M168 590h42M264 590h42" stroke="#10163f" stroke-width="18"/>
-<path d="M150 420q4-46 52-52h66q48 6 52 52l10 134q-94 18-188 0z" fill="url(#coat)"/>
-<path d="M208 368l28 62 28-62z" fill="#2f6bff"/><path d="M208 368l-16 20 34 60 10-18zM264 368l16 20-34 60-10-18z" fill="#fff" stroke="#a9bbec" stroke-width="2"/>
-<path d="M236 448v112" stroke="#a9bbec" stroke-width="3"/>
-<g><rect x="164" y="462" width="52" height="42" rx="6" fill="#17145e"/><path d="M174 496v-10M186 496v-18M198 496v-14M208 496v-24" stroke="#6fe9ff" stroke-width="5"/></g>
-<rect x="219" y="340" width="34" height="44" rx="15" fill="#dc9c6d"/>
-<circle cx="165" cy="292" r="12" fill="#e5a878"/><circle cx="307" cy="292" r="12" fill="#e5a878"/>
-<path d="M168 280q0-66 68-66t68 66v18q0 62-68 62t-68-62z" fill="url(#skin)"/>
-<path d="M162 284q-14-84 70-92 40-6 60 16 32 14 18 76-10-30-28-42-50 14-94-4-18 18-26 46z" fill="#33204d"/>
-<path d="M196 214q30-14 58-8" stroke="#5a3d80" stroke-width="6"/>
-<g stroke="#17145e" stroke-width="5"><circle cx="214" cy="292" r="21" fill="#fff" fill-opacity=".35"/><circle cx="266" cy="292" r="21" fill="#fff" fill-opacity=".35"/><path d="M235 290q5-5 10 0"/></g>
-<circle cx="220" cy="293" r="6.500" fill="#17145e"/><circle cx="272" cy="293" r="6.500" fill="#17145e"/><circle cx="222" cy="290" r="2" fill="#fff"/><circle cx="274" cy="290" r="2" fill="#fff"/>
-<path d="M202 262q12-8 24-2M256 260q12-6 24 2" stroke="#33204d" stroke-width="5"/>
-<path d="M218 326q24 24 48-2-24 6-48 2z" fill="#fff" stroke="#a04a3c" stroke-width="3"/><path d="M243 302q5 7-2 9" stroke="#b97748" stroke-width="3"/>
-</g>
+<ellipse cx="236" cy="592" rx="130" ry="12" fill="#050a35" fill-opacity=".45"/>
+<path d="M196 500h38l-4 80h-30zM240 500h38l-6 80h-30z" fill="#2b3790"/>
+<path d="M200 578h31v14h-46q0-12 15-14zM241 578h31q15 2 15 14h-46z" fill="#fff" stroke="#8fa0de" stroke-width="2"/><path d="M185 592h46M241 592h46" stroke="#ff4fa8" stroke-width="5"/>
+<!-- far arm, behind the trunk -->
+<path d="M284 382Q334 404 352 446L396 462" stroke="#a9bbec" stroke-width="38"/><path d="M284 382Q334 404 352 446L396 462" stroke="#cfdbfa" stroke-width="33"/>
+<!-- shirt, tie, coat -->
+<path d="M196 352h80l6 170h-92z" fill="#4a86ff"/><path d="M236 366l-9 11 5 9-7 58 11 13 11-13-7-58 5-9z" fill="#ff4fa8"/>
+<path d="M204 346q-42 8-48 48l-16 152q30 12 68 10l10-108-14-102zM268 346q42 8 48 48l12 150q-30 14-66 12l-8-108 14-102z" fill="url(#coat)" stroke="#a9bbec" stroke-width="2"/>
+<path d="M204 346l-14 34 14 8-6 12 20 48 8-54zM268 346l14 34-14 8 6 12-20 48-8-54z" fill="#fff" stroke="#a9bbec" stroke-width="2"/>
+<path d="M158 484h36v30q-18 8-36 0z" fill="#e6eeff" stroke="#a9bbec" stroke-width="2"/>
+<path d="M168 430v24M178 426v28" stroke="#2f6bff" stroke-width="5"/><path d="M160 440h28v24h-28z" fill="#fff" stroke="#a9bbec" stroke-width="2"/>
+<!-- neck and head -->
+<path d="M218 322h36v30q-18 18-36 0z" fill="#d1915f"/>
+<g transform="translate(35.400 53) scale(.85)">
+<circle cx="165" cy="292" r="13" fill="#e5a878"/><circle cx="307" cy="292" r="13" fill="#e5a878"/>
+<path d="M168 280q0-66 68-66t68 66v14q0 40-26 58-20 14-42 14t-42-14q-26-18-26-58z" fill="url(#skin)"/>
+<path d="M163 292q-20-84 54-104 30-10 52 6 52 4 44 72-2 14-4 26-8-14-10-34-34 2-62-18-22 22-56 22-14 12-18 30z" fill="#33204d"/>
+<path d="M196 214q26-18 54-10M262 206q22 4 32 22" stroke="#5a3d80" stroke-width="6"/>
+<g stroke="#17145e" stroke-width="5"><circle cx="212" cy="294" r="21" fill="#fff" fill-opacity=".55"/><circle cx="266" cy="294" r="21" fill="#fff" fill-opacity=".55"/><path d="M233 291q6-5 12 0M191 290l-20-4M287 290l16-4"/></g>
+<circle cx="219" cy="295" r="7" fill="#17145e"/><circle cx="273" cy="295" r="7" fill="#17145e"/><circle cx="221.500" cy="292" r="2.500" fill="#fff"/><circle cx="275.500" cy="292" r="2.500" fill="#fff"/>
+<path d="M198 264q12-9 26-3M256 260q14-6 24 3" stroke="#33204d" stroke-width="5"/>
+<path d="M214 328q26 30 52-2-26 7-52 2z" fill="#fff" stroke="#8f3b35" stroke-width="3.500"/><path d="M243 304q7 9-3 11" stroke="#b97748" stroke-width="3.500"/>
+<path d="M196 322q6 4 10 0M274 320q6 4 10 0" stroke="#e58a77" stroke-width="5" stroke-opacity=".6"/>
+</g></g>
 
 <!-- knowledge rises from the disk -->
 <circle cx="500" cy="268" r="92" fill="url(#halo)"/>
@@ -42,24 +49,26 @@
 <g fill="#7df3ff"><circle cx="446" cy="372" r="4"/><circle cx="556" cy="352" r="5"/><circle cx="470" cy="344" r="3"/><circle cx="532" cy="334" r="3.500"/><circle cx="578" cy="378" r="3"/></g>
 
 <!-- the database, with the data scientist's hands -->
-<g>
-<path d="M318 418Q372 452 414 452" stroke="#c3d2f7" stroke-width="42" stroke-linecap="round"/>
+<g stroke-linejoin="round">
+<clipPath id="can"><path d="M412 420v112a88 25 0 0 0 176 0V420z"/></clipPath>
 <path d="M412 420v112a88 25 0 0 0 176 0V420z" fill="url(#disk)"/>
-<path d="M412 458a88 25 0 0 0 176 0M412 496a88 25 0 0 0 176 0" stroke="#0f3fae" stroke-width="5"/>
-<ellipse cx="500" cy="420" rx="88" ry="25" fill="#c9f8ff" stroke="#0f3fae" stroke-width="3"/>
-<g fill="#fff"><circle cx="560" cy="462" r="5"/><circle cx="560" cy="500" r="5"/><circle cx="560" cy="536" r="5"/></g>
-<g stroke="#0f3fae" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"><path d="M440 486h40M440 524h56"/></g>
-<path d="M306 446Q330 556 428 556" stroke="url(#coat)" stroke-width="44" stroke-linecap="round"/>
-<path d="M306 446Q330 556 428 556" stroke="#a9bbec" stroke-width="2" transform="translate(-3 -21)" stroke-opacity=".7"/>
-<g fill="url(#skin)" stroke="#b97748" stroke-width="2.500">
-<path d="M428 540q36-10 66 8 14 10 2 18-34 16-66 8z"/>
-<path d="M404 434q14-10 26 0l14 14q6 10-6 14-20 10-36 4z"/></g>
-<path d="M470 548l22 8M464 558l24 5M424 446l12 10" stroke="#b97748" stroke-width="2.500" stroke-linecap="round"/>
+<g clip-path="url(#can)"><path d="M412 458a88 25 0 0 0 176 0M412 496a88 25 0 0 0 176 0" stroke="#0f3fae" stroke-width="5"/><path d="M412 463a88 25 0 0 0 176 0M412 501a88 25 0 0 0 176 0" stroke="#c9f8ff" stroke-opacity=".6" stroke-width="2.500"/></g>
+<ellipse cx="500" cy="420" rx="88" ry="25" fill="#c9f8ff" stroke="#0f3fae" stroke-width="3"/><ellipse cx="500" cy="420" rx="62" ry="16" fill="#fff" fill-opacity=".55"/>
+<g fill="#fff"><circle cx="562" cy="462" r="5"/><circle cx="562" cy="500" r="5"/><circle cx="562" cy="536" r="5"/></g>
+<!-- far hand: the palm is behind the disk, the fingers lie on its side -->
+<path d="M374 440l13 5-9 36-14-6z" fill="#4a86ff" stroke="#2558c8" stroke-width="2"/><path d="M384 452l22-10q10 28 2 64l-20-14z" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="402" y="444" width="42" height="16" rx="8" transform="rotate(6 402 444)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="401" y="459" width="48" height="16" rx="8" transform="rotate(6 401 459)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="401" y="474" width="46" height="16" rx="8" transform="rotate(6 401 474)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="403" y="489" width="38" height="16" rx="8" transform="rotate(6 403 489)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/>
+<!-- near arm: upper arm, elbow, forearm, cuff -->
+<path d="M302 392Q330 452 330 520Q352 562 404 566" stroke="#a9bbec" stroke-width="44" stroke-linecap="round"/><path d="M302 392Q330 452 330 520Q352 562 404 566" stroke="#f2f6ff" stroke-width="39" stroke-linecap="round"/>
+<path d="M318 520q14 4 26-4M328 540q12-2 18-14" stroke="#a9bbec" stroke-width="2.500" stroke-linecap="round"/>
+<path d="M404 545l16 1v43l-18-1z" fill="#4a86ff" stroke="#2558c8" stroke-width="2"/>
+<!-- near hand: the palm carries the disk from below, the fingers come up in front -->
+<path d="M420 550q18-6 34 6h58q14 2 14 14 0 18-24 20h-52q-20 2-30-4z" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="452" y="532" width="17" height="42" rx="8.500" transform="rotate(-7 460 574)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="470" y="529" width="17" height="46" rx="8.500" transform="rotate(-2 478 575)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="488" y="530" width="17" height="45" rx="8.500" transform="rotate(3 496 575)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><rect x="506" y="535" width="17" height="40" rx="8.500" transform="rotate(8 514 575)" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/>
+<path d="M420 556q2-22 14-30 12-4 12 8-2 16-10 28z" fill="url(#skin)" stroke="#a9683a" stroke-width="2.200"/><g fill="#ffe6d2"><rect x="434" y="452" width="8" height="8" rx="4"/><rect x="439" y="468" width="8" height="8" rx="4"/><rect x="437" y="483" width="8" height="8" rx="4"/><rect x="431" y="496" width="8" height="8" rx="4"/><rect x="451.5" y="535" width="8" height="8" rx="4"/><rect x="473" y="532" width="8" height="8" rx="4"/><rect x="494" y="533" width="8" height="8" rx="4"/><rect x="516" y="539" width="8" height="8" rx="4"/></g>
 </g>
 
 <!-- the motion of the wand: it turns around the disk -->
-<g filter="url(#glow)" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"><path d="M604 436A116 38 0 0 1 392 434" stroke="#ff9bf0"/><path d="M388 408A116 38 0 0 1 470 380" stroke="#ffe27a"/>
-<path d="M408 446l-17-13-8 20" stroke="#ff9bf0"/><path d="M455 370l17 10-13 15" stroke="#ffe27a"/></g>
+<g filter="url(#glow)" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"><path d="M606 440A118 38 0 0 1 478 466" stroke="#ff9bf0"/><path d="M394 404A118 38 0 0 1 470 380" stroke="#ffe27a"/>
+<path d="M494 453l-18 13 16 14" stroke="#ff9bf0"/><path d="M455 370l17 10-13 15" stroke="#ffe27a"/></g>
 
 <!-- the genie: lamp, tail, cape, body -->
 <g stroke-linejoin="round" stroke-linecap="round">
@@ -72,10 +81,10 @@
 <path d="M812 388q-4 72 28 98 36 16 72 0 34-26 30-98-64-34-130 0z" fill="url(#suit)"/>
 <path d="M850 380l26 52 28-52z" fill="#fff"/><path d="M850 380l-8 14 33 42M904 380l8 14-35 42" stroke="#6f69e0" stroke-width="4"/>
 <g fill="#ffd54f"><circle cx="876" cy="410" r="3.500"/></g>
-<text x="874" y="473" text-anchor="middle" font-size="37" font-weight="900" letter-spacing="2" fill="#ffd54f">KDD</text>
+<text x="866" y="466" text-anchor="middle" font-size="32" font-weight="900" letter-spacing="2" fill="#ffd54f">KDD</text>
 <path d="M816 480q60 30 122 0l-4 18q-58 24-114 0z" fill="url(#gold)"/>
 <path d="M934 400q62 10 56 64t-52 22" stroke="#15124d" stroke-width="38"/><path d="M934 400q62 10 56 64t-52 22" stroke="#2f2c86" stroke-width="32"/>
-<circle cx="934" cy="484" r="19" fill="url(#shell)" stroke="#8fa0de" stroke-width="2"/><!-- head and hat -->
+<path d="M950 470q-20-8-32 6l2 24q18 10 32-4z" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="900" y="474" width="30" height="11" rx="5.500" transform="rotate(-8 900 474)" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="897" y="484" width="30" height="11" rx="5.500" transform="rotate(-8 897 484)" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="899" y="494" width="30" height="11" rx="5.500" transform="rotate(-8 899 494)" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="904" y="504" width="30" height="11" rx="5.500" transform="rotate(-8 904 504)" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><!-- head and hat -->
 <path d="M830 378l-28-32 40 12h72l40-12-28 32-49 14z" fill="#5a1fc4" stroke="#7a74ff" stroke-width="2"/><rect x="856" y="350" width="44" height="32" rx="8" fill="#17145e"/><path d="M858 366h40" stroke="#5ff1ff" stroke-width="4"/>
 <rect x="790" y="256" width="24" height="60" rx="12" fill="#35a7ff"/><rect x="942" y="256" width="24" height="60" rx="12" fill="#35a7ff"/>
 <rect x="802" y="222" width="152" height="138" rx="58" fill="url(#shell)"/>
@@ -93,7 +102,7 @@
 <rect x="0" y="-17" width="216" height="34" rx="10" fill="#17123f" stroke="#a9a4ff" stroke-width="2.500"/><rect x="0" y="-17" width="26" height="34" rx="8" fill="#fff"/><rect x="190" y="-17" width="26" height="34" rx="8" fill="#fff"/>
 <text x="86" y="10" text-anchor="middle" font-size="29" font-weight="900" letter-spacing="3" fill="#ffe27a">PAMI</text>
 </g>
-<g><circle cx="722" cy="368" r="25" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.500"/><path d="M706 360q14-7 28-1M706 370q14-6 28 0M709 380q12-4 22 0" stroke="#8fa0de" stroke-width="3" stroke-linecap="round"/></g>
+<g transform="translate(722 366) rotate(-17)"><path d="M-22 14q-4 18 12 24h20q16-6 12-24z" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="-27" y="-20" width="13" height="42" rx="6.500" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="-14" y="-23" width="13" height="47" rx="6.500" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="-1" y="-23" width="13" height="47" rx="6.500" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="12" y="-20" width="13" height="42" rx="6.500" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/><rect x="-30" y="16" width="40" height="13" rx="6.500" transform="rotate(-6)" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.200"/></g>
 <path d="M566 412l7-24 7 24 24 7-24 7-7 24-7-24-24-7z" fill="#fff" filter="url(#glow)" transform="translate(-6 -6)"/>
 
 <!-- the bulb of knowledge: its filament is a pattern lattice -->
