@@ -92,12 +92,20 @@ def test_wrong_addresses(url):
 
 def test_colab(monkeypatch):
     asked = []
-    output = types.SimpleNamespace(eval_js=lambda code: asked.append(code) or "https://abc-8000-colab.googleusercontent.com/")
+    output = types.SimpleNamespace(eval_js=lambda code: asked.append(code) or "https://8000-m-s-abc-b.us-central1.prod.r.colab.dev")
     colab = types.ModuleType("google.colab")
     colab.output = output
     monkeypatch.setitem(sys.modules, "google", types.ModuleType("google"))
     monkeypatch.setitem(sys.modules, "google.colab", colab)
     gui = show()
     assert asked == [f"google.colab.kernel.proxyPort({gui._server.server_address[1]}, {{'cache': false}})"]
-    status, _, policy = call(gui, "GET", "/", Host="abc-8000-colab.googleusercontent.com")
-    assert status == 200 and policy.partition("frame-ancestors ")[2] == _notebook._COLAB
+    internal = "m-s-abc.us-central1-b.c.codatalab-user-runtimes.internal"          # what the proxy of Colab sends
+    for host in ("8000-m-s-abc-b.us-central1.prod.r.colab.dev", internal + ":8007"):
+        status, _, policy = call(gui, "GET", "/", Host=host)
+        assert status == 200 and policy.partition("frame-ancestors ")[2] == _notebook._COLAB
+    assert call(gui, "GET", "/", Host=internal + ".evil.example")[0] == 403
+    assert call(gui, "GET", "/api/state", Host=internal)[0] == 401                 # the token is still required
+
+
+def test_the_internal_names_of_colab_are_refused_elsewhere():
+    assert call(show(), "GET", "/", Host="m-s-abc.us-central1-b.c.codatalab-user-runtimes.internal")[0] == 403

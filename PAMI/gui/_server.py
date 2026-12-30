@@ -111,6 +111,7 @@ class Server(ThreadingHTTPServer):
         self.download = _Download(self.models)
         self.maxUpload = maxUploadMB * 2 ** 20
         self.hosts = {"127.0.0.1", "localhost"}                        # any port, for a tunnel of ssh
+        self.hostSuffix = None                                         # of the internal names that a proxy may use
         self.frames = "'none'"                                         # the pages that may show this one in a frame
         self.closed = False
         self._keys, self._keyLock = {}, threading.Lock()
@@ -190,7 +191,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._unread = int(length) if length.isascii() and length.isdigit() else 0
         try:
             host = urlsplit("//" + (self.headers.get("Host") or "")).hostname
-            if host not in self.server.hosts:
+            suffix = self.server.hostSuffix
+            if host not in self.server.hosts and not (host and suffix and host.endswith(suffix)):
                 raise _Refused(403, "this address is not allowed")
             address = urlsplit(self.path)
             if self.command == "GET" and address.path in _STATIC:
