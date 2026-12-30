@@ -159,3 +159,47 @@ def testSavedPatternsKeepItemsWithASpace(load, tmp_path, module, arguments):
     saved = [line.split(":")[0].split("\t") for line in (tmp_path / "patterns.txt").read_text().splitlines()]
     assert {frozenset(item.strip() for item in line) for line in saved} == {
         frozenset(["whole milk"]), frozenset(["bread"]), frozenset(["whole milk", "bread"])}
+
+
+@pytest.mark.parametrize("module", TIMED)
+def testOneTimeHoldsForAllItemsOfALine(load, tmp_path, module):
+    def patterns(name, lines):
+        path = tmp_path / name
+        path.write_text("\n".join(lines) + "\n")
+        found = mined(load(module)(str(path), 1))[0]
+        return {frozenset(key.split("\t") if isinstance(key, str) else key): round(float(value), 6)
+                for key, value in found.items()}
+    one = patterns("one", ["2:f\te:0.6\t0.8", "2:f\te:0.7\t0.5", "3:f:1"])
+    assert one == patterns("each", ["2\t2:f\te:0.6\t0.8", "2\t2:f\te:0.7\t0.5", "3:f:1"])
+    assert one == {frozenset(["(2,f)"]): 1.3, frozenset(["(2,e)"]): 1.3, frozenset(["(2,f)", "(2,e)"]): 1.1,
+                   frozenset(["(3,f)"]): 1}
+    with pytest.raises(PAMI.RepeatedItemError, match="line 1"):
+        patterns("twice", ["2:f\te\tf:0.6\t0.8\t0.4"])
+    with pytest.raises(ValueError, match="2 times and 3 items"):
+        patterns("wrong", ["2\t3:f\te\tg:0.6\t0.8\t0.4"])
+
+
+def testTheCertificateOfALineWithOneTime(tmp_path):
+    from PAMI.agent import certifyResult
+    from PAMI.fuzzyPartialPeriodicPatterns.basic.F3PMiner import F3PMiner
+    database = written(tmp_path, "fuzzyTimeSections")
+    patterns, _ = mined(F3PMiner(database, 4))
+    assert any("\t" in key.strip() for key in patterns)
+    name = "PAMI.fuzzyPartialPeriodicPatterns.basic.F3PMiner.F3PMiner"
+    assert certifyResult(patterns, name, database, {"minSup": 4})["status"] == "certified"
+    wrong = {key: value + "1" for key, value in patterns.items()}
+    assert certifyResult(wrong, name, database, {"minSup": 4})["status"] == "refuted"
+    unreadable = {key: value + " times" for key, value in patterns.items()}
+    assert certifyResult(unreadable, name, database, {"minSup": 4})["status"] == "refuted"
+
+
+def testTheCertificateReadsMeasuresGivenAsText(tmp_path):
+    from PAMI.agent import certifyResult
+    from PAMI.relativeFrequentPattern.basic.RSFPGrowth import RSFPGrowth
+    path = tmp_path / "receipts.txt"
+    path.write_text("bread\tmilk\nbread\tbutter\tmilk\nbread\tbutter\n")
+    patterns, _ = mined(RSFPGrowth(str(path), 2, 0.5))
+    assert any(isinstance(value, str) for value in patterns.values())
+    name = "PAMI.relativeFrequentPattern.basic.RSFPGrowth.RSFPGrowth"
+    check = certifyResult(patterns, name, str(path), {"minSup": 2, "minRS": 0.5})
+    assert check["status"] == "certified", check

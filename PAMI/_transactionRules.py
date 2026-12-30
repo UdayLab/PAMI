@@ -23,8 +23,8 @@ _SHOWN_LINES = 5
 _SHOWN_CHARACTERS = 500
 
 # How the items of a line are found: 'items' (the whole line), 'sections' (items:values, or item(value)), 'timed'
-# (times:items:values), 'binary' (a 0/1 matrix below a line of names), 'sequence' (only rule 1), 'strings' (a table with a
-# header, only rule 1). In a family of TEMPORAL, the first field of the items is the time stamp.
+# (times:items:values, with one time for the line or one for every item), 'binary' (a 0/1 matrix below a line of names),
+# 'sequence' (only rule 1), 'strings' (a table with a header, only rule 1). In a family of TEMPORAL, the first field of the items is the time stamp.
 _LAYOUTS = {
     "frequentPattern": "items", "correlatedPattern": "items", "relativeFrequentPattern": "items",
     "multipleMinimumSupportBasedFrequentPattern": "items", "faultTolerantFrequentPattern": "items",
@@ -119,7 +119,8 @@ def _itemsOfLine(line, sep, layout, temporal):
         sections = line.split(":")
         items = _fields(sections[0], sep)
         if len(sections) > 1:
-            return list(zip(items, _fields(sections[1], sep)))
+            labels = _fields(sections[1], sep)
+            return list(zip(items * len(labels) if len(items) == 1 else items, labels))
         if len(items) == 1:                                      # only a time stamp
             return []
     elif layout == "binary":

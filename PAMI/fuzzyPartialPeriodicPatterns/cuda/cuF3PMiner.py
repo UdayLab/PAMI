@@ -43,6 +43,7 @@ class cuF3PMiner(_ab._fuzzyPartialPeriodicPatterns):
         Input database: the name or URL of a file, or a data frame. Each line of a text file is one transaction (a
         period of the series), written ``times:labels:degrees``: the time of every event, the fuzzy item of every
         event (``item.region``) and its membership degree, each list separated by ``sep`` and in the same order.
+        A single time, as in ``2:a.L<sep>b.H:0.4<sep>0.7``, holds for every event of the line.
         Every event becomes the label ``(time,item.region)``. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and ``fuzzyValues``
         (lists of degrees).
     minSup : int, float or str
@@ -248,7 +249,7 @@ class cuF3PMiner(_ab._fuzzyPartialPeriodicPatterns):
                     times = [x for x in parts[0].strip().split(self._sep) if x]
                     items = [x for x in parts[1].strip().split(self._sep) if x]
                     quantities = [float(x) for x in parts[2].strip().split(self._sep) if x]
-                    tempList = ["(" + times[k] + "," + items[k] + ")" for k in range(len(times))]
+                    tempList = ["(" + t + "," + i + ")" for t, i in zip(_dbIO.timesOfItems(times, items), items)]
                     self._ts.append(times)
                     self._transactions.append(tempList)
                     self._fuzzyValues.append(quantities)
@@ -263,7 +264,7 @@ class cuF3PMiner(_ab._fuzzyPartialPeriodicPatterns):
                             times = [x for x in parts[0].strip().split(self._sep) if x]
                             items = [x for x in parts[1].strip().split(self._sep) if x]
                             quantities = [float(x) for x in parts[2].strip().split(self._sep) if x]
-                            tempList = ["(" + times[k] + "," + items[k] + ")" for k in range(len(times))]
+                            tempList = ["(" + t + "," + i + ")" for t, i in zip(_dbIO.timesOfItems(times, items), items)]
                             self._ts.append(times)
                             self._transactions.append(tempList)
                             self._fuzzyValues.append(quantities)

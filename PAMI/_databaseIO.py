@@ -1168,6 +1168,25 @@ def wholeUtility(value):
     raise ValueError("The utility %s is no whole number. Express the utilities in a smaller unit, such as cents." % (value,))
 
 
+def timesOfItems(times, items):
+    """
+    To give the time of every item of a line ``times:items:values``. A single time holds for all items of the line;
+    otherwise every item needs its own.
+
+    :param times: the times of the line
+    :type times: list
+    :param items: the items of the line
+    :type items: list
+    :return: a list with one time for every item
+    """
+    if len(times) == 1:
+        return times * len(items)
+    if len(times) != len(items):
+        raise ValueError("A line has %d times and %d items (%s). Give one time for the whole line, or one for every item." %
+                         (len(times), len(items), ", ".join(map(str, items[:5])) + ("..." if len(items) > 5 else "")))
+    return times
+
+
 def _toNumber(text):
     text = text.strip()
     try:
