@@ -45,6 +45,8 @@ def _fuzzy(name, lines, minSup, tmp_path, neighbours=PAIR, sep="\t"):
 
 @pytest.mark.parametrize("name", VERTICAL)
 def test_file_and_frame_together(tmp_path, name):
+    if name.endswith("Plus"):
+        pytest.importorskip("numba")
     path = tmp_path / "d.csv"
     path.write_text("a,b\na,b\n")
     expected = {frozenset("a"): 2, frozenset("b"): 2, frozenset("ab"): 2}
@@ -53,6 +55,8 @@ def test_file_and_frame_together(tmp_path, name):
 
 @pytest.mark.parametrize("name", VERTICAL)
 def test_a_separator_of_two_characters(tmp_path, name):
+    if name.endswith("Plus"):
+        pytest.importorskip("numba")
     (tmp_path / "d.txt").write_text("a::b\na::b\n")
     (tmp_path / "n.txt").write_text("a::b\nb::a\n")
     found = _mined(_load(GEO + name)(str(tmp_path / "d.txt"), str(tmp_path / "n.txt"), 1, sep="::"))
