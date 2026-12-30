@@ -12,6 +12,7 @@ import secrets
 import signal
 import tempfile
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -34,9 +35,10 @@ _STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js"
            "/style.css": ("style.css", "text/css; charset=utf-8")}
 _HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-                               "img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+                               "img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors ",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
 _MAX_JSON = 2 ** 20
+_KEY_SECONDS = 300                                                     # how long the address in a notebook can be opened
 
 
 class _Refused(Exception):
@@ -108,6 +110,22 @@ class Server(ThreadingHTTPServer):
         self.found = {}                                                # the models that the page may name by their id
         self.download = _Download(self.models)
         self.maxUpload = maxUploadMB * 2 ** 20
+        self.hosts = {"127.0.0.1", "localhost"}                        # any port, for a tunnel of ssh
+        self.frames = "'none'"                                         # the pages that may show this one in a frame
+        self.closed = False
+        self._keys, self._keyLock = {}, threading.Lock()
+
+    def invite(self):
+        """A key that the page can exchange for the token, once and within five minutes."""
+        key = secrets.token_urlsafe(32)
+        with self._keyLock:
+            self._keys[key] = time.monotonic() + _KEY_SECONDS
+        return key
+
+    def redeem(self, key):
+        """Whether the key is valid; it is not afterwards."""
+        with self._keyLock:
+            return isinstance(key, str) and self._keys.pop(key, 0) > time.monotonic()
 
     @property
     def url(self):
@@ -115,6 +133,7 @@ class Server(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.server_address[1]}/#token={self.token}"
 
     def server_close(self):
+        self.closed = True
         self.download.stop()
         _mining.stopAll()
         self.models.close()
@@ -147,9 +166,13 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *arguments):
         pass
 
+    def _headers(self):
+        policy = _HEADERS["Content-Security-Policy"] + self.server.frames
+        return {**_HEADERS, "Content-Security-Policy": policy}
+
     def _send(self, status, body, contentType="application/json", headers=()):
         self.send_response(status)
-        for name, value in {**_HEADERS, "Content-Type": contentType, "Content-Length": str(len(body)),
+        for name, value in {**self._headers(), "Content-Type": contentType, "Content-Length": str(len(body)),
                             **dict(headers)}.items():
             self.send_header(name, value)
         self.end_headers()
@@ -167,15 +190,21 @@ class _Handler(BaseHTTPRequestHandler):
         self._unread = int(length) if length.isascii() and length.isdigit() else 0
         try:
             host = urlsplit("//" + (self.headers.get("Host") or "")).hostname
-            if host not in ("127.0.0.1", "localhost"):                 # any port, for a tunnel of ssh
+            if host not in self.server.hosts:
                 raise _Refused(403, "this address is not allowed")
             address = urlsplit(self.path)
             if self.command == "GET" and address.path in _STATIC:
                 name, contentType = _STATIC[address.path]
                 self._send(200, (resources.files("PAMI.gui") / "static" / name).read_bytes(), contentType)
                 return
+            if self.command == "POST" and address.path == "/api/key":
+                if not self.server.redeem(self._body().get("key")):
+                    raise _Refused(401, "this address has been used or is too old; run the cell of the notebook again")
+                self._json({"token": self.server.token})
+                return
             if not hmac.compare_digest((self.headers.get("X-PAMI-Token") or "").encode(), self.server.token.encode()):
-                raise _Refused(401, "open the address that PAMI.gui printed in the terminal")
+                raise _Refused(401, "open the address that PAMI.gui printed in the terminal, or run the "
+                                    "cell of the notebook again")
             parts = [unquote(part) for part in address.path.strip("/").split("/")]
             query = {name: values[-1] for name, values in parse_qs(address.query).items()}
             result = self._route(parts, query)
@@ -584,7 +613,7 @@ class _Handler(BaseHTTPRequestHandler):
                 raise _Refused(403, "permission needed", permission=needed.address,
                                documents=needed.documents) from None
             self.send_response(200)
-            for name, value in {**_HEADERS, "Content-Type": "application/x-ndjson", "Connection": "close"}.items():
+            for name, value in {**self._headers(), "Content-Type": "application/x-ndjson", "Connection": "close"}.items():
                 self.send_header(name, value)
             self.end_headers()
             self.close_connection = True

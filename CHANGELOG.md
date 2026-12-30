@@ -3,6 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **PAMI.gui in a notebook.** `PAMI.gui.show()` shows the browser chat below a cell of Jupyter, while the other cells can be run. The address in the output works once and for five minutes, so that a saved notebook gives nobody access to the chats. For a JupyterHub with jupyter-server-proxy, give the address of the proxy in `url`; Google Colab is recognised.
   - **Converters, statistics and neighbours, after a review of the package.**
     - A utility database converted from a data frame with a missing cell holds whole numbers again (`5`, not `5.0`), so that EFIM and HMiner can read it. A missing cell satisfies no condition, also not `!=`. A frame whose row or column labels occur more than once is converted. An unknown condition raises a `ValueError` before the output file is touched; it printed `Condition error` and emptied the file.
     - `FindNeighboursUsingEuclidean` and `FindNeighboursUsingGeodesic` skip the first field of a line only if it is a time stamp. They lost the first place of every line of a geo-referenced transactional database, so that patterns could be lost.

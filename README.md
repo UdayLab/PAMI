@@ -607,7 +607,7 @@ Turn the objects found in images into databases.
 You can also use PAMI without programming. Tell a language model what you want to learn; it asks, advises and proposes an algorithm. PAMI computes the patterns when you approve, the model explains them, and you save them as csv, Excel, tsv or json.
 
 ```shell
-python -m PAMI.gui                     # in your browser
+python -m PAMI.gui                     # in your browser; in a notebook: import PAMI.gui; PAMI.gui.show()
 python -m PAMI.chat purchases.csv      # in the terminal
 python -m PAMI.agent --teach periodic  # a lesson; --quiz periodic makes questions
 ```

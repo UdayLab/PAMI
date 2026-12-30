@@ -68,6 +68,28 @@ Choose `csv` or `xlsx` beside **Save** and click it. The conversation is kept as
 
     ![Animation: an example dataset is added, an algorithm is run from a form, and the patterns are searched](../img/readme/pamiChat.gif)
 
+## In a notebook
+
+In Jupyter on your own computer, write in a cell:
+
+```python
+import PAMI.gui
+PAMI.gui.show()
+```
+
+The page appears below the cell, and you can run other cells meanwhile. Your chats are the same as in the browser.
+
+| You want to | Write |
+|---|---|
+| a higher page | `PAMI.gui.show(height=900)` |
+| the page in a tab of its own | `print(PAMI.gui.show().url)`, and open this address within five minutes; it works once |
+| end it | `PAMI.gui.show().close()`, or stop the kernel |
+
+- **After you open a saved notebook again**, run the cell again. The notebook file does not contain anything that opens your chats.
+- **JupyterHub on another computer:** the hub needs the extension [jupyter-server-proxy](https://jupyter-server-proxy.readthedocs.io/). Then write `PAMI.gui.show(url="https://hub.example.org/user/me/proxy/{port}/")` with the address of your hub and your name on it. Leave `{port}` as it is.
+- **Google Colab:** `PAMI.gui.show()` is the same. PAMI then runs on a computer of Google: your data, chats and API keys are there and not on your own computer, and they are deleted with the runtime.
+- **Interrupting a cell** can also stop an algorithm that runs in the page. Start it again there.
+
 ## Check yourself
 
 - [ ] I know what I approve when I click **Run**.
