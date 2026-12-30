@@ -20,6 +20,8 @@ from pathlib import Path
 
 from PAMI._families import DATABASES, FAMILIES
 
+_THESE = re.compile(r"\b(these|those|my|found) (\w+ )?(patterns?|results?|rules?|itemsets?|sequences?)\b|\bthis (pattern|result|rule|run)\b"
+                    r"|(この|これらの|その)(パターン|結果|ルール)", re.I)
 ENABLED = True                                                          # False: the chat as it was without this step
 KINDS = {
     "explain": "a question on pattern mining: a concept, a definition, a comparison, a method, a paper, a design or a plan",
@@ -146,6 +148,8 @@ def read(ask, text, datasets=(), earlier="", documents=(), runs=()):
     if reading["kind"] == "code" and datasets and not re.search(r"\b(code|programs?|scripts?|commands?|python|function|notebook|terminal|shell)\b"
                                                                 r"|コード|プログラム", text, re.I):
         reading["kind"] = "data"                                       # "run it again with a minSup of 5"
+    if reading["kind"] in ("explain", "lookup") and runs and _THESE.search(text):
+        reading["kind"] = "data"                                       # "do these patterns hold in the whole period?"
     return reading
 
 

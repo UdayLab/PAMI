@@ -765,8 +765,8 @@ class Terminal:
 
     def _stable(self, name):
         found = _mining.stability(self._chat, self._run(name))
-        self._write(f"{found['stable']} of {found['tested']} patterns reach a share of {found['threshold']:.4g} in both parts "
-                    f"({found['split']}).")
+        self._write(f"{found['stable']} of {found['tested']} patterns are stable ({found['split']}). The others fall below "
+                    f"a share of {found['threshold']:.4g} in one part, by more than chance explains.")
         for item in found["largestChanges"]:
             self._write(clean(f"  No. {item['number']}: {', '.join(item['items'])}, {item['shares'][0]:.1%} and {item['shares'][1]:.1%}"))
 

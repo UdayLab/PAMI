@@ -105,7 +105,7 @@ def limits(found):
         lines.append("It was not tested whether the patterns hold in all parts of the data.")
     elif found["stability"]["stable"] < found["stability"]["tested"]:
         lines.append(f"{found['stability']['tested'] - found['stability']['stable']} of {found['stability']['tested']} patterns do not hold "
-                     f"in both parts of the data ({found['stability']['split']}).")
+                     f"in both parts of the data, by more than chance explains ({found['stability']['split']}).")
     refused = [step["step"] for step in found["database"].get("madeFrom", {}).get("steps", []) if not step["approved"]]
     if refused:
         lines.append(f"These steps of the preparation were refused: {', '.join(refused)}.")

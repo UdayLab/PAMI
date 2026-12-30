@@ -53,6 +53,13 @@ def test_the_reader_knows_what_the_chat_has():
     assert "this note is mistaken" in _intent.note(found, "", True) and "mistaken" not in _intent.note(found, "")
 
 
+@pytest.mark.parametrize("text, runs, kind", [
+    ("Do these patterns hold in the whole period?", ["R1 (FPGrowth on D1)"], "data"), ("Do these patterns hold?", [], "explain"),
+    ("What is a closed pattern?", ["R1 (FPGrowth on D1)"], "explain")])
+def test_a_question_on_these_patterns_is_about_the_result(text, runs, kind):
+    assert _intent.read(lambda prompt: reading("explain", "a"), text, ["D1 (a.csv)"], runs=runs)["kind"] == kind
+
+
 def test_the_reading_is_short():
     found = _intent.read(lambda prompt: reading("explain", *["p" * 999] * 30, 5, "", search=["s"] * 9), "x")
     assert len(found["parts"]) == 8 and len(found["parts"][0]) == 300 and len(found["search"]) == 3

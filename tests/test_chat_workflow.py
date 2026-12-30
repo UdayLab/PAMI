@@ -167,6 +167,27 @@ def test_a_recommendation_can_be_proposed_and_run(chat):
     assert (run["status"], run["check"]["status"]) == ("ok", "validated") and run["patterns"] >= 20
 
 
+def test_a_recommendation_keeps_what_the_user_said(chat):
+    add(chat, basket())
+    chat.data["stated"] = {"conditions": [row("at least 30%", "minSup", 0.3), row("2 items", "minLength", 2)], "output": None}
+    for forgotten in ({}, {"minSup": 7}):
+        result, failed = _tools.call(chat, "recommend_run", {"dataset": "D1", "family": "frequentPattern", "parameters": forgotten})
+        found = json.loads(result)
+        assert not failed and found["parameters"] == {"minSup": 0.3} and not found["advice"], result
+
+
+def test_a_period_is_loosened_until_patterns_are_long_enough(tmp_path):
+    entry = next(e for e in registry().values() if e["name"] == "PFPGrowth" and ".basic." in e["id"])
+    path = tmp_path / "d.txt"
+    path.write_bytes(basket(timed=True))
+    found = _advise.advise(entry, path, _profile.profile(path, kind="temporal"), {"minSup": 40}, tmp_path, minLength=2)
+    assert found["parameters"]["minSup"] == 40 and found["advice"]["maxPer"]["source"] == "data and trial runs"
+    assert found["patterns"] >= 20 and not found["open"]
+    # few pairs occur 100 times: a longer period adds nothing, and the advice does not end at the whole time
+    few = _advise.advise(entry, path, _profile.profile(path, kind="temporal"), {"minSup": 100}, tmp_path, minLength=2)
+    assert few["patterns"] < 20 and few["parameters"]["maxPer"] < 200, few
+
+
 def test_a_recommendation_that_is_not_possible_says_why(chat):
     add(chat, basket())
     result, failed = _tools.call(chat, "recommend_run", {"dataset": "D1", "family": "highUtilityPattern"})
@@ -256,6 +277,21 @@ def test_a_pattern_of_one_half_is_not_stable(chat):
     assert all(set(item["items"]) & {"b", "c"} and item["shares"][1] == 0 for item in found["largestChanges"])
     text = zipfile.ZipFile(io.BytesIO(_record.bundle(chat, run)[1])).read("report.md").decode()
     assert f"{len(lost)} of {len(held)} patterns do not hold in both parts" in text and "causes the other" in text
+
+
+def test_chance_alone_makes_no_pattern_unstable():
+    import tempfile
+
+    from PAMI.agent import _stability
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "d.txt"
+        path.write_bytes(basket(600, 4, True))
+        rows = [("a", "f"), ("a", "g"), ("g", "h"), ("b", "f"), ("c", "g")]
+        found = _stability.test(rows, path, temporal=True)
+        assert min(min(row[:2]) for row in found["rows"]) < found["threshold"] and all(row[2] for row in found["rows"])
+    assert _stability._chance(50, 100, 50, 100) == 1 and _stability._chance(0, 9, 0, 9) == 1
+    assert abs(_stability._chance(60, 100, 40, 100) - 0.004678) < 1e-5     # z = 2.8284
 
 
 def test_stability_is_refused_for_values(chat):

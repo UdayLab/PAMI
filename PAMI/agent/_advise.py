@@ -69,8 +69,10 @@ def maxPeriod(path, family, sep="\t"):
     return value, f"half of the more frequent items never pause longer than {value} time units"
 
 
-def advise(entry, database, profile, given, folder, target=(20, 1000), trialSeconds=8, seconds=60, memoryLimitMB=4096):
-    """Values for the required parameters of an algorithm that ``given`` does not hold.
+def advise(entry, database, profile, given, folder, target=(20, 1000), trialSeconds=8, seconds=60, memoryLimitMB=4096,
+           minLength=1):
+    """Values for the required parameters of an algorithm that ``given`` does not hold. Only patterns with at least ``minLength``
+    items count as found.
 
     Returns
     -------
@@ -103,31 +105,40 @@ def advise(entry, database, profile, given, folder, target=(20, 1000), trialSeco
     controls = [name for name in CONTROLS if name in missing and name not in parameters]
     outcome = {"parameters": parameters, "advice": advice, "open": open_ + (controls if open_ else []), "patterns": None,
                "sampleFraction": None}
-    if open_ or not controls:
+    if open_ or not controls and "maxPer" not in advice:
         return outcome
     n = profile["transactions"]
     fraction = min(1.0, SAMPLE / n)
     path = str(database) if fraction >= 1 else sample(database, folder, [fraction], profile)[fraction]
     end, failure = time.monotonic() + seconds, []
+    least = f"of {minLength} or more items " if minLength > 1 else ""
+
+    def trial(values):
+        """The number of patterns with these values, or None if a limit was exceeded."""
+        if time.monotonic() > end:
+            raise StopIteration("the time for the advice is over")
+        result = run(entry["id"], path, values, folder / "advice.jsonl", sep, trialSeconds, memoryLimitMB)
+        if result["status"] == "error":
+            failure.append(f"{result.get('error')}: {result.get('message')}")
+            raise StopIteration
+        return _goal.count(result["output"], minLength) if result["status"] == "ok" else None
 
     def searched():
         """Set every control, one after another; returns the number of patterns, or None if no trial run ended."""
         found = None
+        if not controls:
+            try:
+                return trial(parameters)
+            except StopIteration:
+                return None
         for name in controls:
             parameters.pop(name, None)
         for position, control in enumerate(controls):
             others = {name: 1 for name in controls[position + 1:]}     # not limiting yet
-            goal = _goal.normalize({"minPatterns": target[0], "maxPatterns": max(target[0], target[1] // 2 ** position)})
+            goal = _goal.normalize({"minPatterns": target[0], "maxPatterns": max(target[0], target[1] // 2 ** position), "minLength": minLength})
 
             def measure(value, control=control, others=others):
-                if time.monotonic() > end:
-                    raise StopIteration("the time for the advice is over")
-                result = run(entry["id"], path, {**parameters, **others, control: value}, folder / "advice.jsonl", sep, trialSeconds,
-                             memoryLimitMB)
-                if result["status"] == "error":
-                    failure.append(f"{result.get('error')}: {result.get('message')}")
-                    raise StopIteration
-                return result["patterns"] if result["status"] == "ok" else None
+                return trial({**parameters, **others, control: value})
 
             high = _goal.upperBound(control, path, max(1, round(n * fraction)), sep)
             _, trail, _ = _goal.search(measure, goal, max(1, high // 2), high, 30)
@@ -135,19 +146,27 @@ def advise(entry, database, profile, given, folder, target=(20, 1000), trialSeco
             if failure or not trail:
                 return None
             value, found = min(trail, key=lambda step: (_goal.distance(goal, step[1]), -step[0]))
-            put(control, max(1, round(value / fraction)), "trial runs", f"it gives {found} patterns on " + (
+            put(control, max(1, round(value / fraction)), "trial runs", f"it gives {found} patterns {least}on " + (
                 "your database" if fraction >= 1 else f"a sample of {fraction:.1%} of your database"))
         return found
 
     patterns, first = searched(), parameters.get("maxPer")
+    best = (patterns, dict(parameters), dict(advice))
     while patterns is not None and patterns < target[0] and "maxPer" in advice and time.monotonic() < end \
             and parameters["maxPer"] < 64 * first:                     # no support is low enough: the period is too strict
-        put("maxPer", 2 * parameters["maxPer"], "data and trial runs", f"a maxPer of {first}, read from the items, left too few "
-            "patterns; it was doubled until there were enough")
-        again = searched()
-        if again is None:
-            break
-        patterns = again
+        put("maxPer", 2 * parameters["maxPer"], "data and trial runs", f"a maxPer of {first}, read from the items, left only "
+            f"{best[0] if best[1]['maxPer'] == first else 'a few'} patterns {least}in the trial run; this is the smallest of the doubled "
+            "values that gave the most")
+        patterns = searched()
+        if patterns is not None and patterns > best[0]:                # a longer period that adds nothing says less
+            best = (patterns, dict(parameters), dict(advice))
+    if best[0] is not None:
+        patterns = best[0]
+        parameters.update(best[1])
+        advice.clear()
+        advice.update(best[2])
+    if not controls and not failure:                                   # the value from the data stands without a trial run, too
+        return dict(outcome, patterns=patterns, sampleFraction=round(fraction, 6))
     if patterns is None or any(name not in parameters for name in controls):
         return dict(outcome, open=[name for name in controls if name not in parameters] or controls,
                     error=failure[0] if failure else "no trial run ended in time")

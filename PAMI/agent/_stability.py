@@ -2,14 +2,24 @@
 
 A pattern can be frequent and significant because of one unusual period, such as a sale. The database is split into two halves,
 the earlier and the later one if it has timestamps, and otherwise at random with a fixed seed. For every pattern the share of the
-transactions that hold it is computed in each half, by software that uses no mining algorithm. A pattern is *stable* if its share
-reaches the threshold in both halves. The lowest share of any reported pattern is that threshold, unless one is given.
+transactions that hold it is computed in each half, by software that uses no mining algorithm. A pattern is *not stable* if
+
+- its share is below the threshold of the run in one of the halves, and
+- the two shares differ by more than chance explains: a two-sided test of two proportions, with Holm's correction for the number of
+  patterns, at the level 0.05.
+
+The first condition alone would reject patterns near the threshold for a difference that every random split has. The test takes the
+transactions as independent, which is only roughly true for data with trends or seasons.
 
 The test describes the database at hand. It does not prove that a pattern will hold in the future.
 """
 
+import math
 import random
 from collections import defaultdict
+
+
+ALPHA = 0.05
 
 
 def applicable(entry):
@@ -44,6 +54,14 @@ def halves(path, sep="\t", temporal=False, seed=7):
     return found
 
 
+def _chance(first, n, second, m):
+    """The p-value of the two-sided test that two shares are equal."""
+    share = (first + second) / (n + m)
+    if share in (0, 1):
+        return 1.0
+    return math.erfc(abs(first / n - second / m) / math.sqrt(share * (1 - share) * (1 / n + 1 / m)) / math.sqrt(2))
+
+
 def test(patterns, path, sep="\t", temporal=False, threshold=None):
     """The shares of patterns (tuples of items) in both halves.
 
@@ -65,5 +83,12 @@ def test(patterns, path, sep="\t", temporal=False, threshold=None):
     total = sum(n for _, n in parts)
     if threshold is None:
         threshold = min((sum(share * n for share, (_, n) in zip(pair, parts)) / total for pair in shares), default=0)
-    return {"rows": [(first, second, min(first, second) >= threshold - 1e-12) for first, second in shares], "threshold": threshold,
-            "split": "earlier and later half" if temporal else "two random halves"}
+    chances = [_chance(first * parts[0][1], parts[0][1], second * parts[1][1], parts[1][1]) for first, second in shares]
+    changed, order = set(), sorted(range(len(chances)), key=chances.__getitem__)
+    for rank, position in enumerate(order):
+        if chances[position] > ALPHA / (len(order) - rank):
+            break
+        changed.add(position)
+    return {"rows": [(first, second, min(first, second) >= threshold - 1e-12 or position not in changed)
+                     for position, (first, second) in enumerate(shares)],
+            "threshold": threshold, "alpha": ALPHA, "split": "earlier and later half" if temporal else "two random halves"}

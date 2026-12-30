@@ -613,6 +613,9 @@ def _advice(run):
     if run["patterns"] == 0:
         return (" No pattern was found: the values are too strict for this dataset. Say so, and call recommend_run with only the values "
                 "that the user has stated; if the user stated them all, ask which one may change.")
+    if (run.get("fulfilled") or {}).get("kept") == 0:
+        return (" No pattern satisfies the user's conditions on the result. Say so first, and propose a run with a looser value that the "
+                "user has not stated.")
     if run["patterns"] > _MANY:
         return (" These are too many patterns to read. Suggest a stricter value, closed or maximal patterns, or only the significant "
                 "or stable ones.")
@@ -629,13 +632,19 @@ def stability(chat, run):
         raise MiningError(f"no test of stability: {reason or 'the dataset has values or another form'}")
     if len(rows) > _CHECKED_PATTERNS:
         raise MiningError(f"no test of stability for more than {_CHECKED_PATTERNS} patterns; use a stricter threshold")
+    least = _number(run["parameters"].get("minSup"))
+    if entry["output"] == "topk" or not isinstance(least, (int, float)):
+        least = None
+    elif isinstance(least, int):
+        least = least / dataset["profile"]["transactions"]
     try:
         found = _stability.test([tuple(parts) for _, parts, _ in rows], chat.folder / dataset["file"],
-                                run.get("separator") or dataset["profile"]["separator"], kind == "temporal")
+                                run.get("separator") or dataset["profile"]["separator"], kind == "temporal", least)
     except ValueError as error:
         raise MiningError(str(error), "the stability of these patterns cannot be tested") from None
     changed = sorted((abs(first - second), number) for (number, _, _), (first, second, stable) in zip(rows, found["rows"]) if not stable)
-    outcome = {"split": found["split"], "threshold": round(found["threshold"], 6), "tested": len(rows),
+    outcome = {"meaning": "not stable: below the threshold in one half, and the shares differ by more than chance explains",
+               "split": found["split"], "threshold": round(found["threshold"], 6), "tested": len(rows),
                "stable": sum(stable for _, _, stable in found["rows"]),
                "largestChanges": [{"number": number, "items": rows[number - 1][1], "shares": [round(x, 4) for x in found["rows"][number - 1][:2]]}
                                   for _, number in reversed(changed[-10:])]}

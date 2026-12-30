@@ -70,7 +70,7 @@ In the chat, PAMI keeps the steps between your words and the result visible:
    your own computer.
 5. **The result.** PAMI checks it against the definition of the patterns, and counts the patterns that satisfy your conditions.
 6. **Chance and stability.** One test asks whether the items occur together more often than by chance. Another one asks whether
-   a pattern holds in both halves of the data.
+   a pattern falls below your threshold in one half of the data, by more than chance explains.
 7. **The record.** *Save the record* gives a zip file with the values, versions, times, checksums, patterns, the limits of the
    result and a program that repeats the run and compares it. The database is not in it, but the names of your files are.
 
