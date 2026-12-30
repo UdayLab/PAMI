@@ -36,7 +36,7 @@ from pathlib import Path
 from PAMI import _transactionRules, constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_certify, _conditions, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
+from PAMI.agent import (_certify, _conditions, _database, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
                         _prepare, _profile, _report, _search, _select, _significance, _terms, _understand, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
@@ -620,7 +620,8 @@ class PAMIAgent:
             if explore else direct()
         found = plain(found)
         left = (found.pop("unsupported", None) or "").strip()
-        if not _understand.isEmpty(left):         # an answer without this part would look complete
+        limited = left if profileOf.get("selects") and not _understand.isEmpty(left) else None
+        if not limited and not _understand.isEmpty(left):         # an answer without this part would look complete
             raise ValueError(f"PAMI Agent cannot do this part of the request: {left!r}. Prepare a file with only the "
                              "transactions that are meant, or make one request for every task")
         if found.pop("previous", False) and kept:
@@ -636,6 +637,8 @@ class PAMIAgent:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
             experiment.ledger.record("user", "thresholds", {"overrides": dict(overrides)}, found)
+        if limited:                               # the plan of what to read from the company database can say it
+            found["selection"] = limited
         return found
 
     def _tried(self, experiment, spec, database, number):
@@ -1096,8 +1099,9 @@ class PAMIAgent:
         ----------
         objective : str or None
             The request in natural language.
-        database : str, pathlib.Path or pandas.DataFrame
-            The database file, or a DataFrame in the form that PAMI's miners read (a column ``Transactions`` of
+        database : str, pathlib.Path, pandas.DataFrame or DatabaseSource
+            The database file, a :class:`PAMI.agent.DatabaseSource` or the address of a database, such as
+            ``postgresql://user@host/shop``, whose rows are read after an approval, or a DataFrame in the form that PAMI's miners read (a column ``Transactions`` of
             lists of items or of strings of items joined by ``sep``, and a column ``TS`` for a temporal database),
             which is written to ``database.txt`` in the experiment folder with ``sep`` (tab by default) and used
             from there; the ledger records that it came from a DataFrame.
@@ -1184,7 +1188,48 @@ class PAMIAgent:
                                          {"database": str(path), "steps": steps, "scale": scale})
         return path, entry, steps, scale
 
+    def _extracted(self, experiment, source, target, objective, spec, preparation, selection=None):
+        """The raw table that a :class:`PAMI.agent.DatabaseSource` holds for a kind of database, with the options of its
+        preparation. ``selection`` is the part of the request that limits the rows; a plan without a condition is then refused. The user approves what is read, and before it, that a remote model sees the names of the columns."""
+        if target not in _prepare.TARGETS:
+            raise _prepare.PreparationError(f"a table can be prepared as {', '.join(_prepare.TARGETS)} database, but not as "
+                                            f"{target}; convert it with PAMI.extras")
+        provider = self.provider if objective and source.given is None else None
+        if provider is not None and not _terms.mayUse(provider):
+            provider = None
+        if provider is not None and provider.remote and not self._gate(experiment, (
+                f"Send the names and types of the columns, the keys and the numbers of rows of {len(source.tables())} tables of "
+                f"{source} to the remote model {provider.name}, so that it can plan what to read? No row is sent. Without it, "
+                "rules make the plan."), {"schema": {"database": source.url, "tables": len(source.tables())}}):
+            provider = None
+        plan, author = source.plan(target, objective + (f"\n(This part limits the rows: {selection!r})" if selection else "")
+                                   if objective else None, provider)
+        if selection and not plan["where"]:
+            raise _prepare.PreparationError(f"the request limits the rows ({selection!r}), but the plan of what to read has no "
+                                            "condition for it; give a plan with where",
+                                            "the plan of what to read has no condition for the part of the request that "
+                                            "limits the rows")
+        rows, notes = source.count(plan)
+        if not rows:
+            raise _prepare.PreparationError(f"the plan reads no rows: {source.summary(plan)}", "the plan reads no rows")
+        path = experiment.path("program.py")
+        path.write_text(source.program(plan, spec), encoding="utf-8")
+        details = {"database": source.url, "plan": source.written(plan), "author": author, "query": source.query(plan),
+                   "rows": rows, "notes": notes, "program": str(path)}
+        if not self._gate(experiment, f"{source.summary(plan, rows, notes)}\n  The program {path} does the same.",
+                          {"extraction": details}):
+            raise _prepare.Refused(_prepare.Step("reading the database", source.summary(plan), True))
+        frame = source.extract(plan)
+        experiment.ledger.record("preparer", "extract", details, {"rows": len(frame), "columns": list(frame.columns)})
+        table = _prepare.fromDataFrame(frame, str(source))
+        if table is None:
+            raise _prepare.PreparationError("the plan needs at least two columns and one row")
+        return table, dict(source.options(plan) or {}, **(preparation or {})) or None
+
     def _run(self, experiment, objective, database, spec, sep, kind, overrides=None, preparation=None):
+        if _database.isAddress(database):
+            database = _database.DatabaseSource(database)
+        source = database if isinstance(database, _database.DatabaseSource) else None
         frame = _profile.isDataFrame(database)
         experiment.ledger.record("user", "request", {"objective": objective, "database": _profile.describeDataFrame(
                                  database) if frame else str(database), "spec": spec, "parameters": overrides,
@@ -1225,7 +1270,9 @@ class PAMIAgent:
             return self._stop(experiment, "REQUIRES_USER_INPUT" if spec is None else "FAILED", "no database was given")
         given = dict(database=database, sep=sep, kind=kind, preparation=preparation)
         table = steps = preparationEntry = None
-        if kind is None and (spec or {}).get("output") != "binary":    # a binary miner reads a 0/1 table as it is
+        if source is not None:
+            table = source                          # its rows are read when the kind of patterns is known
+        elif kind is None and (spec or {}).get("output") != "binary":    # a binary miner reads a 0/1 table as it is
             try:
                 if not frame:
                     table = _prepare.openTable(database, sep, preparation)
@@ -1240,12 +1287,14 @@ class PAMIAgent:
         if table is not None:
             # the kind of patterns decides which database is needed, so that the specification comes first
             try:
-                spec = self._specification(experiment, objective, spec, {"kind": "raw table", "transactions":
-                                           len(table.rows), "recalled": recalled}, overrides, kept)
+                spec = self._specification(experiment, objective, spec, {"kind": "raw table", "transactions": None if source
+                                           else len(table.rows), "recalled": recalled, "selects": source is not None}, overrides, kept)
             except Exception as error:              # noqa: BLE001 - every reason is reported
                 return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
-            target = FAMILIES[spec["family"]][1]
+            target, selection = FAMILIES[spec["family"]][1], spec.pop("selection", None)
             try:
+                if source is not None:
+                    table, preparation = self._extracted(experiment, source, target, objective, spec, preparation, selection)
                 database, preparationEntry, steps, scale = self._prepared(experiment, table, target, preparation)
             except _prepare.PreparationError as error:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)

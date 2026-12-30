@@ -114,6 +114,38 @@ jobs:
           path: pytest-*.xml
           if-no-files-found: ignore
 
+  databases:
+    name: PostgreSQL, MySQL and MongoDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgresql:
+        image: postgres:17
+        env: {POSTGRES_USER: shop, POSTGRES_PASSWORD: test-only, POSTGRES_DB: shop}
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U shop" --health-interval 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env: {MYSQL_USER: shop, MYSQL_PASSWORD: test-only, MYSQL_DATABASE: shop, MYSQL_RANDOM_ROOT_PASSWORD: 'yes'}
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -ushop -ptest-only" --health-interval 5s --health-retries 30
+      mongodb:
+        image: mongo:8
+        ports: ['27017:27017']
+        options: --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -e ".[database]" pytest
+      - name: Tests of PAMI.agent.DatabaseSource on real servers
+        env:
+          PAMI_TEST_POSTGRESQL: postgresql://shop:test-only@127.0.0.1:5432/shop
+          PAMI_TEST_MYSQL: mysql://shop:test-only@127.0.0.1:3306/shop
+          PAMI_TEST_MONGODB: mongodb://127.0.0.1:27017/shop
+        run: python -m pytest -p no:cacheprovider -q -rs tests/test_agent_database.py
+
   other-os:
     name: full / ${{ matrix.os }} (experimental)
     needs: plan
