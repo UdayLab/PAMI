@@ -166,6 +166,15 @@ def terminalApproval(request):
     return input("Approve? [y/N] ").strip().lower() in ("y", "yes")
 
 
+def terminalChoice(asked):
+    """Ask in the terminal which of two readings is meant: 1 or 2, or None if the user is not sure or cannot answer."""
+    if not sys.stdin or not sys.stdin.isatty():
+        return None
+    print("\n" + _deliberate.questionText(asked))
+    answer = input("1, 2, or Enter if you are not sure: ").strip()
+    return int(answer) if answer in ("1", "2") else None
+
+
 class Found(dict):
     """Patterns that a search has found, ``{tuple(items): [values]}``; ``terms`` says how its terms were read."""
 
@@ -445,6 +454,11 @@ class PAMIAgent:
     approve : collections.abc.Callable or None
         ``approve(request) -> bool`` for the approval gates; by default the terminal is asked, and without an
         interactive terminal every gated step is refused.
+    choose : collections.abc.Callable or None
+        ``choose(question) -> 1, 2 or None`` is asked if a request can be read in two ways, unless the autonomy is
+        ``full``. The question has the two readings in words (``options``), the ``numbers`` of patterns that they return
+        and ``cases``, patterns that only one of them returns. None means that the user is not sure; the language model
+        then decides. By default the terminal is asked if ``approve`` is not given, and nobody otherwise.
     folder : str or None
         Where experiments are stored; default ``<PAMI cache>/experiments``.
 
@@ -457,10 +471,11 @@ class PAMIAgent:
     >>> print(result.summary())  # doctest: +SKIP
     """
 
-    def __init__(self, provider=None, policy=None, approve=None, folder=None):
+    def __init__(self, provider=None, policy=None, approve=None, folder=None, choose=None):
         self.provider = provider
         self.policy = policy or Policy()
         self.approve = approve or terminalApproval
+        self.choose = choose or (None if approve else terminalChoice)
         self.folder = Path(folder) if folder else _memory.defaultFolder()
 
     # -- helpers ---------------------------------------------------------------------------------------------------
@@ -769,9 +784,12 @@ class PAMIAgent:
                 answer = dict(answer, output=output)
         return answer
 
-    def _judged(self, specs, stops, fresh, note, tried, database):
-        """0 or 1, the specification that the model chooses in both orders with patterns that only one of them returns, or
-        None; ``stops`` are the parts of the request that the readings call impossible."""
+    def _judged(self, specs, stops, fresh, note, tried, database, userFirst=False):
+        """0 or 1, the specification that the user or the model chooses with patterns that only one of them returns, or
+        None; ``stops`` are the parts of the request that the readings call impossible.
+
+        The user knows the intention better than a model, but should not be asked too often: first if ``userFirst``, and
+        otherwise only if the model gives two different answers to the question in both orders."""
         found = [tried(spec) if not spec["missing"] and not stop else None for spec, stop in zip(specs, stops)]
         both, models = all(isinstance(result, dict) for result in found), {}
 
@@ -787,12 +805,27 @@ class PAMIAgent:
             except Exception:                           # noqa: BLE001 - the witness is shown without them
                 return None
 
+        def user():
+            """The answer of the user, or None."""
+            if not self.choose or self.policy.autonomy == "full" or any(stops) or any(spec["missing"] for spec in specs):
+                return None
+            asked = _deliberate.question([_deliberate.reading(spec) for spec in specs], found if both else None, measure)
+            choice = self.choose(asked)
+            choice = choice - 1 if choice in (1, 2) and not isinstance(choice, bool) else None
+            note("askUser", asked, {"chosen": choice})
+            return choice
+
+        if userFirst:
+            chosen = user()
+            if chosen is not None:
+                return chosen
         lines = _deliberate.witnesses(*found, measure) if both else []
-        return _deliberate.decide(
+        chosen = _deliberate.decide(
             lambda text: fresh(text, _deliberate.CHOICE),
             [_deliberate.reading(spec, stop) for spec, stop in zip(specs, stops)],
             (lambda order: _deliberate.differences(*found, lines, order)) if both else None,
             lambda order, choice: note("judge", {"order": list(order), "witnesses": len(lines)}, choice))
+        return user() if chosen is None and not userFirst else chosen
 
     def _settled(self, direct, ask, fresh, note, tried, trial, problemsOf, request, database, repeated):
         """The answer on which the reading at once and the stepwise one agree, or the one that the decision chooses."""
@@ -835,7 +868,7 @@ class PAMIAgent:
         if both and found[0]["patterns"].keys() == found[1]["patterns"].keys() and found[0]["patterns"]:
             note("decision", {"reason": "both readings return the same patterns"}, {"chosen": "direct"})
             return answer
-        chosen = self._judged((mine[0], theirs[0]), stops, fresh, note, tried, database)
+        chosen = self._judged((mine[0], theirs[0]), stops, fresh, note, tried, database, userFirst=True)
         if chosen is None and not any(stops) and not mine[2] and not theirs[2]:
             left = [_deliberate.trace(fresh, one[0], lambda found: note("trace", {}, found)) for one in (mine, theirs)]
             if None not in left and len(left[0]) != len(left[1]):       # the one that fulfils more of the request
@@ -1089,7 +1122,8 @@ class PAMIAgent:
             How to read a raw table, that is, a csv, xlsx or parquet file with a header, or a DataFrame without the
             column ``Transactions``. Such a table is recognised and turned into a database in steps, each of which
             needs an approval, also in the mode ``full``. The options replace the recognition: ``layout`` (long,
-            binary, list or attributes), the columns ``transaction``, ``item``, ``time``, ``quantity`` and ``price``,
+            binary, amounts, numbered, list or attributes), ``where`` (``site=station``, the rows to use), the columns
+            ``transaction``, ``item``, ``time``, ``quantity`` and ``price``,
             ``bins``, the number of ranges of a column of numbers, ``header`` (``no`` if the first line is data; the
             columns are then ``column 1``, ``column 2``, ...) and ``encoding``; with them, a file is read as a table even
             if it was not recognised. ``kind`` states that the file is no raw table.
@@ -1439,7 +1473,9 @@ class PAMIAgent:
             memory = "no memory limit" if self.policy.maxMemoryMB is None else f"at most {self.policy.maxMemoryMB} MB"
             unit = "graphs" if profileOf["kind"] == "graph" else "transactions"
             summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} {unit}) with "
-                       f"{parameters}, {seconds} and {memory}.")
+                       f"{parameters}, {seconds} and {memory}. You will get: "
+                       + _understand.meaning(family, output, parameters) + ("" if control is None else
+                       f" The agent chooses {control}."))
             if header:
                 summary += (f" The first line ({header}) may be a header, but it is mined as a transaction: if the "
                             "file is a table, refuse, and give preparation options, such as layout=long.")

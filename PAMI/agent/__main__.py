@@ -179,7 +179,8 @@ def main(argv=None):
     parser.add_argument("--min-length", type=int, help="goal: count only patterns with at least so many items")
     parser.add_argument("--prepare", action="append", default=[], metavar="NAME=VALUE", help="how to read a raw "
                         "table with a header, such as transaction=receipt, item=product, time=date, quantity=qty, "
-                        "price=price, bins=3, layout=long, header=no or encoding=cp932; repeat it for several options")
+                        "price=price, bins=3, layout=long, where=site=station (the rows to use), header=no or "
+                        "encoding=cp932; repeat it for several options")
     parser.add_argument("--significant", action="store_true", help="keep only the itemsets that are statistically "
                         "significant after the correction for multiple testing")
     parser.add_argument("--alpha", type=float, help="significance level of --significant (default 0.05)")

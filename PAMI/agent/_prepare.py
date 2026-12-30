@@ -1,11 +1,16 @@
 """Data preparation: turn a raw table into a database that PAMI's miners read, one approved step at a time.
 
 Data often comes as a table with a header, exported from a spreadsheet or a shop system, and not as one transaction per
-line. :func:`readTable` recognises such a file, and :func:`prepare` turns it into a database. The table has one of four
+line. :func:`readTable` recognises such a file, and :func:`prepare` turns it into a database. The table has one of six
 layouts:
 
 - *long*: every row holds one item of a transaction, such as ``receipt, product, quantity``;
-- *binary*: every row is a transaction and every column an item, with 0/1, yes/no or true/false;
+- *binary*: every row is a transaction and every column an item, with 0/1, yes/no or true/false; a few other columns,
+  such as the size of a farm, may describe the rows;
+- *amounts*: every row is a transaction and every column an item, with a number that is 0 if the item is absent, such as
+  the consumption of an appliance; the numbers can be the utilities;
+- *numbered*: the items of a transaction stand in numbered columns, such as ``course_1, course_2``, whose numbers mean
+  nothing;
 - *list*: one column holds all items of the transaction, such as ``milk; bread; eggs``;
 - *attributes*: every row is a transaction described by columns, such as ``weather, road``; its items are
   ``weather=rainy`` and ``road=wet``, and a column of numbers is divided into three ranges.
@@ -28,8 +33,9 @@ MISSING = {"", "na", "n/a", "nan", "null", "?", "-"}
 TRUE, FALSE = {"1", "1.0", "true", "yes", "y", "t"}, {"0", "0.0", "false", "no", "n", "f"}
 TARGETS = {"transactional": "transactions", "temporal": "transactions with timestamps", "utility":
            "transactions with a utility for every item", "sequence": "one sequence of itemsets per customer or case"}
-OPTIONS = ("layout", "transaction", "item", "time", "quantity", "price", "bins", "header", "encoding")
-LAYOUTS = ("long", "binary", "list", "attributes")
+OPTIONS = ("layout", "transaction", "item", "time", "quantity", "price", "bins", "header", "encoding",
+           "where")
+LAYOUTS = ("long", "binary", "amounts", "numbered", "list", "attributes")
 
 # the words by which the names of columns state their role; a name is compared word by word, so that a discount is no
 # count and a birthday no day
@@ -196,6 +202,15 @@ def _isHeader(header, body):
         if all(len(found) == len(column) and _role(name) in ("receipt", "person", "id") or len(found) <= max(
                 2, len(body) // 5) for name, found, column in zip(header, words, columns)):
             return True
+    # course_1, course_2 beside a column such as student: the numbers count the columns, which share their values
+    numbers = {}
+    for name in header:
+        match = re.match(r"^(.*?[^\W\d])[\s_.-]*(\d+)$", name)
+        if match:
+            numbers.setdefault(match[1].lower(), []).append(int(match[2]))
+    if any(len(found) > 1 and found == list(range(1, len(found) + 1)) for found in numbers.values()) and any(
+            _role(name) for name in header):
+        return True
     # the columns of a table have different values, whereas the items of a database move between the positions
     if any(a & b for index, a in enumerate(words) for b in words[:index]):
         return False
@@ -464,6 +479,46 @@ class _Columns:
             return time, item
         return None
 
+    def numbered(self):
+        """The numbered columns that hold one item each, such as ``course_1`` and ``course_2``, or []: at least a third of
+        their values stand in several of them, so that the number of the column means nothing."""
+        stems = {}
+        for name in self.names:
+            match = re.match(r"^(.*?)[\s_.-]*(\d+)$", name)
+            if match and match[1] and name not in self.numeric and name not in self.dates and name not in self.flags:
+                stems.setdefault(match[1].lower(), []).append(name)
+        for names in stems.values():
+            counts = Counter(cell for name in names for cell in self.distinct[name])
+            if len(names) > 1 and sum(count > 1 for count in counts.values()) * 3 >= len(counts):
+                return names
+        return []
+
+    def amounts(self, anyway=False):
+        """The columns with the amount of an item in every row, 0 if it is absent, or []. Without ``anyway``, there must be
+        at least four of them, twice as many as other columns, and half of their cells must be 0."""
+        def zeros(name):
+            return sum(float(cell) == 0 for cell in self.cells[name])
+
+        names = [name for name in self.names if name in self.numeric and name != self.options.get("time")
+                 and zeros(name) and all(float(cell) >= 0 for cell in self.distinct[name])]
+        if anyway:
+            return names
+        cells = sum(len(self.cells[name]) for name in names)
+        return names if len(names) >= 4 and len(names) >= 2 * (len(self.names) - len(names)) and \
+            2 * sum(map(zeros, names)) >= cells else []
+
+    def rate(self):
+        """``(quantity, rate)`` of two columns such as ``sets`` and ``minutes_per_set``, or None."""
+        numeric = [name for name in self.names if name in self.numeric]
+        for name in numeric:
+            words = _words(name)
+            if "per" in words[1:-1]:
+                unit = words[words.index("per") + 1:]
+                of = [other for other in numeric if other != name and _words(other) == unit]
+                if len(of) == 1:
+                    return of[0], name
+        return None
+
     def layout(self):
         chosen = self.options.get("layout")
         if chosen:
@@ -474,13 +529,34 @@ class _Columns:
                   and name not in self.identifiers() and not self.unique(name)]
         if len(self.flags) >= 2 and not others:
             return "binary"
+        if self.numbered():
+            return "numbered"
         long, listed = self.longColumns(), self.listColumn()
+        if not long and not listed and len(self.flags) >= 5 and len(self.flags) >= 2 * len(others):
+            return "binary"                                            # the others describe the rows
+        if not long and not listed and self.amounts():
+            return "amounts"
         if listed and (not long or long[1] == listed[0] and listed[1] != ","):
             return "list"
         return "long" if long else "attributes"
 
 
 # ---- the steps
+
+_DESCRIBE = "describe the rows and are no items of this kind"
+
+
+def _conditionsOf(where):
+    """``[(column, values)]`` of the option where, such as ``site=station`` or ``site=station|park & year=2026``."""
+    found = []
+    for part in str(where).split("&"):
+        name, equals, values = part.partition("=")
+        values = [value.strip() for value in values.split("|") if value.strip()]
+        if not equals or not name.strip() or not values:
+            raise PreparationError("where has the form column=value, column=value|value, or several of them joined by &")
+        found.append((name.strip(), values))
+    return found
+
 
 class _Preparation:
     def __init__(self, table, target, options, approve):
@@ -501,10 +577,11 @@ class _Preparation:
         """``[(timestamp or None, group, {item: utility})]`` of the transactions."""
         self._firstLine()
         self._missing()
+        self._where()
         self._decimalCommas()
         layout = self.columns.layout()
         entries = {"long": self._long, "binary": self._binary, "list": self._list,
-                   "attributes": self._attributes}[layout]()
+                   "amounts": self._amounts, "numbered": self._numbered, "attributes": self._attributes}[layout]()
         empty = sum(not entry[2] for entry in entries)
         if empty and (self.target != "transactional" or self.step(
                 "empty transactions", f"{empty} of the {len(entries)} transactions have no item and are left out. A "
@@ -545,6 +622,24 @@ class _Preparation:
         rows = [["" if blank[index] and _isMissing(cell) else cell for index, cell in enumerate(row)]
                 for row in self.table.rows]
         self._change([row for row in rows if any(row)])
+
+    def _where(self):
+        """Keep only the rows that the user names with the option ``where``."""
+        if not self.options.get("where"):
+            return
+        for name, values in _conditionsOf(self.options["where"]):
+            wanted = {value.lower() for value in values}
+            index, before = self.table.columns.index(name), len(self.table.rows)
+            rows = [row for row in self.table.rows if row[index].strip().lower() in wanted]
+            if not rows:
+                raise PreparationError(f"no row has {name}={'|'.join(values)}", "no row fulfils the condition of where")
+            self.step("rows", f"Only the {len(rows)} of the {before} rows with {name} = {' or '.join(values)} are used.",
+                      required=True)
+            if len(wanted) == 1:                                       # it now says the same of every row
+                self.table = Table(self.table.columns[:index] + self.table.columns[index + 1:],
+                                   [row[:index] + row[index + 1:] for row in rows], self.table.source, self.table.sep)
+                rows = self.table.rows
+            self._change(rows)
 
     def _decimalCommas(self):
         """Numbers such as 3,50 or 1,234.5 become 3.50 and 1234.5."""
@@ -635,6 +730,9 @@ class _Preparation:
             if returned and self.step("returned items", f"{returned} rows have a {quantity} of 0 or less, such as "
                                       "returned goods, and are left out.", required=self.target == "utility"):
                 rows = [row for row in rows if not row[quantity] or _number(row[quantity], quantity) > 0]
+        if self.target == "utility" and not self.options.get("quantity") and not self.options.get("price") \
+                and self.columns.rate():
+            quantity, price = self.columns.rate()                      # sets, and minutes per set
         utility, rows = self._utility(quantity, price, rows)
         spelling = self._spelling([row[item] for row in rows])
         key = lambda row: tuple(row[name] for name in keys)
@@ -727,8 +825,8 @@ class _Preparation:
             return {}
         return {item: max(sorted(counts), key=counts.get) for counts in several.values() for item in counts}
 
-    def _byRow(self, items, unused, summary):
-        """The transactions of a table in which every row is one; ``items(row)`` gives the items."""
+    def _byRow(self, items, unused, summary, reason="number the rows, state the time or differ in nearly every row"):
+        """The transactions of a table in which every row is one; ``items(row)`` gives the items, or {item: utility}."""
         time = self._time(required=self.target == "temporal")
         rows = [dict(zip(self.table.columns, row)) for row in self.table.rows]
         if time:
@@ -738,11 +836,11 @@ class _Preparation:
                 rows = [row for row in rows if row[time[0]]]
             unused = [name for name in unused if name != time[0]]
         if unused and not self.step("unused columns", f"The columns {', '.join(unused)} are left out, since they "
-                                    "number the rows, state the time or differ in nearly every row."):
+                                    f"{reason}."):
             names = list(unused)
-            found, items = items, lambda row: found(row) + [f"{name}={row[name]}" for name in names if row[name]]
-        entries = [(time[1](row[time[0]]) if time else None, str(number), dict.fromkeys(items(row), 1))
-                   for number, row in enumerate(rows, 1)]
+            found, items = items, lambda row: [*found(row), *(f"{name}={row[name]}" for name in names if row[name])]
+        entries = [(time[1](row[time[0]]) if time else None, str(number), chosen if isinstance(
+            chosen := items(row), dict) else dict.fromkeys(chosen, 1)) for number, row in enumerate(rows, 1)]
         self.step("transactions", f"{summary} {self._preview(entries)}", required=True)
         return entries
 
@@ -761,7 +859,49 @@ class _Preparation:
                            [name for name in self.columns.names if name not in flags],
                            f"Every one of the {len(self.table.rows)} rows becomes a transaction of those of the "
                            f"{len(flags)} columns {', '.join(flags[:5])}{', ...' if len(flags) > 5 else ''} that hold "
-                           "1, yes or true.")
+                           "1, yes or true.", _DESCRIBE)
+
+    def _amounts(self):
+        """Every column is an item, and its number is 0 where the item is absent."""
+        self._only("transactional", "temporal", "utility")
+        names = self.columns.amounts() or self.columns.amounts(anyway=True)
+        if not names:
+            raise PreparationError("no column holds amounts of 0 or more, with 0 for an absent item")
+        utility = self.target == "utility"
+        if utility:
+            digits = max((len(cell.partition(".")[2].rstrip("0")) for name in names for cell in self.columns.distinct[name]))
+            if digits > 6 or any("e" in cell.lower() for name in names for cell in self.columns.distinct[name]):
+                raise PreparationError("the amounts have too many decimal places; round them")
+            self.scale = 10 ** digits
+            self.step("utility", "The utility of an item in a transaction is the number in its column." + (
+                f" The miners read integers, so that all utilities and minUtil are multiplied by {self.scale}: "
+                f"{self.scale} stands for a utility of 1." if self.scale > 1 else ""), required=True)
+
+        def items(row):
+            held = {name: float(row[name]) for name in names if row[name] and float(row[name]) > 0}
+            return {name: round(self.scale * value) for name, value in held.items()} if utility else list(held)
+
+        others = [name for name in self.columns.names if name not in names]
+        if utility and others:                                         # they have no utility
+            self.step("unused columns", f"The columns {', '.join(others)} are left out, since they {_DESCRIBE}.", True)
+            others = []
+        return self._byRow(items, others, f"Every one of the {len(self.table.rows)} rows becomes a transaction of those of "
+                           f"the {len(names)} columns {', '.join(names[:5])}{', ...' if len(names) > 5 else ''} whose "
+                           "number is above 0.", _DESCRIBE)
+
+    def _numbered(self):
+        """The items stand in numbered columns, whose numbers mean nothing."""
+        self._only("transactional", "temporal")
+        names = self.columns.numbered()
+        if not names:
+            raise PreparationError("no numbered columns, such as course_1 and course_2, share their values")
+        spelling = self._spelling([row[index] for index in map(self.table.columns.index, names) for row in self.table.rows
+                                   if row[index]])
+        return self._byRow(lambda row: [spelling.get(row[name], row[name]) for name in names if row[name]],
+                           [name for name in self.columns.names if name not in names],
+                           f"Every one of the {len(self.table.rows)} rows becomes a transaction of the values in the "
+                           f"{len(names)} numbered columns {names[0]} to {names[-1]}. In which of them a value stands does "
+                           "not matter.", _DESCRIBE)
 
     def _list(self):
         self._only("transactional", "temporal")
@@ -889,6 +1029,11 @@ def checkOptions(table, options):
             if not str(value).isdigit() or not 2 <= int(value) <= 20:
                 raise PreparationError("bins must be an integer from 2 to 20")
             options[name] = int(value)
+        elif name == "where":
+            missing = [column for column, _ in _conditionsOf(value) if column not in table.columns]
+            if missing:
+                raise PreparationError(f"the table has no column {missing[0]!r}; its columns are "
+                                       f"{', '.join(table.columns)}", f"the table has no column {missing[0]!r}")
         elif name in ("transaction", "item", "time", "quantity", "price"):
             parts = value.split("+") if name == "transaction" and value not in table.columns else [value]
             missing = [part for part in parts if part not in table.columns]
@@ -912,8 +1057,8 @@ def prepare(table, target, path, approve, options=None):
     approve : collections.abc.Callable
         ``approve(step) -> bool`` for every :class:`Step`, called before the step changes anything.
     options : dict or None
-        What the user states instead of leaving it to the recognition: ``layout`` (long, binary, list, attributes), the
-        columns ``transaction`` (``receipt+date`` for two columns together), ``item``, ``time``, ``quantity`` and
+        What the user states instead of leaving it to the recognition: ``layout`` (long, binary, amounts, numbered,
+        list, attributes), ``where`` (``site=station``, the rows to use), the columns ``transaction`` (``receipt+date`` for two columns together), ``item``, ``time``, ``quantity`` and
         ``price``, and ``bins``, the number of ranges of a column of numbers. ``header`` and ``encoding`` are used by
         :func:`readTable`.
 
