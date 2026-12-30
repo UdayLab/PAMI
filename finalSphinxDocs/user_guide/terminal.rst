@@ -126,6 +126,7 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
    usage: python -m PAMI.agent [-h] [--database DATABASE] [--schema SCHEMA] [--plan FILE]
                                [--store TABLE] [--family FAMILY] [--output OUTPUT] [--memory]
                                [--kind KIND] [--sep SEP] [--autonomy {semi,full,manual}] [--yes]
+                               [--no-confirm]
                                [--max-seconds MAX_SECONDS] [--max-memory MAX_MEMORY] [--gpu]
                                [--spark] [--min-patterns MIN_PATTERNS] [--max-patterns MAX_PATTERNS]
                                [--min-length MIN_LENGTH] [--prepare NAME=VALUE] [--significant]
@@ -183,6 +184,9 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
      --kind KIND           the kind of the database, if the profile is wrong
      --sep SEP             the separator of the items
      --autonomy {semi,full,manual}
+     --no-confirm          do not show how a request in natural language was understood
+                           and ask whether it is right; --yes and --autonomy full do not
+                           ask either
      --yes                 approve every gated step: the plan, the trial and validation runs of
                            --autonomy manual, the GPU or Spark algorithms, and the download of
                            --local

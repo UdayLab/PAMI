@@ -2,12 +2,13 @@
 
 The index is built from the source files with :mod:`ast`, without importing the algorithms: it holds every
 docstring section (summary, Parameters, Attributes, Raises, How it works, Notes, References, Examples, ...) of every
-public class of the pattern families, the definitions of the families and of the kinds of database, and the
-statistics classes of :mod:`PAMI.extras.dbStats`. Sections are ranked by BM25 on words in which camel-case thresholds
+public class of the pattern families and of :mod:`PAMI.extras`, the definitions of the families and of the kinds of database,
+the package itself, the datasets of :mod:`PAMI.datasets` and the guides of the documentation. Sections are ranked by BM25 on words in which camel-case thresholds
 such as ``minSup`` are also split (``min``, ``sup``).
 """
 
 import ast
+import json
 import math
 import re
 from collections import Counter
@@ -72,10 +73,56 @@ def _classPassages(path, module):
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
             docstring = ast.get_docstring(node)
+            source = f"{module}.{node.name}"
             if docstring:
-                source = f"{module}.{node.name}"
                 passages += [Passage(source, name, text) for name, text in _sections(docstring)]
+            if ".extras." in module:                    # a miner has the interface that every miner has
+                passages += _interface(node, module, source)
     return passages
+
+
+def _signature(function):
+    return ast.unparse(function.args).removeprefix("self").lstrip(", ")
+
+
+def _interface(node, module, source):
+    """How a helper class is imported and what its methods are, since its docstring does not list them."""
+    public = [part for part in node.body if isinstance(part, ast.FunctionDef) and not part.name.startswith("_")]
+    start = next((part for part in node.body if isinstance(part, ast.FunctionDef) and part.name == "__init__"), None)
+    lines = [f"from {module} import {node.name}", f"{node.name}({_signature(start) if start else ''})"]
+    lines += [f".{part.name}({_signature(part)})" + (
+        ": " + " ".join(ast.get_docstring(part).split("\n\n")[0].split())[:160] if ast.get_docstring(part) else "")
+        for part in public]
+    return [Passage(source, "Methods", "\n".join(lines))]
+
+
+def _package():
+    """What the package says about itself: licence, version, installation and structure."""
+    text = ("PAMI (PAttern MIning) is a free, open source Python library. Licence: GNU Affero General Public License v3.0 or later "
+            "(AGPL-3.0-or-later). Installation: pip install pami. Optional parts: pip install 'pami[gpu]' (CUDA), 'pami[spark]' "
+            "(PySpark), 'pami[all]'.")
+    kinds = sorted({path.name for family in FAMILIES for path in (_ROOT / family).glob("*")
+                    if path.is_dir() and not path.name.startswith(("_", "."))})
+    names = ("The path of every algorithm is PAMI.<family>.<kind>.<algorithm>, such as PAMI.frequentPattern.basic.FPGrowth, and the class "
+             "has the name of its module. The names of the packages are written in camelCase. The kinds of modules are "
+             + ", ".join(kinds) + ": basic finds all patterns, closed, maximal and topk find these patterns, cuda runs on GPUs and pyspark "
+             "on Spark clusters. The families are " + ", ".join(FAMILIES) + ".")
+    return [Passage("package:PAMI", "Package", text), Passage("package:PAMI", "Structure", names)]
+
+
+def _guides():
+    """The guides of the documentation, which tools/docs/assistant_guides.py collects."""
+    path = Path(__file__).with_name("guides.json")
+    return [Passage(**item) for item in json.loads(path.read_text(encoding="utf-8"))] if path.exists() else []
+
+
+def _catalog():
+    """The datasets that PAMI.datasets downloads."""
+    from PAMI import datasets
+    from PAMI._datasetCatalog import CATALOG
+
+    return [Passage("PAMI.datasets", f"Datasets of the kind {kind}", f"PAMI.datasets.load(name, kind={kind!r}) downloads one of these "
+                    f"{len(names)} {kind} databases from {datasets._BASE_URL}: " + ", ".join(names)) for kind, names in CATALOG.items()]
 
 
 def _modules():
@@ -84,9 +131,10 @@ def _modules():
         for path in sorted(folder.rglob("*.py")) if folder.is_dir() else ():
             if not path.name.startswith("_"):
                 yield path, "PAMI." + ".".join(path.relative_to(_ROOT).with_suffix("").parts)
-    for path in sorted((_ROOT / "extras" / "dbStats").glob("*.py")):
-        if not path.name.startswith("_"):
-            yield path, "PAMI.extras.dbStats." + path.stem
+    for path in sorted((_ROOT / "extras").rglob("*.py")):
+        parts = path.relative_to(_ROOT).with_suffix("").parts
+        if not any(part.startswith("_") for part in parts) and "inputOutputExamples" not in parts:
+            yield path, "PAMI." + ".".join(parts)
 
 
 @lru_cache(maxsize=1)
@@ -100,7 +148,7 @@ def passages():
         found.append(Passage(f"database:{name}", "Database", f"{title}: {description}"))
     for path, module in _modules():
         found += _classPassages(path, module)
-    return tuple(found)
+    return tuple(found + _package() + _catalog() + _guides())
 
 
 # words of a question about the values a parameter may take
