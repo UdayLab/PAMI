@@ -109,7 +109,7 @@ class _Vertical:
     def getRuntime(self): return self.runtime
 
     def save(self, oFile):
-        with open(oFile, "w") as f:
+        with open(oFile, "w", encoding="utf-8") as f:
             for k, v in self.getPatterns().items(): f.write(f"{k}:{v}\n")
 
 

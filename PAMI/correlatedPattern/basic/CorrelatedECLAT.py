@@ -24,6 +24,8 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.correlatedPattern.basic import abstract as _ab
 import pandas as _pd
+from collections import Counter
+from itertools import chain
 from typing import List, Dict, Tuple, Union
 
 _ab._sys.setrecursionlimit(20000)
@@ -341,8 +343,28 @@ class CorrelatedECLAT(_ab._correlatedPatterns):
         for item in frequentItems:
             self._finalPatterns[(item,)] = [self._mapSupport[item], 1.0]
             members.append(((item,), tidsets[item]))
-        if len(members) > 1:
-            self._recursive(members)
+        rank = {item: r for r, item in enumerate(frequentItems)}
+        rows = [list(dict.fromkeys(x for x in transaction if x in rank)) for transaction in self._Database]
+        store = self._candidatePatterns
+        for i, item in enumerate(frequentItems):
+            store.count += len(frequentItems) - 1 - i
+            if store.patterns is not None:
+                store.patterns.update(dict.fromkeys((item, other) for other in frequentItems[i + 1:]))
+            tids, later = tidsets[item], frequentItems[i + 1:]
+            # the supports of the pairs: counted on the transactions of the item if these are short, as in ECLAT, and
+            # by intersections otherwise
+            if 2 * sum(len(rows[tid]) for tid in tids) < len(tids) * len(later):
+                pairs = Counter(chain.from_iterable(rows[tid] for tid in tids))
+            else:
+                pairs = {other: len(tids & tidsets[other]) for other in later}
+            children = []
+            for other in sorted((o for o, s in pairs.items() if s >= self._minSup and rank.get(o, -1) > i), key=rank.get):
+                allConf = pairs[other] / self._mapSupport[other]      # the later item has the larger support
+                if allConf >= self._minAllConf:
+                    self._finalPatterns[(item, other)] = [pairs[other], allConf]
+                    children.append(((item, other), tidsets[item] & tidsets[other]))
+            if len(children) > 1:
+                self._recursive(children)
 
         print("Correlated patterns were generated successfully using CorrelatedECLAT algorithm")
         self._endTime = _ab._time.time()

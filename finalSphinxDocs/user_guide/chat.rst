@@ -83,9 +83,10 @@ are sets of items.
    $ python -m PAMI.agent --accept-terms
    $ claude mcp add pami -- python -m PAMI.agent --mcp --data ~/shop
 
-The agent can add only files of the folders named with ``--data`` and never sees the rows of a dataset. The statistics and
-patterns that it reads go to its own language model. A call of ``run_algorithm`` starts a run without a question of PAMI,
-since the program of the other agent asks for the permission of a call.
+The agent can add only files of the folders named with ``--data``. Of a dataset it sees statistics and patterns, not the
+rows. It can, however, read the text of every document or table of these folders that it adds as domain knowledge, so keep
+files that it must not read in another folder. What it reads goes to its own language model. A call of
+``run_algorithm`` starts a run without a question of PAMI, since the program of the other agent asks for the permission of a call.
 
 .. _chat-knowledge:
 

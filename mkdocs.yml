@@ -55,6 +55,7 @@ nav:
       - Install PAMI: start/install.md
       - First patterns in Python: start/python.md
       - Your data: data/index.md
+      - Rules for creating a database: data/rules.md
       - Datasets to download: data/datasets.md
       - Make synthetic data: data/synthetic.md
       - About PAMI: about.md

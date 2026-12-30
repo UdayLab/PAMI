@@ -33,6 +33,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._frames import transactionsOfFrame as _transactionsOfFrame
 
 
 class TransactionalDatabase:
@@ -121,12 +122,7 @@ class TransactionalDatabase:
         # self.creatingItemSets()
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            i = self.inputFile.columns.values.tolist()
-            if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
-                raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
-                                 "found " + str(i))
-            column = 'Transactions' if 'Transactions' in i else 'Patterns'
-            self.database = dict(zip(self.inputFile['tid'], self.inputFile[column]))
+            self.database = _transactionsOfFrame(self.inputFile, self.sep)
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
                 _data = urlopen(self.inputFile)
@@ -136,7 +132,8 @@ class TransactionalDatabase:
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self.sep)]
                     temp = [x for x in temp if x]
-                    self.database[numberOfTransaction] = temp
+                    if temp:
+                        self.database[numberOfTransaction] = temp
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
@@ -145,7 +142,8 @@ class TransactionalDatabase:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self.sep)]
                             temp = [x for x in temp if x]
-                            self.database[numberOfTransaction] = temp
+                            if temp:
+                                self.database[numberOfTransaction] = temp
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         self.lengthList = [len(s) for s in self.database.values()]

@@ -1143,7 +1143,7 @@ def test_fix_GThreePGrowth_unsortedInput(tmp_path):
     # a occurs at 1, 2 and 3, so PS(a) = 2 with period 1; scanned in the input order 3, 1, 2 it had PS = 1
     path = tmp_path / "t.txt"
     path.write_text("3\ta\n1\ta\n2\ta\n")
-    assert _mineQuietlyForGroup5(GThreePGrowth(str(path), 2, 1, 0)).getPatterns() == {'a ': [2, 1, 3]}
+    assert _mineQuietlyForGroup5(GThreePGrowth(str(path), 2, 1, 0)).getPatterns() == {'a\t': [2, 1, 3]}
     rnd = random.Random(3)
     for _ in range(60):
         db = _randomTemporalForGroup5(rnd)
@@ -2250,7 +2250,6 @@ def test_fix_cuCMine_missingInputFile(monkeypatch, tmp_path):
 # the CPU algorithms of PAMI.agent.registry() that PAMI.extras.inputOutputExamples.registry does not run, with the
 # kind of their example database and their arguments
 _BLANK_CUSTOM = {
-    'SPPGrowthDump.SPPGrowth': ('temporal', [6, 6, 10]),
     'FSPGrowth.SpatialFPGrowth': ('transactional', ['@neighbours', 6]),
     'GeoBitGrowth.GeoBitGrowth': ('transactional', ['@neighbours', 6]),
     'GeoBitGrowth.GeoBitGrowthNoMerge': ('transactional', ['@neighbours', 6]),
@@ -2388,12 +2387,7 @@ def test_fix_withExamples_leavesOutOnlyGTCP():
 
 
 @pytest.mark.parametrize("algorithm", _withExamples(_blankAlgorithms()))
-def test_fix_blankLines_skippedOrEmptyTransactions(_blankDatabases, tmp_path, algorithm):
-    from PAMI._families import FAMILIES
-    from PAMI.agent._profile import blankLinesAreTransactions
-    from PAMI.agent._registry import registry
-    entry = registry()[algorithm]
-    counted = blankLinesAreTransactions(FAMILIES[entry["family"]][1], entry["output"])
+def test_fix_blankLines_areSkipped(_blankDatabases, tmp_path, algorithm):
     for fraction in (False, True):
         try:
             original = _blankRun(algorithm, _blankDatabases, tmp_path, "orig", fraction)
@@ -2404,18 +2398,12 @@ def test_fix_blankLines_skippedOrEmptyTransactions(_blankDatabases, tmp_path, al
             continue
         found = {variant: _blankRun(algorithm, _blankDatabases, tmp_path, variant, fraction)
                  for variant in ("mid", "ws", "trail")}
-        if counted:
-            # an empty transaction, wherever it is and whatever white space it holds; with a count threshold it
-            # supports no pattern, with a proportion it counts in the number of transactions
-            assert found["mid"] == found["ws"] == found["trail"], fraction
-        else:
-            for variant, patterns in found.items():
-                assert patterns == original, (variant, fraction)
+        for variant, patterns in found.items():
+            assert patterns == original, (variant, fraction)
 
 
-def test_fix_blankLines_transactionalMinersCountThem(tmp_path):
-    # 40 transactions and a blank line: minSup = 0.15 is 0.15 * 41 = 6.15 transactions, so that the patterns are
-    # those of minSup = 7 without the blank line, whereas without it 0.15 * 40 = 6 transactions
+def test_fix_blankLines_areNotCountedInTheSize(tmp_path):
+    # 40 transactions and a blank line: minSup = 0.15 is 0.15 * 40 = 6 transactions with and without the blank line
     import contextlib
     import io
     from PAMI.extras.inputOutputExamples import databases
@@ -2435,7 +2423,7 @@ def test_fix_blankLines_transactionalMinersCountThem(tmp_path):
                 miner.mine()
             return {frozenset(k.split("\t")) if isinstance(k, str) else frozenset(k): v
                     for k, v in miner.getPatterns().items()}
-        assert patterns(blank, 0.15) == patterns(plain, 7) != patterns(plain, 0.15) == patterns(plain, 6), cls
+        assert patterns(blank, 0.15) == patterns(plain, 0.15) == patterns(plain, 6) != patterns(plain, 7), cls
 
 
 def test_fix_noBreakpointInPAMI():
@@ -2500,7 +2488,7 @@ def test_fix_patternKeys_noTrailingSeparator(tmp_path, module, name, arguments, 
         miner.mine()
     keys = list(miner.getPatterns())
     assert keys and all(key == key.strip() and key.strip("\t ") == key for key in keys), keys
-    separator = " " if name in ("UPFPGrowthPlus", "TUFP") else "\t"
+    separator = "\t"
     assert any(separator in key for key in keys) and all(item for key in keys for item in key.split(separator))
     frame = miner.getPatternsAsDataFrame()
     assert sorted(frame["Patterns"]) == sorted(key.replace("\t", " ") for key in keys)

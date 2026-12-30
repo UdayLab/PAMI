@@ -112,6 +112,8 @@ def readTransactions(iFile, sep='\t'):
             # the name of an item may hold a space if the names are separated by tabs
             names = header.split('\t' if delimiter is None and '\t' in header else delimiter)
             names = [name.strip() for name in names if name.strip()]
+            if delimiter is None and matrix.size and matrix.shape[1] == 1 and len(names) > 1:
+                names = [header]                                       # the only name, which holds spaces
             if matrix.size and len(names) != matrix.shape[1]:
                 raise ValueError(f"the header names {len(names)} items, but the matrix has {matrix.shape[1]} columns")
         else:

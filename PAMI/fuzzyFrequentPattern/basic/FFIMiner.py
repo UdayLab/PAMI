@@ -380,6 +380,8 @@ class FFIMiner(_ab._fuzzyFrequentPatterns):
         self._startTime = _ab._time.time()
         items = {}
         self._creatingItemsets()
+        self._transactions, self._fuzzyValues = _dbIO.fuzzyTransactions(
+            self._transactions, self._fuzzyValues, self._sep, 'FFIMiner')
 
         self._dbLen = len(self._transactions)
         for lineNo, (transactions, fuzzyValues) in enumerate(zip(self._transactions, self._fuzzyValues)):
@@ -473,7 +475,7 @@ class FFIMiner(_ab._fuzzyFrequentPatterns):
         # for x, y in self._finalPatterns.items():
         #     patternsAndSupport = x.strip() + ":" + str(y)
         #     writer.write("%s \n" % patternsAndSupport)
-        with open(outFile, 'w') as f:
+        with open(outFile, 'w', encoding='utf-8') as f:
             for x, y in self._finalPatterns.items():
                 x = "\t".join(x)
                 f.write(f"{x}:{y}\n")

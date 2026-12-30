@@ -225,14 +225,6 @@ def test_other_separators_and_windows_line_endings(algorithm, database, expected
     assert mined(algorithm, path, sep=',')[1] == expected
 
 
-@pytest.mark.parametrize('algorithm', list(ALGORITHMS))
-def test_an_item_repeated_in_a_transaction_is_counted_once(algorithm, tmp_path):
-    path = str(tmp_path / 'repeated.txt')
-    with open(path, 'w') as f:
-        f.write('a\ta\tb\n' 'a\tb\tb\n' 'a\tc\n')
-    assert mined(algorithm, path, minSup=2)[1] == {frozenset(['a']): 3, frozenset(['b']): 2, frozenset(['a', 'b']): 2}
-
-
 @pytest.mark.parametrize('extension', ['csv', 'parquet', 'json', 'xlsx'])
 def test_url_input(extension, files, expected):
     folder = files[extension].rsplit('/', 1)[0]

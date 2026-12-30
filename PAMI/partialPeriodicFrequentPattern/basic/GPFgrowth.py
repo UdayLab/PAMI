@@ -63,9 +63,9 @@ class _Node(object):
         :rtype: _Node
         """
         if item not in self.children:
-            self.children[item] = _Node(item, locations, self)
+            self.children[item] = _Node(item, list(locations), self)
         else:
-            self.children[item].locations = locations + self.children[item].locations
+            self.children[item].locations.extend(locations)
             
         return self.children[item]
 
@@ -113,8 +113,8 @@ class GPFgrowth(partialPeriodicPatterns):
         (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     minPR : float or str
         Minimum periodic-ratio (minPR), in [0, 1]; it is converted with ``float``.
     sep : str, default='\t'
@@ -152,7 +152,7 @@ class GPFgrowth(partialPeriodicPatterns):
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``minPR``: a number in (0, 1].
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -294,7 +294,7 @@ class GPFgrowth(partialPeriodicPatterns):
         self.__Database = []
         super().__init__(iFile, minSup, maxPer, minPR, sep)
 
-    def __convert(self, value):
+    def __convert(self, value, size=None):
         """
         To convert the type of user specified minSup value
 
@@ -303,13 +303,13 @@ class GPFgrowth(partialPeriodicPatterns):
         """
         if type(value) is int:
             value = int(value)
-        # a float is a fraction of the number of transactions (rows), for minSup and maxPer alike
+        # a float is a fraction of the number of transactions (rows), or of size, the largest timestamp, for maxPer
         if type(value) is float:
-            value = _proportion(value, len(self.__Database))
+            value = _proportion(value, len(self.__Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self.__Database))
+                value = _proportion(value, len(self.__Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -543,7 +543,7 @@ class GPFgrowth(partialPeriodicPatterns):
                 items[item].append(index)
 
         self._minSup = self.__convert(self._minSupInput)
-        self._maxPer = self.__convert(self._maxPerInput)
+        self._maxPer = self.__convert(self._maxPerInput, self._maxTS)
 
         # def _construct(self, items, data, patterns):
         root, itemNodes = self._construct(items, self.__Database)

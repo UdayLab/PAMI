@@ -27,8 +27,10 @@ remaining utility).
 import time
 
 import numpy as np
+import psutil
 
 from PAMI.agent import _definitions as definitions
+from PAMI._thresholds import _plain
 from PAMI.agent._definitions import EPSILON, Unsupported
 
 VALUED = {"_utility": "sum", "_utilityFrequent": "sum", "_relativeUtility": "sum", "_weightedSum": "sum",
@@ -97,6 +99,7 @@ class Checker:
         self.least = leastSupport(model)
         self.scans = self.reached = self.shared = 0
         self.memory, self.memo = memory, {}
+        self.limit = 2 * 2 ** 30                                       # bytes that the walk may add
         columns = {item: column for item, column in model.columns.items() if len(column) >= self.least}
         if self.how and any(value < 0 for column in columns.values() for value in column.values()):
             raise Unsupported("the bounds of the checker need values that are not negative")
@@ -222,7 +225,8 @@ class Checker:
         everything = np.arange(model.size, dtype=np.int64)
         neutral = {"sum": 0.0, "min": np.inf, "product": 1.0}.get(self.how)
         held = None if neutral is None else np.full(model.size, neutral)
-        verdicts = {}
+        verdicts, calls, process = {}, 0, psutil.Process()
+        start = process.memory_info().rss
 
         def judge(items, cover, before):
             if self.how is None:
@@ -245,7 +249,11 @@ class Checker:
             return model._verdict(items, rows)
 
         def grow(items, rows, last, before, allowed):
+            nonlocal calls
+            calls += 1
             if deadline is not None and time.monotonic() > deadline:
+                raise _TimeOver
+            if self.limit and not calls % 256 and process.memory_info().rss - start > self.limit:
                 raise _TimeOver
             children = []
             for code, cover, value in self.extensions(rows, last, before, allowed):
@@ -268,7 +276,7 @@ class Checker:
         self.position = {item: code for code, item in enumerate(self.items)}
         try:
             grow((), everything, -1, held, None)
-        except _TimeOver:
+        except (_TimeOver, RecursionError):                    # a very long pattern: what is finished stays proven
             return finished, False
         return finished, True
 
@@ -331,7 +339,7 @@ def certify(patterns, model, seconds=None):
 
     def judged(items):
         """Whether a pattern lies in a part that the checker has finished."""
-        return complete or min(items, key=rank.__getitem__) in proven
+        return complete or not items or min(items, key=rank.__getitem__) in proven
 
     missing = [items for items in answer if items not in reported and items not in border and judged(items)]
     extra = set(repeated)
@@ -362,7 +370,8 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
     ----------
     patterns : dict or str
         ``{items: measures}``, such as ``{("bread", "milk"): [4]}``, or a file of JSON lines
-        ``{"items": [...], "values": [...]}``. The later measures of the family may be left out.
+        ``{"items": [...], "values": [...]}``. The items of a pattern may also be one string that joins them by tabs,
+        as in the result of ``getPatterns()``. The later measures of the family may be left out.
     algorithm : str
         An algorithm of the registry, such as ``"PAMI.frequentPattern.basic.FPGrowth.FPGrowth"``; it names the family
         and the kind of output, and is not run.
@@ -392,21 +401,41 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
     >>> check["status"], check["missing"]
     ('refuted', [('bread', 'butter')])
     """
-    from PAMI.agent._execute import ExecutionError, readPatterns
+    from PAMI.agent._execute import ExecutionError, arguments, canonicalParameters
+    from PAMI.agent._validate import schema
     from PAMI.agent._registry import registry
 
     if algorithm not in registry():
         raise ExecutionError(f"{algorithm!r} is not a registered PAMI algorithm")
     entry = registry()[algorithm]
-    patterns = patterns if isinstance(patterns, dict) else readPatterns(patterns)
-    patterns = {(items,) if isinstance(items, str) else tuple(map(str, items)):
-                list(values) if isinstance(values, (list, tuple)) else [values] for items, values in patterns.items()}
+    arguments(entry, database, parameters, sep)              # unknown, missing and invalid parameters raise an error
+    parameters = {name: _plain(value) for name, value in canonicalParameters(entry, parameters).items()}
+    repeated = []
+    if not isinstance(patterns, dict):
+        try:
+            patterns, check = schema(patterns)
+        except (ValueError, KeyError, TypeError) as error:
+            raise ExecutionError(f"the file is no result of JSON lines: {type(error).__name__}: {error}") from None
+        repeated += check["repeated"]
+    given, patterns = patterns, {}
+    ofItems = definitions._key(entry) in definitions.ITEMSETS
+    for items, values in given.items():
+        if ofItems and isinstance(items, str) and "\t" in items:   # a key of getPatterns(), such as "bread\tmilk"
+            items = tuple(item for item in items.split("\t") if item)
+        items = (items,) if isinstance(items, str) else tuple(map(str, items))
+        if items in patterns:                                  # such as ("a",) and "a", or (1,) and ("1",)
+            repeated.append(items)
+        patterns[items] = list(values) if isinstance(values, (list, tuple)) else [values]
     header, records = definitions.read(entry, database, sep)
-    return certify(patterns, definitions.model(entry, header, records, parameters, sep, patterns), seconds)
+    found = certify(patterns, definitions.model(entry, header, records, parameters, sep, patterns), seconds)
+    if repeated:
+        found.update(status="refuted", extra=sorted({*found["extra"], *(tuple(sorted(map(str, items))) for items in repeated)}))
+    return found
 
 
 def _differ(found, expected, tolerance, omitted):
     """Whether two lists of measures differ. Whole numbers must be equal; NaN equals nothing."""
-    return not found or len(found) + omitted != len(expected) or \
+    return not found or not all(isinstance(a, (int, float, np.number)) for a in found) or \
+        len(found) + omitted != len(expected) or \
         any(not (a == b if isinstance(b, int) else abs(a - b) <= tolerance * abs(b))
             for a, b in zip(found, expected))

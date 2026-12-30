@@ -509,6 +509,10 @@ class CFPGrowthPlus(_fp._frequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
+                    if not temp:
+                        continue
+                    if len(temp) != 2:
+                        raise ValueError(f'CFPGrowthPlus: a line of MIS must hold an item and its minimum support, but {line!r} was read')
                     self._MISValues[temp[0]] = temp[1]
             else:
                 try:
@@ -517,6 +521,10 @@ class CFPGrowthPlus(_fp._frequentPatterns):
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
+                            if not temp:
+                                continue
+                            if len(temp) != 2:
+                                raise ValueError(f'CFPGrowthPlus: a line of MIS must hold an item and its minimum support, but {line!r} was read')
                             self._MISValues[temp[0]] = temp[1]
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
@@ -589,7 +597,7 @@ class CFPGrowthPlus(_fp._frequentPatterns):
             # an item repeated in a transaction is counted once
             tr = list(dict.fromkeys(tr))
             for i in range(len(tr)):
-                if tr[i] in itemSet:
+                if tr[i] in self.__rank:
                     list2.append(self.__rank[tr[i]])
             if len(list2) >= 1:
                 list2.sort()

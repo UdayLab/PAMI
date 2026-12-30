@@ -27,7 +27,7 @@ from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
 
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
-from PAMI._thresholds import proportion as _proportion
+from PAMI._thresholds import commonUnit as _commonUnit, proportion as _proportion
 
 
 class SPPEclat(_ab._stablePeriodicFrequentPatterns):
@@ -52,12 +52,12 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     maxLa : int, float or str
         Maximum lability (maxLa), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -93,9 +93,9 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -151,7 +151,7 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
     tid-lists of the members of an equivalence class. The algorithm has the following steps.
 
     1. *Vertical database.* The transactions are sorted by timestamp and numbered from 0 in that order, and one scan
-       builds the tid-list of every item; repeated items of a line are counted once. Since transaction numbers
+       builds the tid-list of every item. Since transaction numbers
        increase with the timestamps, the timestamps of a tid-list are in increasing order, and the periods and the
        labilities of a pattern are computed from it in one pass.
     2. *Stable periodic-frequent items.* An item is kept if its support is at least minSup and its largest lability
@@ -275,7 +275,7 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         to convert the type of user specified minSup value
 
@@ -285,11 +285,11 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -332,9 +332,9 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
             self._recordCandidate(frozenset(pattern))
             self._finalPatterns['\t'.join(pattern)] = [len(tids), self._calculateLa(tids)]
             extensions = []
+            tidSet = set(tids)
             for other, otherTids in candidates[i + 1:]:
-                otherSet = set(otherTids)
-                common = [t for t in tids if t in otherSet]
+                common = [t for t in otherTids if t in tidSet]
                 if len(common) >= self._minSup and self._calculateLa(common) <= self._maxLa:
                     extensions.append((other, common))
                 else:
@@ -347,17 +347,18 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         To calculate the largest lability of a pattern from its transaction numbers (in increasing order)
         """
         times = self._times
+        unit, maxPer = self._unit, self._scaledMaxPer
         previous = 0
         la = 0
         maxla = 0
         for tid in tids:
             ts = times[tid]
-            la = max(0, la + ts - previous - self._maxPer)
+            la = max(0, la + (ts - previous) * unit - maxPer)
             if la > maxla:
                 maxla = la
             previous = ts
-        la = max(0, la + self._last - previous - self._maxPer)
-        return max(maxla, la)
+        la = max(maxla, la + (self._last - previous) * unit - maxPer)
+        return la if unit == 1 else la / unit
 
     def mine(self):
         """Mine the complete set of stable periodic-frequent patterns from the input database.
@@ -377,8 +378,11 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemsets()
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
-        self._maxLa = self._convert(self._maxLaInput)
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._maxPer = self._convert(self._maxPerInput, largestTimestamp)
+        self._maxLa = self._convert(self._maxLaInput, largestTimestamp)
+        self._unit, self._scaledMaxPer, maxLa = _commonUnit(self._maxPer, self._maxLa)
+        self._maxLa = maxLa / self._unit
         self._finalPatterns = {}
         self._createSPPList()
         self._times = []

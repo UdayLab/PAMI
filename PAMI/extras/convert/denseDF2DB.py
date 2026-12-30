@@ -20,17 +20,11 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-import operator
 from typing import Union
 
-condition_operator = {
-    '<': operator.lt,
-    '>': operator.gt,
-    '<=': operator.le,
-    '>=': operator.ge,
-    '==': operator.eq,
-    '!=': operator.ne
-}
+import pandas as pd
+
+from PAMI.extras.convert._cells import condition_operator, requireCondition, satisfying, utilityLines
 
 
 class denseDF2DB:
@@ -79,8 +73,6 @@ class denseDF2DB:
         self.outputFile = ' '
         self.items = list(self.inputDF.columns.values)
         self.tids = list(self.inputDF.index)
-        # the rows are read by their position, since a label may occur more than once
-        self._cells = self.inputDF.reset_index(drop=True)
 
     def convert2TransactionalDatabase(self, outputFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
         """Write a transactional database.
@@ -92,7 +84,7 @@ class denseDF2DB:
         outputFile : str
             Name of the output file.
         condition : str
-            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -100,25 +92,12 @@ class denseDF2DB:
         -------
         None
         """
-
-
+        requireCondition(condition)
         self.outputFile = outputFile
+        names = [str(item) for item in self.items]
         with open(outputFile, 'w') as f:
-            if condition not in condition_operator:
-                print('Condition error')
-            else:
-                for row, tid in enumerate(self.tids):
-                    transaction = [item for item in self.items if
-                                   condition_operator[condition](self._cells.at[row, item], thresholdValue)]
-                    if len(transaction) > 1:
-                        f.write(f'{transaction[0]}')
-                        for item in transaction[1:]:
-                            f.write(f'\t{item}')
-                    elif len(transaction) == 1:
-                        f.write(f'{transaction[0]}')
-                    else:
-                        continue
-                    f.write('\n')
+            for row, columns in satisfying(self.inputDF, condition, thresholdValue):
+                f.write('\t'.join(names[k] for k in columns) + '\n')
 
     def convert2TemporalDatabase(self, outputFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
         """Write a temporal database.
@@ -130,7 +109,7 @@ class denseDF2DB:
         outputFile : str
             Name of the output file.
         condition : str
-            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -138,25 +117,12 @@ class denseDF2DB:
         -------
         None
         """
-
+        requireCondition(condition)
         self.outputFile = outputFile
+        names = [str(item) for item in self.items]
         with open(outputFile, 'w') as f:
-            if condition not in condition_operator:
-                print('Condition error')
-            else:
-                for row, tid in enumerate(self.tids):
-                    transaction = [item for item in self.items if
-                                   condition_operator[condition](self._cells.at[row, item], thresholdValue)]
-                    if len(transaction) > 1:
-                        f.write(f'{tid + 1}')
-                        for item in transaction:
-                            f.write(f'\t{item}')
-                    elif len(transaction) == 1:
-                        f.write(f'{tid + 1}')
-                        f.write(f'\t{transaction[0]}')
-                    else:
-                        continue
-                    f.write('\n')
+            for row, columns in satisfying(self.inputDF, condition, thresholdValue):
+                f.write(f'{self.tids[row] + 1}\t' + '\t'.join(names[k] for k in columns) + '\n')
 
     def convert2MultipleTimeSeries(self, outputFile: str, condition: str,
                                    thresholdValue: Union[int, float], interval: int) -> None:
@@ -195,9 +161,9 @@ class denseDF2DB:
             for start in range(0, len(self.tids), interval):
                 positions, items, values = [], [], []
                 for position, row in enumerate(range(start, min(start + interval, len(self.tids))), start=1):
-                    for item in self.items:
-                        value = self._cells.at[row, item]
-                        if condition_operator[condition](value, thresholdValue):
+                    for k, item in enumerate(self.items):
+                        value = self.inputDF.iat[row, k]
+                        if not pd.isna(value) and condition_operator[condition](value, thresholdValue):
                             positions.append(str(position))
                             items.append(str(item))
                             values.append(str(value))
@@ -218,8 +184,7 @@ class denseDF2DB:
             Name of the output file.
         condition : str
             Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
-            ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file
-            empty.
+            ``'>='``, ``'=='`` or ``'!='``. Any other string raises ``ValueError``.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -227,20 +192,13 @@ class denseDF2DB:
         -------
         None
         """
+        requireCondition(condition)
         self.outputFile = outputFile
+        names = [str(item) for item in self.items]
         with open(outputFile, 'w') as f:
-            if condition not in condition_operator:
-                print('Condition error')
-            else:
-                for row, tid in enumerate(self.tids):
-                    transaction = [item for item in self.items if
-                                   condition_operator[condition](self._cells.at[row, item], thresholdValue)]
-                    if not transaction:
-                        continue
-                    probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self._cells.at[row, item]), 2))
-                                     for item in transaction]
-                    f.write('\t'.join(str(item) for item in transaction) + ':'
-                            + '\t'.join(str(p) for p in probabilities) + '\n')
+            for row, columns in satisfying(self.inputDF, condition, thresholdValue):
+                probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self.inputDF.iat[row, k]), 2)) for k in columns]
+                f.write('\t'.join(names[k] for k in columns) + ':' + '\t'.join(map(str, probabilities)) + '\n')
 
     def convert2UtilityDatabase(self, outputFile: str) -> None:
         """Write a utility database.
@@ -258,22 +216,9 @@ class denseDF2DB:
         -------
         None
         """
-
         self.outputFile = outputFile
         with open(self.outputFile, 'w') as f:
-            for row, tid in enumerate(self.tids):
-                df = self._cells.loc[row].dropna()
-                if df.empty:
-                    continue
-                f.write(f'{df.index[0]}')
-                for item in df.index[1:]:
-                    f.write(f'\t{item}')
-                f.write(f':{df.sum()}:')
-                f.write(f'{df.at[df.index[0]]}')
-
-                for item in df.index[1:]:
-                    f.write(f'\t{df.at[item]}')
-                f.write('\n')
+            f.writelines(utilityLines(self.inputDF))
 
     def getFileName(self) -> str:
         """Return the name of the last output file.

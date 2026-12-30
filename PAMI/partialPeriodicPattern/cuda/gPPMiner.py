@@ -8,6 +8,7 @@ import csv
 import time
 import psutil
 import numpy as np
+import pycuda.autoinit
 import pycuda.driver as cuda
 from pycuda.compiler import SourceModule
 
@@ -274,8 +275,8 @@ class gPPMiner(_PatternMiner):
         database = []
         _dbIO.checkColumns(self._filePath, 'gPPMiner', 'temporal', cells=True)
         with _dbIO.openDatabase(self._filePath, self._sep) as f:
-            reader = csv.reader(f, delimiter=self._sep)
-            for row in reader:
+            for text in f:
+                row = text.rstrip('\r\n').split(self._sep)
                 # a white-space line or token is no item
                 line = [str(item).strip() for item in row if str(item).strip()]
                 if line:

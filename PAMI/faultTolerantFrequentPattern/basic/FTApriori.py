@@ -47,7 +47,7 @@ class FTApriori(_ab._faultTolerantFrequentPatterns):
     iFile : str, os.PathLike or pandas.DataFrame
         Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
         per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
-        as a string of items joined by ``sep``. Duplicate items of a transaction are counted once. The format of a
+        as a string of items joined by ``sep``. The format of a
         file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.
     minSup : int, float or str
         Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1] is a
@@ -341,7 +341,7 @@ class FTApriori(_ab._faultTolerantFrequentPatterns):
         level: List[Tuple[int, ...]] = []
         for j in range(len(items)):
             presentCount = matrix[:, j]
-            support = int((presentCount >= 1 - c).sum())
+            support = int(_np.count_nonzero(presentCount >= 1 - c))
             if support >= minSup:
                 level.append((j,))
                 allFrequent[(j,)] = support
@@ -370,7 +370,7 @@ class FTApriori(_ab._faultTolerantFrequentPatterns):
                                for idx in range(len(candidate))):
                             continue
                         presentCount = countA + matrix[:, candidate[-1]]
-                        support = int((presentCount >= len(candidate) - c).sum())
+                        support = int(_np.count_nonzero(presentCount >= len(candidate) - c))
                         if support >= minSup and self._itemSupported(candidate, presentCount, len(candidate), matrix):
                             nextLevel.append(candidate)
                             allFrequent[candidate] = support
@@ -388,7 +388,7 @@ class FTApriori(_ab._faultTolerantFrequentPatterns):
         items are added, a pattern that fails the check has no fault-tolerant frequent superset.
         """
         mask = presentCount >= length - self._faultTolerance
-        return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
+        return all(_np.count_nonzero(matrix[:, column] & mask) >= self._itemSup for column in columns)
 
     def mine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns from the input database.

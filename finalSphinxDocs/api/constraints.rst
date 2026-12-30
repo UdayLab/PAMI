@@ -654,7 +654,7 @@ parallelPFPGrowth (basic)
 
 :class:`PAMI.periodicFrequentPattern.basic.parallelPFPGrowth.parallelPFPGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numWorkers``: an int of at least 1 (workers).
@@ -706,7 +706,7 @@ parallelPFPGrowth (pyspark)
 
 :class:`PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth.parallelPFPGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numWorkers``: an int of at least 1 (workers).
@@ -851,7 +851,7 @@ parallel3PGrowth (pyspark)
 
 :class:`PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth.parallel3PGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numWorkers``: an int of at least 1 (workers).
@@ -881,7 +881,7 @@ GPFgrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``minPR``: a number in (0, 1].
 
 Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
@@ -894,7 +894,7 @@ GPPF_DFS (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``minPR``: a number in (0, 1].
 
 Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
@@ -907,7 +907,7 @@ PPF_DFS (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``minPR``: a number in (0, 1].
 
 Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
@@ -920,7 +920,7 @@ cuGPPMiner (cuda)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``minPR``: a number in (0, 1].
 
 Local periodic patterns
@@ -932,9 +932,9 @@ LPPGrowth (basic)
 :class:`PAMI.localPeriodicPattern.basic.LPPGrowth.LPPGrowth`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 LPPMBreadth (basic)
 ~~~~~~~~~~~~~~~~~~~
@@ -942,9 +942,9 @@ LPPMBreadth (basic)
 :class:`PAMI.localPeriodicPattern.basic.LPPMBreadth.LPPMBreadth`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 LPPMDepth (basic)
 ~~~~~~~~~~~~~~~~~
@@ -952,9 +952,9 @@ LPPMDepth (basic)
 :class:`PAMI.localPeriodicPattern.basic.LPPMDepth.LPPMDepth`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Recurring patterns
 ------------------
@@ -965,7 +965,7 @@ RPGrowth (basic)
 :class:`PAMI.recurringPattern.basic.RPGrowth.RPGrowth`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minRec``: a number in [1, inf) (periodic-intervals; it is not a proportion).
 
@@ -979,8 +979,8 @@ SPPEclat (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Deprecated parameter names: ``maxLA`` (use ``maxLa``) and ``oFile`` of save() (use ``outFile``). They are still
 accepted, with a DeprecationWarning, and will be removed in a future version.
@@ -992,21 +992,8 @@ SPPGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-
-Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``oFile`` of save() (use ``outFile``). They are still
-accepted, with a DeprecationWarning, and will be removed in a future version.
-
-SPPGrowth (basic)
-~~~~~~~~~~~~~~~~~
-
-:class:`PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump.SPPGrowth`
-
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``oFile`` of save() (use ``outFile``). They are still
 accepted, with a DeprecationWarning, and will be removed in a future version.
@@ -1017,8 +1004,8 @@ TSPIN (topK)
 :class:`PAMI.stablePeriodicFrequentPattern.topK.TSPIN.TSPIN`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``k``: an int of at least 1 (the number of patterns to find).
 
 Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
@@ -1035,7 +1022,7 @@ EPCPGrowth (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minAllConf``: a number in (0, 1].
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``maxPerAllConf``: a number in [1, inf).
 
 Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
@@ -1052,7 +1039,7 @@ WFRIMiner (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minWS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Deprecated parameter names: ``_wFile`` (use ``wFile``), ``WS`` (use ``minWS``) and ``regularity`` (use ``maxPer``).
 They are still accepted, with a DeprecationWarning, and will be removed in a future version.
@@ -1067,7 +1054,7 @@ PPGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Deprecated parameter names: ``periodicSupport`` (use ``minPS``), ``period`` (use ``maxPer``) and ``oFile`` of save()
 (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
@@ -1256,7 +1243,7 @@ GPFPMiner (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Georeferenced partial periodic patterns
 ---------------------------------------
@@ -1269,7 +1256,7 @@ STEclat (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Deprecated parameter names: ``maxIAT`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
 will be removed in a future version.
@@ -1620,7 +1607,7 @@ FPFPMiner (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
 
 Deprecated parameter names: ``period`` (use ``maxPer``), ``k`` (use ``numRegions``) and ``oFile`` of save() (use
@@ -1633,7 +1620,7 @@ cuFPFPMiner (cuda)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
 DeprecationWarning, and will be removed in a future version.
@@ -1674,7 +1661,7 @@ FPPFPMiner (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``termOrder``: a list of linguistic terms from the lowest to the highest.
 
@@ -1688,7 +1675,7 @@ FPPFPTwoPhase (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``termOrder``: a list of linguistic terms from the lowest to the highest.
 
@@ -1734,7 +1721,7 @@ FGPFPMiner (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
 
 Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning, and will
@@ -1748,7 +1735,7 @@ cuFGPFPMiner (cuda)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numRegions``: None or an int of at least 0 (fuzzy regions kept per item; None or 0, the default, keeps every region).
 
 Deprecated parameter names: ``k`` (use ``numRegions``) and ``oFile`` of save() (use ``outFile``). They are still
@@ -1935,7 +1922,7 @@ PrefixSpanPlus (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-- ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+- ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive itemsets; inf, the default, sets no limit).
 - ``sepSeq``: a non-empty str that does not occur inside an item.
 
 Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They are still
@@ -1961,7 +1948,7 @@ SPADEPlus (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-- ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+- ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive itemsets; inf, the default, sets no limit).
 - ``sepSeq``: a non-empty str that does not occur inside an item.
 
 Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They are still
@@ -2001,9 +1988,9 @@ MMSBprefixSpan (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``X``: a number greater than 0.
+- ``X``: a number in [0, inf).
 - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-- ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+- ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive itemsets; inf, the default, sets no limit).
 
 Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They are still
 accepted, with a DeprecationWarning, and will be removed in a future version.
@@ -2081,7 +2068,7 @@ GTCP (basic)
 
 :class:`PAMI.graphTransactionalCoveragePattern.basic.GTCP.GTCP`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted.
 - ``minSup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minGTC``: a number in (0, 1].
 - ``minGTPC``: a number in (0, 1].

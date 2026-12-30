@@ -33,7 +33,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PAMI import constraints
+from PAMI import _transactionRules, constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
 from PAMI.agent import (_certify, _conditions, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
@@ -597,8 +597,12 @@ class PAMIAgent:
                 ask, answer, read, self.policy.backends, lambda readings, answer: experiment.ledger.record(
                     "orchestrator", "readings", {"readings": readings}, answer))
 
+        explore = self.policy.explore
+        if explore and database is not None and self.policy.autonomy == "manual":     # it runs algorithms on the data
+            explore = self._gate(experiment, "Read the request also in steps, in which the model tries specifications? "
+                                 f"Each trial is a run on the whole database of at most {TRY_SECONDS} s.", {"explore": True})
         found = self._deliberated(experiment, direct, read, unfit, request, first, database, bool(kept)) \
-            if self.policy.explore else direct()
+            if explore else direct()
         found = plain(found)
         left = (found.pop("unsupported", None) or "").strip()
         if not _understand.isEmpty(left):         # an answer without this part would look complete
@@ -982,7 +986,7 @@ class PAMIAgent:
             The result of :meth:`run`.
         patterns : dict, list or None
             The patterns, as :meth:`Result.search` returns them, or a list of tuples of items; None takes the ``top``
-            patterns with the largest first measure among those of two or more items.
+            strongest patterns among those of two or more items.
         knowledge : str, pathlib.Path, list or None
             The sources, as for :meth:`knowledge`.
         web : bool
@@ -1071,7 +1075,7 @@ class PAMIAgent:
             optionally ``minLength``: the agent then adjusts minSup, minPS or minUtil, whichever is not given, until
             the number of patterns with at least ``minLength`` items is within the bounds. ``conditions`` selects from
             the complete result, after it was checked: a dict with ``items`` (as for :meth:`Result.search`),
-            ``minLength``, ``maxLength`` and ``top``, the number of patterns with the largest first measure (those
+            ``minLength``, ``maxLength`` and ``top``, the number of the strongest patterns to show (those
             equal to the last one are kept as well). ``previous`` repeats an
             earlier experiment, the last one (True) or the one with this id: the rest of ``spec`` then states only
             what changes, and without ``database`` the same file is mined again.
@@ -1306,12 +1310,6 @@ class PAMIAgent:
                 "profiler", "profile", {"database": str(database), "kind": "graph",
                                         "reason": f"{family} reads graph databases"}, profileOf)
             separator = profileOf["separator"]
-        # the transactions as the miners of the family count them: a transactional miner counts a blank line
-        counted = _profile.countedAs(profileOf, databaseKind, output)
-        if counted is not profileOf:
-            profileOf = counted
-            profileEntry = experiment.ledger.record("profiler", "profile", {"database": str(database),
-                                                                            "countedAs": databaseKind}, profileOf)
         if profileOf.get("blankLinesNote"):
             experiment.ledger.record("profiler", "blankLines", {"kind": databaseKind},
                                      {"blankLines": profileOf["blankLines"], "note": profileOf["blankLinesNote"],
@@ -1321,6 +1319,10 @@ class PAMIAgent:
             return self._stop(experiment, "REQUIRES_USER_INPUT",
                               f"{family} reads {databaseKind} databases, but the database looks "
                               f"{profileOf['kind']}; give kind= if the profile is wrong", spec=spec)
+        try:
+            _transactionRules.checkRepeated(database, separator, family, output == "binary")
+        except _transactionRules.RepeatedItemError as error:
+            return self._stop(experiment, "REQUIRES_USER_INPUT", f"{error}\nCorrect the database first.", spec=spec)
         candidates = compatible(family, output, self.policy.backends)
         if not candidates:
             return self._stop(experiment, "REQUIRES_USER_INPUT",

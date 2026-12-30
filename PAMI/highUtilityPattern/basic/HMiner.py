@@ -24,6 +24,8 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+
+
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
@@ -401,7 +403,7 @@ class HMiner(_ab._utilityPatterns):
             if _ab._validators.url(self._iFile):
                 #print("hey")
                 data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in _dbIO.utilityLines(data, self._sep):
+                for line in data:
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
@@ -411,11 +413,11 @@ class HMiner(_ab._utilityPatterns):
                     self._transactions.append([x for x in items if x])
                     utilities = parts[2].split(self._sep)
                     self._utilities.append(utilities)
-                    self._utilitySum.append(int(parts[1]))
+                    self._utilitySum.append(_dbIO.wholeUtility(parts[1]))
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in _dbIO.utilityLines(f, self._sep):
+                        for line in f:
                             if not line.strip():
                                 continue
                             line = line.split("\n")[0]
@@ -424,7 +426,7 @@ class HMiner(_ab._utilityPatterns):
                             self._transactions.append([x for x in items if x])
                             utilities = parts[2].split(self._sep)
                             self._utilities.append(utilities)
-                            self._utilitySum.append(int(parts[1]))
+                            self._utilitySum.append(_dbIO.wholeUtility(parts[1]))
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
@@ -482,7 +484,7 @@ class HMiner(_ab._utilityPatterns):
             for i in range(0, len(items)):
                 pair = _Pair()
                 pair.item = items[i]
-                pair.utility = int(utilities[i])
+                pair.utility = _dbIO.wholeUtility(utilities[i])
                 if self._mapOfTWU.get(pair.item) >= self._minUtil:
                     revisedTrans.append(pair)
                     newTwu += pair.utility

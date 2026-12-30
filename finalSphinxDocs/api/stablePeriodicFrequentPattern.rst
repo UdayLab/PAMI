@@ -23,7 +23,6 @@ Complete set
 
    SPPEclat.SPPEclat
    SPPGrowth.SPPGrowth
-   SPPGrowthDump.SPPGrowth
 
 Top-k patterns
 --------------

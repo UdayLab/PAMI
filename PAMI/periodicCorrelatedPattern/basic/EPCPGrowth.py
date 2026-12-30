@@ -170,7 +170,7 @@ class _Tree(object):
                 currentNode = newNode
             else:
                 currentNode = currentNode.children[transaction[i]]
-        currentNode.timeStamps = currentNode.timeStamps + tid
+        currentNode.timeStamps.extend(tid)
 
     def getConditionalPatterns(self, alpha, pattern) -> tuple:
         """
@@ -219,7 +219,7 @@ class _Tree(object):
         """
 
         for i in self.summaries[nodeValue]:
-            i.parent.timeStamps = i.parent.timeStamps + i.timeStamps
+            i.parent.timeStamps.extend(i.timeStamps)
             del i.parent.children[nodeValue]
 
     def getTimeStamps(self, alpha) -> list:
@@ -262,7 +262,7 @@ class _Tree(object):
         for i in pattern:
             l1.append(self._frequentList[i][1])
         conf = sup/max(l)
-        perConf = max(per)/min(l1) if min(l1) > 0 else float('inf')
+        perConf = max(per)/min(l1) if min(l1) > 0 else 1.0
         #print(pattern, timeStamps, l, l1, sup, max(per), conf, perConf)
         return [sup, max(per), conf, perConf]
 
@@ -285,9 +285,9 @@ class _Tree(object):
         for i in range(len(conditionalPatterns)):
             for j in conditionalPatterns[i]:
                 if j in data1:
-                    data1[j] = data1[j] + conditionalTimeStamps[i]
+                    data1[j].extend(conditionalTimeStamps[i])
                 else:
-                    data1[j] = conditionalTimeStamps[i]
+                    data1[j] = list(conditionalTimeStamps[i])
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m], pattern + [m])
@@ -353,8 +353,8 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
         Minimum all-confidence (minAllConf), in [0, 1]; it is converted with ``float``.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied
-        by the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a
-        float if it contains a decimal point and as an int otherwise.
+        by the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an
+        int otherwise.
     maxPerAllConf : float or str
         Maximum periodic-all-confidence (maxPerAllConf), at least 1; it is converted with ``float``.
     sep : str, default='\t'
@@ -393,7 +393,7 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``minAllConf``: a number in (0, 1].
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``maxPerAllConf``: a number in [1, inf).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -448,7 +448,7 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
     at the end of a transaction keep its timestamps, and every pattern is grown from the conditional tree of its
     suffix, in which the four measures are computed from ts-lists. The algorithm has the following steps.
 
-    1. *Preprocessing.* Every line is one transaction; repeated items of a line are dropped, and the transactions are
+    1. *Preprocessing.* Every line that holds an item is one transaction, and the transactions are
        ordered by timestamp (a stable sort), so that :math:`ts_{final}` is the timestamp of the last transaction.
     2. *Periodic-frequent items.* One scan computes the support and the periodicity of every item. The items with
        :math:`sup(\{i\}) < minSup` or :math:`per(\{i\}) > maxPer` are removed, since by anti-monotonicity no
@@ -660,7 +660,7 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
             t1 = t1 + self._rankedUp[i] + "\t"
         return t1
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
@@ -670,11 +670,11 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -703,7 +703,8 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._minAllConf = float(self._minAllConf)
-        self._maxPer = self._convert(self._maxPerInput)
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._maxPer = self._convert(self._maxPerInput, largestTimestamp)
         self._maxPerAllConf = float(self._maxPerAllConf)
         # _lno is the last (largest) timestamp of the database, where the last period of every pattern ends
         self._lno = int(self._Database[-1][0]) if self._Database else 0

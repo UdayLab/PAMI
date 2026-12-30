@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from time import monotonic
 
 from PAMI._miningTimeout import DEFAULT_TIMEOUT, _MEMORY_INTERVAL, _memory_limit, _seconds
@@ -27,6 +28,10 @@ def main():
         parser.error(str(error))
     if not args.module.startswith('PAMI.') or args.module == 'PAMI.__main__':
         parser.error('expected a PAMI miner module')
+
+    if os.name == 'posix' and threading.current_thread() is threading.main_thread():
+        # a terminated wrapper must not leave its miner running: SystemExit runs the finally block below
+        signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(128 + number))
 
     # The parent owns this deadline, including interpreter startup and native calls.
     process = subprocess.Popen(

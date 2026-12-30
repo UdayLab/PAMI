@@ -6,10 +6,9 @@ temporal features (timestamps, gaps, order) and the data-quality problems (empty
 transaction, timestamps out of order, malformed lines). It also holds the item supports at a few quantiles, from which
 the Parameter Advisor starts its threshold search.
 
-The transactions are counted as PAMI's miners count them (:func:`blankLinesAreTransactions`): a blank line is an empty
-transaction of a transactional database, whereas the miners of every other kind of database, and the binary miners,
-skip it. The profile reports the number of blank lines (``blankLines``), whether they are counted
-(``blankLinesCounted``) and a note that says so (``blankLinesNote``).
+A transaction without items, such as a blank line or a line that holds only a timestamp, is not a transaction for PAMI's
+miners, and the profile does not count it either. It reports the number of blank lines (``blankLines``) and a note
+(``blankLinesNote``).
 
 The kind of a database is inferred from its lines, PAMI's file formats being
 
@@ -94,7 +93,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
         raise ProfileError(f"the database must be a file name, not a {type(path).__name__}") from None
     if not path.is_file():
         raise ProfileError(f"the database {str(path)!r} does not exist")
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         head = [line.rstrip("\n") for _, line in zip(range(200), file)]
     if not any(line.strip() for line in head):
         raise ProfileError(f"the database {str(path)!r} is empty")
@@ -110,11 +109,11 @@ def profile(path, sep=None, kind=None, maxLines=None):
     timestamps = []
     problems = Counter()
     examples = {}
-    allIntegers = True
+    known = {}                                                         # one object for all occurrences of an item
     valuesInUnit = True
     lines = blank = 0
     truncated = False
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         for number, raw in enumerate(file, 1):
             if maxLines and number > maxLines:
                 truncated = True
@@ -129,7 +128,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
                 problems["malformed lines"] += 1
                 examples.setdefault("malformed lines", number)
                 continue
-            tokens = _split(parts[0], sep)
+            tokens = [known.setdefault(token, token) for token in _split(parts[0], sep)]
             if shape == "valued":
                 values = _split(parts[1], sep)
                 if not all(_NUMBER.match(value) for value in values):
@@ -137,11 +136,11 @@ def profile(path, sep=None, kind=None, maxLines=None):
                     examples.setdefault("non-numeric values", number)
                 elif any(not 0 <= float(value) <= 1 for value in values):
                     valuesInUnit = False
-            allIntegers = allIntegers and all(_INTEGER.match(token) for token in tokens)
             timestamps.append(int(tokens[0]) if tokens and _INTEGER.match(tokens[0]) else None)
             lengths.append(tokens)
     if not lengths:
         raise ProfileError(f"the database {str(path)!r} has no transactions")
+    allIntegers = all(map(_INTEGER.match, known))
     if blank:
         problems["blank lines"] = blank
 
@@ -167,6 +166,10 @@ def profile(path, sep=None, kind=None, maxLines=None):
     temporal = kind.startswith("temporal") or kind in ("transactional or temporal",)
     if kind.startswith("temporal") and firstIsTime:
         items = [tokens[1:] for tokens in lengths]
+        if not all(items) and any(items):                              # lines that hold only a timestamp
+            blank += sum(not tokens for tokens in items)
+            timestamps = [stamp for stamp, tokens in zip(timestamps, items) if tokens]
+            items = [tokens for tokens in items if tokens]
     else:
         items = lengths
         timestamps = None
@@ -201,11 +204,8 @@ def profile(path, sep=None, kind=None, maxLines=None):
         "estimatedMemoryMB": math.ceil(n * max(average, 1) * 100 / 2 ** 20) + 50,
     }
     result["blankLines"] = blank
-    result["blankLinesCounted"] = False
     if blank:
-        result["blankLinesNote"] = _blankNote(blank, False)
-    if blankLinesAreTransactions(kind):
-        result = countedAs(result, kind)
+        result["blankLinesNote"] = _blankNote(blank)
     if timestamps:
         gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
         result["temporal"] = {
@@ -251,7 +251,7 @@ def _graphProfile(path, maxLines=None):
     ``items`` the distinct vertex labels, the length of a graph its number of edges, and the item supports the
     numbers of graphs that contain a vertex of each label."""
     lines, truncated = [], False
-    with open(path, errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         for number, raw in enumerate(file, 1):
             if maxLines and number > maxLines:
                 truncated = True
@@ -296,7 +296,7 @@ def _graphProfile(path, maxLines=None):
         "problems": dict(problems), "problemExamples": examples,
         # vertices and edges x about 200 bytes per object in Python
         "estimatedMemoryMB": math.ceil((sum(vertexCounts) + sum(sizes)) * 200 / 2 ** 20) + 50,
-        "blankLines": blank, "blankLinesCounted": False,
+        "blankLines": blank,
         "note": "a graph database: a transaction is a graph, its length the number of its edges and an item a "
                 "vertex label",
     }
@@ -331,60 +331,14 @@ def writeDataFrame(frame, path, sep="\t"):
 
     if frame.empty:
         raise ValueError("the DataFrame has no rows")
-    with _databaseIO.openDatabase(frame, sep) as lines, open(path, "w") as file:
+    with _databaseIO.openDatabase(frame, sep) as lines, open(path, "w", encoding="utf-8") as file:
         for line in lines:
             file.write(line)
     return path
 
 
-def blankLinesAreTransactions(kind, output=None):
-    """True if the miners of databases of ``kind`` that return ``output`` count a blank line as a transaction.
-
-    The transactional miners of PAMI (FPGrowth, Apriori, ECLAT, CHARM, ...) read every line as a transaction, so
-    that a blank line is an empty transaction that counts in the number of transactions, and so in a minSup given as
-    a proportion. The miners of the other kinds of database (temporal, utility, fuzzy, uncertain, sequence, graph and
-    their geo-referenced forms) skip a line that is empty or holds only white space, and so do the binary miners of
-    frequentPattern (output ``binary``), which read a 0/1 matrix although their family is transactional.
-    """
-    return kind == "transactional" and output != "binary"
-
-
-def _blankNote(blank, counted):
-    if counted:
-        return (f"{blank} blank lines are counted as empty transactions, since the transactional miners count them, "
-                "whereas the temporal miners skip them")
-    return (f"{blank} blank lines are not counted as transactions, since the miners of this kind of database skip "
-            "them, whereas the transactional miners (except the binary ones) count them as empty transactions")
-
-
-def countedAs(profileOf, kind, output=None):
-    """The profile with the number of transactions and the transaction lengths counted as the miners of databases of
-    ``kind`` that return ``output`` count them (:func:`blankLinesAreTransactions`); the profile itself if nothing
-    changes.
-
-    The profile counts blank lines as transactions when it infers or is given the kind transactional; for another
-    kind, such as the ambiguous kind ``transactional or temporal``, the agent calls this function once the family of
-    patterns, and so the kind of database that its miners read, is known. For the binary miners, which skip blank
-    lines, a profile that counted them is returned with the figures of the non-blank lines.
-    """
-    blank = profileOf.get("blankLines", 0)
-    counts = blankLinesAreTransactions(kind, output)
-    if blank and profileOf.get("blankLinesCounted") and not counts and "uncounted" in profileOf:
-        result = dict(profileOf, **profileOf["uncounted"], blankLinesCounted=False,
-                      blankLinesNote=_blankNote(blank, False))
-        del result["uncounted"]
-        return result
-    if not blank or profileOf.get("blankLinesCounted") or not counts:
-        return profileOf
-    n = profileOf["transactions"]
-    average = profileOf["averageLength"] * n / (n + blank)
-    d = profileOf["items"]
-    return dict(profileOf, transactions=n + blank, minLength=0, averageLength=round(average, 4),
-                density=round(average / d, 6) if d else 0.0, sparsity=round(1 - average / d, 6) if d else 1.0,
-                blankLinesCounted=True, blankLinesNote=_blankNote(blank, True),
-                uncounted={key: profileOf[key] for key in ("transactions", "minLength", "averageLength", "density",
-                                                           "sparsity", "estimatedMemoryMB")},
-                estimatedMemoryMB=math.ceil((n + blank) * max(average, 1) * 100 / 2 ** 20) + 50)
+def _blankNote(blank):
+    return f"{blank} transactions without items, such as blank lines, are not counted, since the miners skip them"
 
 
 def sample(path, folder, fractions, profileOf, seed=7):
@@ -397,11 +351,8 @@ def sample(path, folder, fractions, profileOf, seed=7):
     """
     import random
 
-    with open(path, errors="replace") as file:
-        # blank lines are kept where the miners count them as transactions, so that a sample has the same proportion
-        # of empty transactions as the database
-        keep = profileOf.get("blankLinesCounted", False)
-        lines = [line for line in file if keep or line.strip()]
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
+        lines = [line for line in file if line.strip()]
     if profileOf.get("kind") == "graph":
         return _sampleGraphs(lines, folder, fractions, seed)
     temporal = "temporal" in profileOf["kind"] and "temporal" in profileOf
@@ -414,7 +365,7 @@ def sample(path, folder, fractions, profileOf, seed=7):
             indices = sorted(random.Random(seed).sample(range(len(lines)), size))
             chosen = [lines[index] for index in indices]
         target = Path(folder) / f"sample-{fraction:g}.txt"
-        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen))
+        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen), encoding="utf-8")
         samples[fraction] = str(target)
     return samples
 
@@ -436,6 +387,6 @@ def _sampleGraphs(lines, folder, fractions, seed):
         chosen = header + [line for index in indices for line in blocks[index]] + [line for block in closing
                                                                                    for line in block]
         target = Path(folder) / f"sample-{fraction:g}.txt"
-        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen))
+        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen), encoding="utf-8")
         samples[fraction] = str(target)
     return samples

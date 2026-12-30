@@ -137,6 +137,8 @@ def _profile(chat, dataset):
         message = str(error).replace(str(path), dataset["name"])
         raise MiningError(f"the file {dataset['name']} is not a database that PAMI can read: {message}",
                           f"the file {dataset['name']} is not a database of this kind that PAMI can read") from None
+    if str(dataset["kind"]).startswith("temporal") and "temporal" not in found:
+        raise MiningError(f"the lines of {dataset['name']} do not begin with a timestamp, which is a whole number")
     keep = ("kind", "separator", "transactions", "items", "minLength", "averageLength", "maxLength", "density",
             "itemSupport", "problems", "temporal", "blankLinesNote", "truncated")
     dataset["profile"] = {key: found[key] for key in keep if found.get(key) not in (None, {}, [])}
@@ -238,7 +240,7 @@ def _continue(chat, dataset):
             raise _Unanswered
         return answers[step.name]
 
-    target, path = preparation["target"], chat.folder / f"{dataset['id']}.prepared"
+    target, path = preparation["target"], chat.folder / f"{dataset['id']}.prepared.tmp"
     try:
         table = _table(chat, dataset, True, preparation["options"])
         if not answers:
@@ -438,21 +440,40 @@ def start(chat, run, parameters=None, seconds=None, memory=None):
                                   f"and {high}")
             limits[name] = value
         run.update(limits, parameters={name: str(value) for name, value in shown.items()}, status="running",
-                   started=now(), message=None, process=thisProcess())
+                   separator=dataset["profile"]["separator"], started=now(), message=None, process=thisProcess())
         chat.cancelled.discard(run["id"])
         (chat.folder / f"{run['id']}.cancel").unlink(missing_ok=True)
         chat.save()
     thread = threading.Thread(target=_execution, args=(chat, run, dataset, entry, arguments), daemon=True)
+    _threads.add(thread)
     thread.start()
     return thread
 
 
+_threads, _ending = set(), threading.Event()
+
+
+def stopAll(seconds=5):
+    """Stop every run of this program and wait for the end of its processes, before the program itself ends."""
+    _ending.set()
+    for thread in list(_threads):
+        thread.join(seconds)
+    _ending.clear()
+
+
 def _execution(chat, run, dataset, entry, arguments):
+    try:
+        _executed(chat, run, dataset, entry, arguments)
+    finally:
+        _threads.discard(threading.current_thread())
+
+
+def _executed(chat, run, dataset, entry, arguments):
     database, output = chat.folder / dataset["file"], chat.folder / f"{run['id']}.jsonl"
     separator = dataset["profile"]["separator"]
     try:
         result = _execute.run(entry["id"], database, arguments, output, separator, run["seconds"], run["memoryMB"],
-                              keepKeys=True, cancelled=lambda: chat.stopped(run["id"]))
+                              keepKeys=True, cancelled=lambda: _ending.is_set() or chat.stopped(run["id"]))
     except Exception as error:                                         # a run must always end in a final state
         result = {"status": "error", "error": type(error).__name__, "message": str(error)[:500]}
     outcome = {key: result.get(key) for key in ("status", "error", "message", "patterns", "peakMemoryMB", "columns")
@@ -471,7 +492,7 @@ def _execution(chat, run, dataset, entry, arguments):
             limits = (min(60, run["seconds"]), run["memoryMB"])
             checked = _validate.validate(
                 entry, result, database, arguments, chat.folder / "check",
-                lambda a, d, p, o: _execute.run(a, d, p, o, separator, *limits), sep=separator)
+                lambda a, d, p, o: _execute.run(a, d, p, o, separator, *limits, cancelled=_ending.is_set), sep=separator)
             outcome["check"] = {"status": checked["status"], "note": checked["note"], "details": [
                 f"{item['check']}: {item['details']}" for item in checked["checks"] if not item["passed"]]}
         except Exception as error:                                     # the patterns are there, only the check failed
@@ -650,7 +671,7 @@ def significance(chat, run, alpha=_significance.ALPHA, seconds=60):
     _, arguments = _checked(chat, dataset, entry, run["parameters"])
     try:
         tester = _significance.Tester(entry, str(chat.folder / dataset["file"]), arguments,
-                                      dataset["profile"]["separator"])
+                                      run.get("separator") or dataset["profile"]["separator"])
     except ValueError as error:
         raise MiningError(str(error), "the significance of these patterns cannot be tested") from None
     # with the level 1 no test ends early, so that the p-values of all patterns are exact

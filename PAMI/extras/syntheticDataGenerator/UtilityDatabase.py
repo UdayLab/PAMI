@@ -152,7 +152,7 @@ class UtilityDatabase:
         """
         with open(fileName, 'w') as file:
             for entry, _ in self.entries:
-                items = [item for item in range(1, self.numItems + 1) if entry[item - 1] > 0]
+                items = (np.flatnonzero(entry > 0) + 1).tolist()
                 utilities = [int(entry[item - 1]) * self.ExternalUtilityData[f'item{item}'] for item in items]
                 file.write('\t'.join(map(str, items)) + ':' + str(sum(utilities)) + ':' +
                            '\t'.join(map(str, utilities)) + '\n')

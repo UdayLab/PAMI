@@ -286,16 +286,15 @@ def _model(name, records, parameters):
     return _definitions.model(entry, [], records, parameters)
 
 
-def test_float_maxper_follows_the_duration_base_of_the_algorithm():
+def test_float_maxper_is_a_proportion_of_the_largest_timestamp():
     # timestamps 10, 20, ..., 100: the largest timestamp (100) differs from the number of transactions (10)
     records = [f"{10 * ts}\t{'a' if ts in (1, 2, 6, 10) else 'b'}" for ts in range(1, 11)]
-    # the periodicity of a is 40; maxPer 0.5 is 50 time units for PFPGrowth but 5 for an algorithm whose float duration
-    # is a proportion of the number of transactions
+    # the periodicity of a is 40; maxPer 0.5 is 50 time units for every algorithm, and not 5
     model = _model("PFPGrowth", records, {"minSup": 1, "maxPer": 0.5})
     verdict = model.evaluate(("a",))
     assert model.t["maxPer"] == 50 and verdict.ok and verdict.values == [4, 40]
     model = _model("GPFgrowth", records, {"minSup": 1, "maxPer": 0.5, "minPR": 0.5})
-    assert model.t["maxPer"] == 5 and not model.evaluate(("a",)).ok
+    assert model.t["maxPer"] == 50 and model.evaluate(("a",)).ok
 
 
 def test_ledger_with_int_keys_verifies_after_reload(tmp_path):
@@ -889,7 +888,7 @@ def _records(name, path):
     return len(_definitions.read(entry, path)[1])
 
 
-def test_blank_lines_are_counted_as_the_miners_count_them(tmp_path):
+def testBlankLinesAreNotCounted(tmp_path):
     rng = random.Random(9)
     rows = [sorted({f"i{rng.randint(1, 10)}" for _ in range(rng.randint(2, 5))}) for _ in range(300)]
     plain, timed = tmp_path / "blank.txt", tmp_path / "blankTemporal.txt"
@@ -898,18 +897,18 @@ def test_blank_lines_are_counted_as_the_miners_count_them(tmp_path):
     timed.write_text("".join(f"{index + 1}\t" + "\t".join(row) + "\n" + ("\n" if index % 3 == 0 else "")
                              for index, row in enumerate(rows)))
     found = profile(plain)
-    assert found["blankLines"] == 100 and found["transactions"] == 400 and found["blankLinesCounted"]
-    assert _records("FPGrowth", plain) == 400
+    assert found["blankLines"] == 100 and found["transactions"] == 300
+    assert _records("FPGrowth", plain) == 300
     found = profile(timed)
-    assert found["blankLines"] == 100 and found["transactions"] == 300 and not found["blankLinesCounted"]
+    assert found["blankLines"] == 100 and found["transactions"] == 300
     assert _records("PFPGrowth", timed) == 300
-    # FPGrowth reads 400 transactions, so that minSup=0.1 is a count of 40; PFPGrowth reads 300
+    # minSup=0.1 is a count of 30, since the blank lines are no transactions
     from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
     from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
 
     miner = FPGrowth(str(plain), 0.1, "\t")
     miner.mine()
-    assert miner._minSup == 40
+    assert miner._minSup == 30
     miner = PFPGrowth(str(timed), 0.1, 0.5, "\t")
     miner.mine()
     assert miner._minSup == 30
@@ -918,8 +917,8 @@ def test_blank_lines_are_counted_as_the_miners_count_them(tmp_path):
                        (timed, {"family": "periodicFrequentPattern", "parameters": {"minSup": 0.1, "maxPer": 0.5}})):
         result = agent.run(database=str(path), spec=spec)
         assert result.state == "COMPLETED" and result.validation["status"] == "validated", result.reason
-        assert "Blank lines: 100 blank lines" in asked[-1]["summary"]
-        assert "- Blank lines: 100 blank lines" in open(result.report).read()
+        assert "Blank lines: 100 transactions without items" in asked[-1]["summary"]
+        assert "- Blank lines: 100 transactions without items" in open(result.report).read()
 
 
 def test_a_dataframe_is_written_to_the_experiment_folder(tmp_path, database, temporal):
@@ -986,28 +985,40 @@ def test_policy_accepts_numpy_numbers():
         Policy(targetPatterns=(numpy.int64(10), numpy.int64(1)))
 
 
-def test_blank_lines_of_the_other_kinds_and_of_binary_miners_are_skipped(tmp_path):
-    # the utility, fuzzy, uncertain and temporal miners skip blank lines, and so do the binary miners
+def testBlankLinesOfAUtilityDatabase(tmp_path):
     from PAMI.highUtilityPattern.basic.EFIM import EFIM
 
     path = tmp_path / "u.txt"
     path.write_text("a\tb:3:1\t2\n\n  \na\tc:9:4\t5\nb\tc:4:1\t3\n")
     found = profile(path)
-    assert found["kind"] == "utility" and found["transactions"] == 3 and not found["blankLinesCounted"]
-    assert "not counted" in found["blankLinesNote"] and "skip them" in found["blankLinesNote"]
+    assert found["kind"] == "utility" and found["transactions"] == 3
+    assert "not counted" in found["blankLinesNote"]
     miner = EFIM(str(path), 5)
     miner.mine()
     assert set(miner.getPatterns()) == {"a", "a\tc", "c"}
-    assert not _profile.blankLinesAreTransactions("transactional", "binary")
-    assert _profile.blankLinesAreTransactions("transactional", "all")
-    plain = tmp_path / "t.txt"
-    plain.write_text("a\tb\n\nb\tc\nc\n")
-    counted = profile(plain)
-    assert counted["transactions"] == 4 and counted["blankLinesCounted"] and counted["minLength"] == 0
-    binary = _profile.countedAs(counted, "transactional", "binary")
-    assert binary["transactions"] == 3 and not binary["blankLinesCounted"] and binary["minLength"] == 1
-    assert "not counted" in binary["blankLinesNote"] and "uncounted" not in binary
-    assert _profile.countedAs(counted, "transactional", "all") is counted
+
+
+def testTheAgentStopsIfATransactionRepeatsAnItem(tmp_path):
+    path = tmp_path / "d.txt"
+    path.write_text("a\tb\nb\tc\nc\ta\tc\n" + "a\tb\n" * 20)
+    agent, _ = _agent(tmp_path / "agent")
+    result = agent.run(database=str(path), spec={"family": "frequentPattern", "parameters": {"minSup": 2}})
+    assert result.state == "REQUIRES_USER_INPUT" and "line 3, item 'c': c\ta\tc" in result.reason
+
+
+def testALineWithOnlyATimestampIsNoTransaction(tmp_path):
+    from PAMI.agent._certify import certifyResult
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+    path = tmp_path / "t.txt"
+    path.write_text("1\ta\tb\n2\n3\ta\n4\ta\tb\n40\n")
+    found = profile(path, kind="temporal")
+    assert found["transactions"] == 3 and found["blankLines"] == 2 and found["temporal"]["last"] == 4
+    miner = PFPGrowth(str(path), 0.6, 3)
+    with pytest.warns(UserWarning, match="2 empty transactions"):
+        miner.mine()
+    assert {k: v for k, v in miner.getPatterns().items() if "\t" not in k} == {"a": [3, 2], "b": [2, 3]}
+    assert certifyResult(miner.getPatterns(), "PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth", str(path),
+                         {"minSup": 0.6, "maxPer": 3})["status"] == "certified"
 
 
 def test_the_model_option_names_the_default_claude_model(capsys):

@@ -356,7 +356,7 @@ class GPUEFIM(_TabularPatternMiner):
         # the columns of a DataFrame are looked up by name, as EFIM looks them up
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'cuREFIM', 'utility', _dbIO.UTILITY),
                                 self._sep) as f_:
-            for line in _dbIO.utilityLines(f_, self._sep):
+            for line in f_:
                 if not line.strip():
                     continue
                 line = line.strip().split(":")
@@ -443,6 +443,8 @@ class GPUEFIM(_TabularPatternMiner):
         indexesStart.pop()
 
         self._items = cp.array(items, dtype=np.uint32)
+        if sum(map(int, utils)) >= 2 ** 32:
+            raise OverflowError('the total utility of the database must stay below 2**32 (32-bit counters)')
         self._utils = cp.array(utils, dtype=np.uint32)
         self._indexesStart = cp.array(indexesStart, dtype=np.uint32)
         self._indexesEnd = cp.array(indexesEnd, dtype=np.uint32)
@@ -582,7 +584,7 @@ class GPUEFIM(_TabularPatternMiner):
         """
         with open(outputFile, 'w') as file:
             for key, value in self._patterns.items():
-                joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
+                joined = " ".join(key) + " #UTIL: " + str([int(value[0]), float(value[1])]) + "\n"
                 file.write(joined)
 
     Mine = _deprecatedMethod('mine', 'Mine')

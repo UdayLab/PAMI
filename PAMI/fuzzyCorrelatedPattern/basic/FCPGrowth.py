@@ -41,6 +41,7 @@ class _FFList:
         self.sumIUtil = 0.0
         self.sumRUtil = 0.0
         self.elements = []
+        self.byTid = {}
 
     def addElement(self, element: 'Element') -> None:
         """
@@ -53,6 +54,7 @@ class _FFList:
         self.sumIUtil += element.IUtils
         self.sumRUtil += element.RUtils
         self.elements.append(element)
+        self.byTid[element.tid] = element
 
 
 class Element:
@@ -278,18 +280,19 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
        value :math:`r(i.R, T)`, which is the sum of the degrees of :math:`i.R` and of all the fuzzy items that follow
        it in the order of step 2 in :math:`T`.
     4. *Depth-first search.* For every fuzzy list :math:`X` of the current level (a candidate), :math:`X` is output
-       if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`. If the sum of its resting values reaches
-       minSup, :math:`X` is joined with every later fuzzy list :math:`Y` of the level that is not a region of an item
-       of :math:`X`; the join intersects the transactions by binary search, takes the minimum of the two degrees and
-       the resting value of :math:`Y`, and the joined lists are mined recursively.
+       if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`; otherwise the branch ends. If the sum of its
+       resting values reaches minSup, :math:`X` is joined with every later fuzzy list :math:`Y` of the level that
+       reaches minSup and is not a region of an item of :math:`X`; the join intersects the transactions, takes the
+       minimum of the two degrees and the resting value of :math:`Y`, and the joined lists are mined recursively.
     5. *Termination.* A branch ends when its level is empty; the output patterns are returned by
        :meth:`getPatterns` with their fuzzy support and ratio.
 
     *Pruning.* For every extension :math:`X \cup Y`, :math:`\mu_{X \cup Y}(T) \leq \mu_Y(T) \leq r(X, T)`, which
     implies :math:`fsup(X \cup Y) \leq \sum_{T} r(X, T)`; a pattern whose resting values sum to less than minSup
     therefore has no extension that reaches minSup. Whereas FFI-Miner excludes the degree of the item itself from the
-    remaining value, the resting value of the code includes it, so that the bound is safe but looser. The ratio is not
-    anti-monotone, and it is used only to filter the output, never to prune.
+    remaining value, the resting value of the code includes it, so that the bound is safe but looser. The ratio is
+    anti-monotone as well: with every further fuzzy item its numerator does not grow and its denominator, the largest
+    count of the fuzzy items, does not fall. A pattern below minAllConf is therefore not extended.
 
     *Invariant.* The fuzzy list of a pattern holds exactly the transactions that contain all its fuzzy items, with
     the degree of the pattern in each, and every pattern is visited once, as an extension in the order of step 2.
@@ -466,8 +469,8 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
                     parts[1] = parts[1].strip()
                     items = parts[0].split(self._sep)
                     quantities = parts[1].split(self._sep)
-                    self._transactions.append([x for x in items])
-                    self._fuzzyValues.append([x for x in quantities])
+                    self._transactions.append([x for x in items if x])
+                    self._fuzzyValues.append([x for x in quantities if x])
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -478,8 +481,8 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
                             parts = line.split(":")
                             items = parts[0].strip().split(self._sep)
                             quantities = parts[1].strip().split(self._sep)
-                            self._transactions.append([x for x in items])
-                            self._fuzzyValues.append([x for x in quantities])
+                            self._transactions.append([x for x in items if x])
+                            self._fuzzyValues.append([x for x in quantities if x])
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
@@ -511,6 +514,8 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
         self._itemSetBuffer = []
         self._finalPatterns = {}
         self._creatingItemSets()
+        self._transactions, self._fuzzyValues = _dbIO.fuzzyTransactions(
+            self._transactions, self._fuzzyValues, self._sep, 'FCPGrowth')
         self._dbLen = len(self._transactions)
         for tr in range(len(self._transactions)):
             items = self._transactions[tr]
@@ -619,15 +624,17 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
             X = FSFIM[i]
             self._recordCandidate(tuple((item.item, item.region) for item in prefix[:prefixLen]) + ((X.item, X.region),))
             X.sumIUtil, reached = minSup.reaches(X.sumIUtil, lambda: [e.IUtils for e in X.elements])
-            if reached:
-                ratio, reached = self._reachesRatio(prefix[:prefixLen], X)
-                if reached:
-                    self._WriteOut(prefix, prefixLen, X, ratio)
+            if not reached:
+                continue   # no superset can be frequent
+            ratio, reached = self._reachesRatio(prefix[:prefixLen], X)
+            if not reached:
+                continue   # the support falls and the denominator grows with the pattern
+            self._WriteOut(prefix, prefixLen, X, ratio)
             if X.sumRUtil >= minSup.lower:
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
-                    if Y.item == X.item:
+                    if Y.item == X.item or Y.sumIUtil < minSup.lower:
                         # a pattern holds at most one region of an item
                         continue
                     exULs.append(self._construct(X, Y))
@@ -681,10 +688,10 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
         """
         pxyUL = _FFList(py.item, py.region)
         for ex in px.elements:
-            ey = self._findElementWithTID(py, ex.tid)
+            ey = py.byTid.get(ex.tid)
             if ey is None:
                 continue
-            eXY = Element(ex.tid, min([ex.IUtils, ey.IUtils], key=lambda x: float(x)), ey.RUtils)
+            eXY = Element(ex.tid, min(ex.IUtils, ey.IUtils), ey.RUtils)
             pxyUL.addElement(eXY)
         return pxyUL
 

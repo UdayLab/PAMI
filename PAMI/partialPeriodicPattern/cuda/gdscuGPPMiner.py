@@ -406,7 +406,7 @@ class gdscuGPPMiner(_ab._partialPeriodicPatterns):
                                             data, _ab._np.uint32(arrSize),
                                             keys, _ab._np.uint32(numberOfKeys), _ab._np.uint32(1),
                                             period,
-                                            _ab._np.uint32(int(self._period)), _ab._np.uint32(self._maxTS),
+                                            _ab._np.uint32(min(int(self._period), 0xFFFFFFFF)), _ab._np.uint32(self._maxTS),
                                             self._timeStamps
                                         )
             )
@@ -482,7 +482,7 @@ class gdscuGPPMiner(_ab._partialPeriodicPatterns):
                                       values, self._arraySize,
                                       newKeys, numberOfKeys, keySize,
                                       period,
-                                      _ab._np.uint32(int(self._period)), _ab._np.uint32(self._maxTS),
+                                      _ab._np.uint32(min(int(self._period), 0xFFFFFFFF)), _ab._np.uint32(self._maxTS),
                                       self._timeStamps
                                   )
                                   )

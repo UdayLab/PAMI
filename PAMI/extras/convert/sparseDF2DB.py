@@ -24,6 +24,8 @@ import pandas as pd
 import sys
 from typing import Union
 
+from PAMI.extras.convert._cells import plainNumber
+
 condition_operator = {
     '<': operator.lt,
     '>': operator.gt,
@@ -121,7 +123,7 @@ class sparseDF2DB:
         self.condition = condition
         self.thresholdValue = thresholdValue
         self.outputFile = outputFile
-        frame = self._withTidColumn()
+        frame = self._withTidColumn().dropna(subset=['value'])              # a missing value satisfies no condition
         self.df = frame[condition_operator[condition](frame['value'], thresholdValue)]
         self.df = self.df.groupby('tid')['item'].apply(list)
 
@@ -193,7 +195,7 @@ class sparseDF2DB:
         """
         
         self.outputFile = outputFile
-        frame = self._withTidColumn()
+        frame = self._withTidColumn().dropna(subset=['value'])
         items = frame.groupby('tid')['item'].apply(list)
         values = frame.groupby('tid')['value'].apply(list)
         sums = frame.groupby('tid')['value'].sum()
@@ -203,10 +205,10 @@ class sparseDF2DB:
                 f.write(f'{items[tid][0]}')
                 for item in items[tid][1:]:
                     f.write(f'\t{item}')
-                f.write(f':{sums[tid]}:')
-                f.write(f'{values[tid][0]}')
+                f.write(f':{plainNumber(sums[tid])}:')
+                f.write(f'{plainNumber(values[tid][0])}')
                 for value in values[tid][1:]:
-                    f.write(f'\t{value}')
+                    f.write(f'\t{plainNumber(value)}')
                 f.write('\n')
 
     def getFileName(self) -> str:

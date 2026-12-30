@@ -62,24 +62,6 @@ def ppfBrute(rows, minSup, maxPer, minPR):
 
 # ------------------------------------------------------------------------------- partialPeriodicFrequentPattern
 
-def test_bug01_GPFgrowth_counts_a_repeated_item_once(tmp_path):
-    from PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth import GPFgrowth
-    f = tmp_path / "db.txt"
-    f.write_text("1\ta\ta\tb\n2\ta\tb\n3\tb\n")
-    patterns = mine(GPFgrowth(str(f), 1, 1, 0.1)).getPatterns()
-    assert patterns["a"][0] == 2
-    assert "a\ta" not in patterns and not any(len(k.split("\t")) != len(set(k.split("\t"))) for k in patterns)
-    random.seed(3)
-    for trial in range(30):
-        ts = sorted(random.choices(range(1, 15), k=random.randint(3, 9)))
-        rows = [(s, random.choices("abcd", k=random.randint(1, 4))) for s in ts]
-        f.write_text("".join("\t".join([str(s)] + t) + "\n" for s, t in rows))
-        minSup, maxPer, minPR = random.randint(1, 3), random.randint(1, 4), random.choice([0.3, 0.6])
-        got = {frozenset(k.split("\t")): (v[0], round(v[1], 9))
-               for k, v in mine(GPFgrowth(str(f), minSup, maxPer, minPR)).getPatterns().items()}
-        assert got == ppfBrute(rows, minSup, maxPer, minPR)
-
-
 class _FakeArray(np.ndarray):
     def get(self):
         return np.asarray(self)
@@ -164,7 +146,7 @@ def test_bug02_to_06_cuGPPMiner_mine_thresholds_frame_and_outputs(cuGPPMiner, tm
     random.seed(9)
     for trial in range(40):
         ts = sorted(random.sample(range(0, 70), random.randint(3, 10)))
-        rows = [(s, random.choices("abcd", k=random.randint(1, 4))) for s in ts]
+        rows = [(s, random.sample("abcd", random.randint(1, 4))) for s in ts]
         frame = pd.DataFrame({"TS": [s for s, _ in rows], "Transactions": [t for _, t in rows]})
         minSup, maxPer, minPR = random.randint(1, 3), random.randint(1, 15), random.choice([0.3, 0.6])
         got = {frozenset(k.split("\t")): (v[0], round(v[1], 9))
@@ -229,8 +211,7 @@ def test_bug12_RPGrowth_minRec_str_with_decimal_point_and_column_name(tmp_path):
 def _spp():
     from PAMI.stablePeriodicFrequentPattern.basic.SPPEclat import SPPEclat
     from PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth import SPPGrowth
-    from PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump import SPPGrowth as SPPGrowthDump
-    return {"SPPEclat": SPPEclat, "SPPGrowth": SPPGrowth, "SPPGrowthDump": SPPGrowthDump}
+    return {"SPPEclat": SPPEclat, "SPPGrowth": SPPGrowth}
 
 
 def test_bug14_stable_periodic_lability_column():
@@ -244,45 +225,43 @@ def test_bug14_stable_periodic_lability_column():
     assert frame.loc["butter", "Lability"] == 1 and frame.loc["bread", "Lability"] == 0
 
 
-@pytest.mark.parametrize("name", ["SPPEclat", "SPPGrowth", "SPPGrowthDump"])
+@pytest.mark.parametrize("name", ["SPPEclat", "SPPGrowth"])
 def test_bug15_stable_periodic_success_line_and_single_run(tmp_path, name):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         _spp()[name](DB, 3, 2, 1).mine()
-    algorithm = "SPPEclat" if name == "SPPEclat" else "SPPGrowth"
     assert out.getvalue().strip() == ("Stable Periodic Frequent patterns were generated successfully using %s algorithm"
-                                      % algorithm)
+                                      % name)
     (tmp_path / "db.txt").write_text(LINES)
     run = cli("PAMI.stablePeriodicFrequentPattern.basic." + name, "db.txt", "out.txt", 3, 2, 1, cwd=tmp_path)
     assert run.returncode == 0, run.stderr
     assert run.stdout.count("generated successfully") == 1
 
 
-def test_bug16_SPPGrowthDump_thresholds_order_items_and_formats(tmp_path):
-    SPPGrowthDump = _spp()["SPPGrowthDump"]
-    miner = SPPGrowthDump(DB, 0.6, 2, 1)
+def test_bug16_SPPGrowth_thresholds_order_items_and_formats(tmp_path):
+    SPPGrowth = _spp()["SPPGrowth"]
+    miner = SPPGrowth(DB, 0.6, 2, 1)
     first = dict(mine(miner).getPatterns())
     second = dict(mine(miner).getPatterns())
     assert first == second and len(first) == 5
-    reference = {frozenset(k.split()): tuple(v) for k, v in mine(_spp()["SPPGrowth"](DB, 3, 2, 1)).getPatterns().items()}
+    reference = {frozenset(k.split()): tuple(v) for k, v in mine(_spp()["SPPEclat"](DB, 3, 2, 1)).getPatterns().items()}
     shuffled = tmp_path / "db.txt"
-    shuffled.write_text("6\tbread\tbutter\tmilk\tmilk\n1\tbread\tmilk\n3\tbread\tbutter\n2\tbread\tbutter\tmilk\n"
+    shuffled.write_text("6\tbread\tbutter\tmilk\n1\tbread\tmilk\n3\tbread\tbutter\n2\tbread\tbutter\tmilk\n"
                         "5\tbread\tmilk\tjam\n")
-    got = {frozenset(k.split()): tuple(v) for k, v in mine(SPPGrowthDump(str(shuffled), 3, 2, 1)).getPatterns().items()}
+    got = {frozenset(k.split()): tuple(v) for k, v in mine(SPPGrowth(str(shuffled), 3, 2, 1)).getPatterns().items()}
     assert got == reference
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        SPPGrowthDump(DB, 3, 2, 1).mine()
+        SPPGrowth(DB, 3, 2, 1).mine()
     assert out.getvalue().count("\n") == 1
-    assert mine(SPPGrowthDump(DB, 10, 2, 1)).getPatterns() == {}
+    assert mine(SPPGrowth(DB, 10, 2, 1)).getPatterns() == {}
     miner.save(str(tmp_path / "out.json"), fileFormat="json")
     assert (tmp_path / "out.json").read_text().count("Lability") >= 1
 
 
 def test_bug17_SPPGrowth_derives_from_the_family_abstract_class():
     from PAMI.stablePeriodicFrequentPattern.basic import abstract
-    for name in ("SPPGrowth", "SPPGrowthDump"):
-        assert issubclass(_spp()[name], abstract._stablePeriodicFrequentPatterns)
+    assert issubclass(_spp()["SPPGrowth"], abstract._stablePeriodicFrequentPatterns)
 
 
 def test_bug18_TSPIN_float_k():

@@ -351,9 +351,9 @@ class parallel3PGrowth(_ab._partialPeriodicPatterns):
        value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
        PAMI.assistant check them before every run.
 
-       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
-         the next.
+       - ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under
+         Parameters; a pandas DataFrame is not accepted; every line starts with an int timestamp, and the timestamps
+         should not decrease from one line to the next.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
@@ -533,43 +533,48 @@ class parallel3PGrowth(_ab._partialPeriodicPatterns):
         APP_NAME = "parallel3PGrowth"
         # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
+        if hasattr(self._iFile, "columns"):
+            raise TypeError("parallel3PGrowth reads its input with Spark from a file; write the data frame to a file first")
         self._iFile = _storage.normalize(self._iFile)
         sc, createdContext = _storage.sparkContext(APP_NAME, self._numPartitions, [self._iFile])
+        try:
+            self._startTime = _ab._time.time()
 
-        self._startTime = _ab._time.time()
+            sep = self._sep
+            # a pattern is a set of items, so an item repeated within a transaction counts once
+            data = sc.textFile(self._iFile, self._numPartitions).map(
+                lambda x: [y for y in map(str.rstrip, x.split(sep)) if y]) \
+                .filter(lambda x: len(x) > 1).map(lambda x: [x[0], *dict.fromkeys(x[1:])])
+            # a proportion (0.01 or "0.01") of minPS is a proportion of the number of transactions, and one of period a
+            # proportion of the largest timestamp (the time span of the database), as in PPPGrowth
+            if self._isProportion(self._periodInput):
+                self._maxTS = max(data.map(lambda x: int(x[0]))
+                                  .mapPartitions(lambda stamps: [max(stamps, default=0)]).collect(), default=0)
+            if self._isProportion(self._minPSInput):
+                self._dbSize = data.count()
+            self._period = self._convert(self._periodInput, self._maxTS)
+            self._minPS = self._convert(self._minPSInput, self._dbSize)
+            # self._numPartitions = data.getNumPartitions()
+            # numPartitions = 50
+            freqItems, RecItems = self.getFrequentItems(data)
+            # print(RecItems)
 
-        sep = self._sep
-        # a pattern is a set of items, so an item repeated within a transaction counts once
-        data = sc.textFile(self._iFile, self._numPartitions).map(lambda x: [y for y in x.strip().split(sep) if y]) \
-            .filter(lambda x: len(x) > 0).map(lambda x: [x[0], *dict.fromkeys(x[1:])])
-        # a proportion (0.01 or "0.01") of minPS is a proportion of the number of transactions, and one of period a
-        # proportion of the largest timestamp (the time span of the database), as in PPPGrowth
-        if self._isProportion(self._periodInput):
-            self._maxTS = data.map(lambda x: int(x[0])).max()
-        if self._isProportion(self._minPSInput):
-            self._dbSize = data.count()
-        self._period = self._convert(self._periodInput, self._maxTS)
-        self._minPS = self._convert(self._minPSInput, self._dbSize)
-        # self._numPartitions = data.getNumPartitions()
-        # numPartitions = 50
-        freqItems, RecItems = self.getFrequentItems(data)
-        # print(RecItems)
+            trans = self.getFrequentItemsets(data, freqItems, self._period, self._minPS, dict(RecItems))
+            a, self._minedPatterns = self._minedPatterns, None
 
-        trans = self.getFrequentItemsets(data, freqItems, self._period, self._minPS, dict(RecItems))
-        a, self._minedPatterns = self._minedPatterns, None
+            # print(type(a))
+            for k, v in a:
+                string = "\t".join(k)
+                # print(string,":",v)
+                self._finalPatterns[string] = v
 
-        # print(type(a))
-        for k, v in a:
-            string = "\t".join(k)
-            # print(string,":",v)
-            self._finalPatterns[string] = v
-
-        # print(self._finalPatterns)
-        #     print(k,":",v)
-        # trans.saveAsTextFile('temp')
-        self._endTime = _ab._time.time()
-        if createdContext:
-            sc.stop()
+            # print(self._finalPatterns)
+            #     print(k,":",v)
+            # trans.saveAsTextFile('temp')
+            self._endTime = _ab._time.time()
+        finally:
+            if createdContext:
+                sc.stop()
 
         # self._creatingItemSets()
         # generatedItems, pfList = self._partialPeriodicOneItem()

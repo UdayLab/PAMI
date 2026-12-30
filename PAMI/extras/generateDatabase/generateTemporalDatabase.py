@@ -104,6 +104,7 @@ class generateTemporalDatabase:
         self.numOfTransactions = numOfTransactions
         self.avgLenOfTransactions = avgLenOfTransactions
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.outputFile = outputFile
         self.df = None
         # an integer (also a NumPy one) is a percentage, a float a proportion unless it exceeds 1
@@ -233,7 +234,7 @@ class generateTemporalDatabase:
         database = [[] for _ in range(self.numOfTransactions)]
 
         for i in range(len(form)):
-            database[form[i][0]] = sorted(np.random.choice(range(1, self.numItems + 1), form[i][1],
+            database[form[i][0]] = sorted(np.random.choice(self._itemIds, form[i][1],
                                                            replace=False).tolist())
             database[form[i][0]] = self.sep.join([str(i) for i in database[form[i][0]]])
         self.df = pd.DataFrame({'Timestamp': [i+1 for i in range(self.numOfTransactions)], 'Transactions': database})

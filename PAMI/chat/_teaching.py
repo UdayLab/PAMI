@@ -41,9 +41,11 @@ def find(chat, kind, name):
     return found
 
 
-def _add(chat, kind, item):
+def _add(chat, kind, item, write=None):
     with chat.lock:
         item = {"id": chat.nextId(kind), **item, "position": len(chat.data["messages"]), "added": now()}
+        if write:
+            write(item["id"])
         items(chat, kind).append(item)
         if chat.data["title"] == "New chat" and kind != "documents":
             chat.data["title"] = item["title"][:60]
@@ -140,11 +142,13 @@ def keepDocument(chat, document):
             **{key: document[key] for key in ("address", "web") if document.get(key)}}
     if document.get("table"):
         item["columns"] = document["table"]["columns"][:60]
-    item = _add(chat, "documents", item)
-    writeJson(chat.folder / f"{item['id']}.document.json", passages)
-    if document.get("table"):
-        writeJson(chat.folder / f"{item['id']}.table.json", document["table"])
-    return item
+
+    def write(name):                                                   # before the document is listed
+        writeJson(chat.folder / f"{name}.document.json", passages)
+        if document.get("table"):
+            writeJson(chat.folder / f"{name}.table.json", document["table"])
+
+    return _add(chat, "documents", item, write)
 
 
 def _addDocument(chat, name, source, size, limit):
@@ -276,6 +280,8 @@ def readLesson(chat, name, step=None):
 
 def startQuiz(chat, topic, questions=5, formats=None, level=None):
     """Open a quiz with computed questions; the concepts that the learner finds difficult come first."""
+    if formats is not None and not (isinstance(formats, list) and all(isinstance(name, str) for name in formats)):
+        raise MiningError("the formats of a quiz are a list of names")
     key, preferred = topicOf(topic), _learner.learner()["preferences"]
     made = quiz(key, questions, formats or preferred.get("formats"), _level(level), focus=_learner.weak(key))
     return _open(chat, made)

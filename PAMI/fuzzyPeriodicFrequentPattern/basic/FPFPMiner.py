@@ -72,6 +72,7 @@ class _FFList:
         self.sumLUtil = 0.0
         self.sumRUtil = 0.0
         self.elements = []
+        self.byTid = {}
         self.maxPeriod = 0
 
     def addElement(self, element) -> None:
@@ -85,6 +86,7 @@ class _FFList:
         self.sumLUtil += element.lUtils
         self.sumRUtil += element.rUtils
         self.elements.append(element)
+        self.byTid[element.tid] = element
         self.maxPeriod = max(self.maxPeriod, element.period)
 
     def printElement(self) -> None:
@@ -156,8 +158,8 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         point and as an int otherwise.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is, and a float is
-        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
-        point and as an int otherwise.
+        multiplied by the largest timestamp of the database. A str is read as a float (and multiplied) if it
+        contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
     numRegions : int, default=1
@@ -198,7 +200,7 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
          timestamps should not decrease from one line to the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -278,9 +280,9 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
        extended: the first condition is safe by the anti-monotonicity of the fuzzy support, and the second since
        every superset of :math:`X` occurs in a subset of its transactions, so that its periodicity is not smaller.
        Otherwise :math:`X` is output, and if the sum :math:`\sum_{T} rest_X(T) \geq minSup` of its resting values,
-       those of its last fuzzy item, it is joined with every later fuzzy list :math:`Y` of the level whose item
-       differs from the items of :math:`X` (a pattern holds at most one region of an item). The join intersects
-       the two lists on the numbers of the transactions by binary search, takes the minimum of the two degrees, keeps the resting value of :math:`Y` and
+       those of its last fuzzy item, it is joined with every later fuzzy list :math:`Y` of the level that satisfies both
+       thresholds and whose item differs from the items of :math:`X` (a pattern holds at most one region of an item).
+       The join intersects the two lists on the numbers of the transactions, takes the minimum of the two degrees, keeps the resting value of :math:`Y` and
        recomputes the periods. Since every fuzzy item of an extension :math:`X \cup Z` follows the last fuzzy item
        of :math:`X` and the degree of a pattern is the minimum of the degrees of its fuzzy items,
        :math:`\mu_{X \cup Z}(T) \leq rest_X(T)`; the sum of the resting values therefore bounds the fuzzy support
@@ -392,7 +394,7 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         :rtype: tuple
         """
         try:
-            return 0, int(item), ''
+            return 0, int(item), str(item)
         except (TypeError, ValueError):
             return 1, 0, str(item)
 
@@ -419,7 +421,7 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         else:
             return compare
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
@@ -434,10 +436,10 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, self._dbLen)
+            value = _proportion(value, self._dbLen if size is None else size)
         if type(value) is str:
             if '.' in value:
-                value = _proportion(float(value), self._dbLen)
+                value = _proportion(float(value), self._dbLen if size is None else size)
             else:
                 value = int(value)
         return value
@@ -515,6 +517,8 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._creatingItemSets()
+        self._transactions, self._fuzzyValues = _dbIO.fuzzyTransactions(
+            self._transactions, self._fuzzyValues, self._sep, 'FPFPMiner')
         self._finalPatterns = {}
         self._mapItemSum, self._itemSetBuffer, self._dbLen = {}, [], 0
         self._lastTS = max(map(int, self._ts), default=0)
@@ -539,7 +543,7 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         listOfFFIList = []
         mapItemsToFFLIST = {}
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
+        self._maxPer = self._convert(self._maxPerInput, self._lastTS)
         self._threshold = _fuzzy._ExactMinSup(self._minSupInput, self._minSup, self._dbLen)
         for item in self._threshold.frequentLabels(self._mapItemSum, exactSums):
             fUList = _FFList(item)
@@ -622,6 +626,8 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
                 exULs = []
                 for j in range(i + 1, len(fsFim)):
                     Y = fsFim[j]
+                    if Y.sumLUtil < self._threshold.lower or Y.maxPeriod > self._maxPer:
+                        continue
                     if self._baseItem(Y.item) == self._baseItem(X.item):
                         # a pattern holds at most one region of an item
                         continue
@@ -644,10 +650,10 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         pxyUL = _FFList(py.item)
         prev = 0
         for ex in px.elements:
-            ey = self._findElementWithTID(py, ex.tid)
+            ey = py.byTid.get(ex.tid)
             if ey is None:
                 continue
-            eXY = _Element(ex.tid, min([ex.lUtils, ey.lUtils], key=lambda x: float(x)), ey.rUtils, ex.ts - prev, ex.ts)
+            eXY = _Element(ex.tid, min(ex.lUtils, ey.lUtils), ey.rUtils, ex.ts - prev, ex.ts)
             pxyUL.addElement(eXY)
             prev = ex.ts
         self._closePeriods(pxyUL)

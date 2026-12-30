@@ -153,12 +153,12 @@ class TUFP(_ab._frequentPatterns):
     kept). The CUP-list of a pattern :math:`X` maps every transaction :math:`t_k` that contains :math:`X` to
     :math:`P(X, t_k)`, so that :math:`expSup(X)` is the sum of its values.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, joined by a space, in descending order of
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, in descending order of
     the expected support of the items, and the patterns are listed in descending order of expected support.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a space) to the support
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support
     of the pattern (float). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the key of
     :meth:`getPatterns`) and ``Support``:
 
@@ -217,8 +217,8 @@ class TUFP(_ab._frequentPatterns):
     'a' 4.3
     'b' 4.1
     'c' 3.0
-    'a b' 2.77
-    'b c' 1.92
+    'a\tb' 2.77
+    'b\tc' 1.92
 
     With k = 5 the result holds the five patterns of highest expected support; ``a c`` (1.73) is the sixth.
 
@@ -231,7 +231,7 @@ class TUFP(_ab._frequentPatterns):
 
        $ python -m PAMI.uncertainFrequentPattern.basic.TUFP inputFile outputFile k [sep]
     """
-    _frameStyle = 'stripped'
+    _frameStyle = 'spacedStripped'
 
     _startTime = float()
     _endTime = float()
@@ -354,7 +354,7 @@ class TUFP(_ab._frequentPatterns):
             self._Generation([], {tid: 1.0 for tid in range(len(self._Database))}, plist)
         self._finalPatterns = {}
         for val, _, pattern in sorted(self._heap, reverse=True):
-            self._finalPatterns[" ".join(pattern)] = val
+            self._finalPatterns["\t".join(pattern)] = val
         print("Top-K Frequent patterns were generated from uncertain databases successfully using TUFP algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())

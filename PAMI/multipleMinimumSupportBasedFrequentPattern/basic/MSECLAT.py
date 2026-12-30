@@ -24,6 +24,8 @@ __copyright__ = """
 
 from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _fp
 from typing import List, Dict, Tuple, Union
+from collections import Counter
+from itertools import chain
 import pandas as pd
 
 _fp._sys.setrecursionlimit(20000)
@@ -232,8 +234,7 @@ class MSECLAT(_fp._frequentPatterns):
             _dbIO.checkColumns(self._iFile, 'MSECLAT', 'transactional')
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) if isinstance(x, str) else list(x) for x in self._Database]
+                self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -277,6 +278,10 @@ class MSECLAT(_fp._frequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
+                    if not temp:
+                        continue
+                    if len(temp) != 2:
+                        raise ValueError(f'MSECLAT: a line of MIS must hold an item and its minimum support, but {line!r} was read')
                     self._MISValues[temp[0]] = temp[1]
             else:
                 try:
@@ -285,6 +290,10 @@ class MSECLAT(_fp._frequentPatterns):
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
+                            if not temp:
+                                continue
+                            if len(temp) != 2:
+                                raise ValueError(f'MSECLAT: a line of MIS must hold an item and its minimum support, but {line!r} was read')
                             self._MISValues[temp[0]] = temp[1]
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
@@ -363,8 +372,27 @@ class MSECLAT(_fp._frequentPatterns):
             if candidates[item] >= self._MISValues[item]:
                 self._finalPatterns[item] = candidates[item]
             members.append(((item,), tidsets[item]))
-        if len(members) > 1:
-            self._recursive(members, minMIS)
+        rank = {item: r for r, item in enumerate(orderedItems)}
+        rows = [list(dict.fromkeys(x for x in transaction if x in rank)) for transaction in self._Database]
+        store = self._candidatePatterns
+        for i, item in enumerate(orderedItems):
+            store.count += len(orderedItems) - 1 - i
+            if store.patterns is not None:
+                store.patterns.update(dict.fromkeys((item, other) for other in orderedItems[i + 1:]))
+            tids, later = tidsets[item], orderedItems[i + 1:]
+            # the supports of the pairs: counted on the transactions of the item if these are short, as in ECLAT, and
+            # by intersections otherwise
+            if 2 * sum(len(rows[tid]) for tid in tids) < len(tids) * len(later):
+                pairs = Counter(chain.from_iterable(rows[tid] for tid in tids))
+            else:
+                pairs = {other: len(tids & tidsets[other]) for other in later}
+            children = []
+            for other in sorted((o for o, s in pairs.items() if s >= minMIS and rank.get(o, -1) > i), key=rank.get):
+                children.append(((item, other), tidsets[item] & tidsets[other]))
+                if pairs[other] >= self._threshold((item, other)):
+                    self._finalPatterns[item + "\t" + other] = pairs[other]
+            if len(children) > 1:
+                self._recursive(children, minMIS)
 
         print("Frequent patterns were generated successfully using MSECLAT algorithm")
         self._endTime = _fp._time.time()

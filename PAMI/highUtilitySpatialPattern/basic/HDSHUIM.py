@@ -426,11 +426,14 @@ class HDSHUIM(_ab._utilityPatterns):
                 for i in range(1, len(parts)):
                     neigh1.append(parts[i])
                 self._neighbors[item] = set(neigh1)
+
+        # two items are neighbours only if each lists the other
+        self._neighbors = {i: {j for j in near if i in self._neighbors.get(j, ())} for i, near in self._neighbors.items()}
         # the columns of a DataFrame are looked up by name, as EFIM looks them up
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
                                                      optional=('PMUs',)),
                                 self._sep) as file:
-            for line in _dbIO.utilityLines(file, self._sep):
+            for line in file:
                 if not line.strip():
                     continue
                 parts = line.split(":")
@@ -471,7 +474,7 @@ class HDSHUIM(_ab._utilityPatterns):
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
                                                      optional=('PMUs',)),
                                 self._sep) as file:
-            for line in _dbIO.utilityLines(file, self._sep):
+            for line in file:
                 if not line.strip():
                     continue
                 parts = line.split(":")

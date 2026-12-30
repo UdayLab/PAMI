@@ -28,7 +28,7 @@ import pandas as pd
 
 
 from PAMI import _databaseIO as _dbIO
-from PAMI._thresholds import proportion as _proportion
+from PAMI._thresholds import commonUnit as _commonUnit, proportion as _proportion
 
 
 def _rowsOfBits(bits: int) -> List[int]:
@@ -54,7 +54,7 @@ def _bitsOfRows(rows: List[int], size: int) -> int:
     return int.from_bytes(bytes(vector), 'little')
 
 
-def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPer: float, minDur: float) -> Set[Tuple[int, int]]:
+def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPer: float, minDur: float, unit: int = 1) -> Set[Tuple[int, int]]:
     """
     Periodic time-intervals (PTL) of a pattern from its timestamps (Fournier-Viger et al., Information Sciences 2020).
 
@@ -76,7 +76,7 @@ def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPe
     soPer = 0
     tsPre = stamps[0]
     for ts in stamps[1:]:
-        per = ts - tsPre
+        per = (ts - tsPre) * unit
         if start is None:
             if per > maxPer:
                 tsPre = ts
@@ -90,7 +90,7 @@ def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPe
             start = None
         tsPre = ts
     if start is not None:
-        soPer = max(0, soPer + tsMax - tsPre - maxPer)
+        soPer = max(0, soPer + (tsMax - tsPre) * unit - maxPer)
         if soPer > maxSoPer:
             if tsPre - start >= minDur:
                 PTL.add((start, tsPre))
@@ -125,16 +125,16 @@ class LPPMBreadth(_ab._localPeriodicPatterns):
         is detected from its extension; any other extension is read as text.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     maxSoPer : int, float or str
         Maximum spillover period (maxSoPer), in units of the timestamps. An int is used as it is, and a float is
-        multiplied by the number of transactions (lines) of the database, not by the largest timestamp. A str is
-        read as a float if it contains a decimal point and as an int otherwise.
+        multiplied by the largest timestamp of the database. A str is read as a float if it contains a decimal point
+        and as an int otherwise.
     minDur : int, float or str
         Minimum duration of a periodic time-interval (minDur), in units of the timestamps. An int is used as it is,
-        and a float is multiplied by the number of transactions (lines) of the database, not by the largest
-        timestamp. A str is read as a float if it contains a decimal point and as an int otherwise.
+        and a float is multiplied by the largest timestamp of the database. A str is read as a float if it contains
+        a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -169,11 +169,11 @@ class LPPMBreadth(_ab._localPeriodicPatterns):
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -339,8 +339,8 @@ class LPPMBreadth(_ab._localPeriodicPatterns):
 
     def __convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
-        Converts a user-specified threshold: an int is a count (of time units), a float a fraction of the number of
-        transactions in the database.
+        Converts a user-specified threshold: an int is a count (of time units), a float a proportion of the largest
+        timestamp of the database.
 
         :param value: user specified threshold
         :type value: int or float or str
@@ -350,7 +350,7 @@ class LPPMBreadth(_ab._localPeriodicPatterns):
         if type(value) is str:
             value = float(value) if '.' in value else int(value)
         if type(value) is float:
-            value = _proportion(value, len(self.__times))
+            value = _proportion(value, self.__tsMax)
         return value
 
     def __createTimeline(self) -> Dict[str, List[int]]:
@@ -371,6 +371,7 @@ class LPPMBreadth(_ab._localPeriodicPatterns):
         self._maxPer = self.__convert(getattr(self, '_maxPerInput', self._maxPer))
         self._maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._maxSoPer))
         self._minDur = self.__convert(getattr(self, '_minDurInput', self._minDur))
+        self.__limits = _commonUnit(self._maxPer, self._maxSoPer)
         itemRows = {}
         for r, (_, items) in enumerate(rows):
             for item in items:
@@ -389,8 +390,8 @@ class LPPMBreadth(_ab._localPeriodicPatterns):
         :rtype: set
         """
         times = self.__times
-        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._maxPer,
-                                      self._maxSoPer, self._minDur)
+        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self.__limits[1],
+                                      self.__limits[2], self._minDur, self.__limits[0])
 
     def __search(self, itemRows: Dict[str, List[int]]) -> None:
         """

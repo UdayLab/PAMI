@@ -82,6 +82,7 @@ class generateTransactional:
         self.numLines = numLines
         self.avgItemsPerLine = avgItemsPerLine
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.db = []
     
     @staticmethod
@@ -158,7 +159,7 @@ class generateTransactional:
         values = self.generateArray(self.numLines, self.avgItemsPerLine, self.numItems)
 
         for value in values:
-            line = np.random.choice(range(1, self.numItems + 1), value, replace=False)
+            line = np.random.choice(self._itemIds, value, replace=False)
             self.db.append(line)
 
     def save(self, sep, filename) -> None:

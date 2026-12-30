@@ -57,8 +57,8 @@ class PPF_DFS(partialPeriodicPatterns):
         (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     minPR : float or str
         Minimum periodic-ratio (minPR), in [0, 1]; it is converted with ``float``.
     sep : str, default='\t'
@@ -96,7 +96,7 @@ class PPF_DFS(partialPeriodicPatterns):
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``minPR``: a number in (0, 1].
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -267,7 +267,7 @@ class PPF_DFS(partialPeriodicPatterns):
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
                     
 
-    def __convert(self, value):
+    def __convert(self, value, size=None):
         """
         to convert the type of user specified minSup value
 
@@ -277,11 +277,11 @@ class PPF_DFS(partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, self._dbSize)
+            value = _proportion(value, self._dbSize if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, self._dbSize)
+                value = _proportion(value, self._dbSize if size is None else size)
             else:
                 value = int(value)
         return value
@@ -374,7 +374,7 @@ class PPF_DFS(partialPeriodicPatterns):
                     items[tuple([item])] = set()
                 items[tuple([item])].add(row)
         self._maxTS = maxTS
-        # a float threshold is a fraction of the number of transactions (rows), for minSup and maxPer alike
+        # a float minSup is a fraction of the number of transactions (rows), a float maxPer one of the largest timestamp
         self._dbSize = len(self._rowTS)
         # convert from the user's inputs, so that a second mine() gives the same result
         if not hasattr(self, '_minSupInput'):
@@ -382,7 +382,7 @@ class PPF_DFS(partialPeriodicPatterns):
             self._maxPerInput = self._maxPer
             self._minPRInput = self._minPR
         self._minSup = self.__convert(self._minSupInput)
-        self._maxPer = self.__convert(self._maxPerInput)
+        self._maxPer = self.__convert(self._maxPerInput, self._maxTS)
         self._minPR = float(self._minPRInput)
 
         cands = []

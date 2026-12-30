@@ -64,7 +64,7 @@ def words(part):
     if " " not in part:
         return [part]
     if not known:
-        with open(spec["database"], encoding="utf-8", errors="replace") as file:
+        with open(spec["database"], encoding="utf-8-sig", errors="replace") as file:
             for line in file:
                 known.update(x.strip() for x in re.split(spec["split"] + "|:", line))
         known.add("")

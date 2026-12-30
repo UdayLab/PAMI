@@ -130,9 +130,14 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                                [--min-length MIN_LENGTH] [--prepare NAME=VALUE] [--significant]
                                [--alpha ALPHA] [--max-rounds MAX_ROUNDS]
                                [--budget-seconds BUDGET_SECONDS] [--certify-seconds CERTIFY_SECONDS]
-                               [--folder FOLDER] [--local] [--url URL] [--model MODEL] [--anthropic]
-                               [--again [ID]] [--history] [--forget ID] [--constraints ALGORITHM]
-                               [--accept-terms] [--allow-remote]
+                               [--read-once] [--folder FOLDER] [--local] [--url URL] [--model MODEL]
+                               [--anthropic] [--again [ID]] [--history] [--forget ID]
+                               [--constraints ALGORITHM] [--search ITEMS] [--explain]
+                               [--knowledge SOURCE] [--web] [--language LANGUAGE] [--teach TOPIC]
+                               [--quiz TOPIC] [--level {beginner,intermediate,advanced}]
+                               [--questions QUESTIONS] [--formats FORMATS] [--seed SEED]
+                               [--save FILE] [--mcp] [--data FOLDER] [--accept-terms]
+                               [--allow-remote]
                                [request]
 
    Terminal interface of PAMI.agent.
@@ -143,7 +148,12 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
        python -m PAMI.agent --database Mushroom.tsv --family frequentPattern            # minSup is advised
        python -m PAMI.agent --database T10I4D100K.txt "frequent patterns, use little memory" --local
        python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
+       python -m PAMI.agent --database shop.txt --family frequentPattern --minSup 0.1 --search "bread, milk"
+       python -m PAMI.agent --database shop.txt --family frequentPattern --minSup 0.1 --explain --knowledge products.csv --local
        python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
+       python -m PAMI.agent --teach periodic --level advanced --save lesson.docx
+       python -m PAMI.agent --mcp --data ~/shop                          # a server for another agent, such as Claude Code
+       python -m PAMI.agent --quiz frequent --questions 10 --formats choice,blank,match --save quiz.docx
 
    Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``), with the parameter names
    of PAMI (``--minSup``, ``--maxPer``, ``--minPS``, ...); a deprecated name, such as ``--minsup`` or ``--period``, is
@@ -195,6 +205,8 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                            with a goal, the time of all full runs
      --certify-seconds CERTIFY_SECONDS
                            time limit of the exact check of the result; 0 leaves it out
+     --read-once           read a request in natural language at once, without trying specifications
+                           on the database: about a third of the calls of the model, more mistakes
      --folder FOLDER       where to store the experiment
      --local               use an open-weight model of PAMI.assistant on this computer: one that is
                            already downloaded, or else the largest that fits in the memory, whose
@@ -212,6 +224,34 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                            (--forget all), after a question
      --constraints ALGORITHM
                            print the validity constraints and exit
+     --search ITEMS        print the patterns with these items: "bread, milk" both, "bread | milk"
+                           one of them, "bread, -beer" without beer, "only: bread, milk", "=bread,
+                           milk" exactly, "bread => milk" for rules and sequences, "choc*"
+     --explain             explain the found patterns, or the strongest ones, from what you know
+                           about the data; with --local, --url or --anthropic a language model words
+                           it, and its numbers and citations are checked
+     --knowledge SOURCE    what the items mean: a file, a folder, a zip file or a web address; repeat
+                           it for several sources
+     --web                 with --explain, look up items that no source describes in Wikipedia, after
+                           you have approved the search terms
+     --language LANGUAGE   the language of --web, such as en or ja
+     --teach TOPIC         a lesson: frequent, closed, periodic, utility or sequential; with
+                           --database on the first 20 rows of a file
+     --quiz TOPIC          questions with computed answers on one of these topics
+     --level {beginner,intermediate,advanced}
+                           of --teach and --quiz
+     --questions QUESTIONS
+                           the number of questions of --quiz
+     --formats FORMATS     of --quiz, separated by commas: choice, choices, truefalse, blank, match,
+                           order, number, short, open
+     --seed SEED           of --quiz: the same number gives the same questions
+     --save FILE           write the lesson or quiz to a docx, html, md or ipynb file, or a quiz to a
+                           gift file for Moodle
+     --mcp                 serve PAMI to another agent through the Model Context Protocol on the
+                           standard input and output; the agent sees statistics and patterns, not the
+                           rows of a dataset, and the text of the documents that it adds
+     --data FOLDER         with --mcp, a folder whose files the agent may add; repeat it for several
+                           folders
      --accept-terms        accept the terms of use without the question that the agent asks once
      --allow-remote        allow sending the request and summary counts of the database to the remote
                            model (--anthropic, or --url of another machine) without the question
@@ -283,8 +323,7 @@ the same source.
    - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
    - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
-whereas the same call for GPFgrowth, the class of the partial periodic-frequent pattern miner GPF-growth, states
-that a ``float`` maxPer is a proportion of the number of transactions, since GPF-growth multiplies it by :math:`|TDB|` rather than by the largest timestamp (Definition 5 of :doc:`model`).
+A ``float`` maxPer is a proportion of the largest timestamp in every algorithm (Definition 5 of :doc:`model`).
 
 In addition, ``python -m PAMI.assistant`` answers questions on pattern mining and on PAMI with a local language model
 whose answers are grounded in these docstrings, as :doc:`agent` describes.

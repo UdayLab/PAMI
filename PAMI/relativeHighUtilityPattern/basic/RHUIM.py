@@ -25,6 +25,8 @@ __copyright__ = """
 import pandas as pd
 from PAMI.relativeHighUtilityPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+
+
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
@@ -198,12 +200,12 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in _dbIO.utilityLines(data, self.sep):
+                for line in data:
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
-                    transactionUtility = int(trans_list[1])
+                    transactionUtility = _dbIO.wholeUtility(trans_list[1])
                     itemsString = trans_list[0].strip().split(self.sep)
                     itemsString = [x for x in itemsString if x]
                     utilityString = trans_list[2].strip().split(self.sep)
@@ -212,11 +214,11 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in _dbIO.utilityLines(f, self.sep):
+                        for line in f:
                             if not line.strip():
                                 continue
                             trans_list = line.strip().split(':')
-                            transactionUtility = int(trans_list[1])
+                            transactionUtility = _dbIO.wholeUtility(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
                             itemsString = [x for x in itemsString if x]
                             utilityString = trans_list[2].strip().split(self.sep)
@@ -255,7 +257,7 @@ class _Dataset:
             if item_int > self.maxItem:
                 self.maxItem = item_int
             items.append(item_int)
-            utilities.append(int(utilityString[idx]))
+            utilities.append(_dbIO.wholeUtility(utilityString[idx]))
         return _Transaction(items, utilities, transactionUtility)
 
     def getMaxItem(self) -> int:
@@ -297,8 +299,8 @@ class RHUIM(_ab._utilityPatterns):
         ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
         utilities).
     minUtil : int
-        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
-        ``int``.
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. It need not be a
+        whole number, whereas the utilities must be whole numbers.
     minUR : float or str
         Minimum utility ratio (minUR), in percent: an itemset is kept if 100 times its utility ratio is at least
         minUR. A str is converted with ``float``.
@@ -542,7 +544,7 @@ class RHUIM(_ab._utilityPatterns):
         self._dataset = _Dataset(self._iFile, self._sep)
         self._finalPatterns = {}
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
-        self._minUtil = int(self._minUtil)
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._minUR = float(self._minUR)
         _minUtil = self._minUtil
         _minUR = self._minUR
@@ -574,11 +576,11 @@ class RHUIM(_ab._utilityPatterns):
         for item in itemsToKeep:
             singleUtility = self._singleItemSetsUtilities[item]
             if self._utilityBinArraySU[item] >= _minUtil and \
-                    self._utilityBinArraySU[item] / singleUtility * 100 >= _minUR:
+                    self._utilityBinArraySU[item] * 100 >= _minUR * singleUtility:
                 itemsToExplore.append(item)
                 rootItemsToKeep.append(item)
             # at the root the local utility is the TWU, stored under the name of the item before the renaming
-            elif self._utilityBinArrayLU[self._newNamesToOldNames[item]] / singleUtility * 100 >= _minUR:
+            elif self._utilityBinArrayLU[self._newNamesToOldNames[item]] * 100 >= _minUR * singleUtility:
                 rootItemsToKeep.append(item)
         itemsToKeep = rootItemsToKeep
         utilitySum = 0
@@ -671,9 +673,8 @@ class RHUIM(_ab._utilityPatterns):
                 transactionsPe.append(previousTransaction)
             self._temp[prefixLength] = self._newNamesToOldNames[e]
             self._recordCandidate(tuple(self._dataset.intToStr[item] for item in self._temp[:prefixLength + 1]))
-            utility_ratio_pe = float(utilityPe / utilitySumPe)
-            if (utilityPe >= self._minUtil) and (utility_ratio_pe * 100 >= self._minUR):
-                self._output(prefixLength, utilityPe, utility_ratio_pe)
+            if utilityPe >= self._minUtil and utilityPe * 100 >= self._minUR * utilitySumPe:
+                self._output(prefixLength, utilityPe, utilityPe / utilitySumPe)
             self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, positionInKeep, itemsToKeep)
             newItemsToKeep = []
             newItemsToExplore = []
@@ -681,12 +682,11 @@ class RHUIM(_ab._utilityPatterns):
             for l in range(positionInKeep + 1, len(itemsToKeep)):
                 itemK = itemsToKeep[l]
                 utility_sum_pek = utilitySumPe + self._singleItemSetsUtilities[itemK]
-                subtree_utility_ratio = float(self._utilityBinArraySU[itemK] / utility_sum_pek)
-                local_utility_ratio = float(self._utilityBinArrayLU[itemK] / utility_sum_pek)
-                if self._utilityBinArraySU[itemK] >= self._minUtil and subtree_utility_ratio * 100 >= self._minUR:
+                minUtilityPek = self._minUR * utility_sum_pek
+                if self._utilityBinArraySU[itemK] >= self._minUtil and self._utilityBinArraySU[itemK] * 100 >= minUtilityPek:
                     newItemsToExplore.append(itemK)
                     newItemsToKeep.append(itemK)
-                elif self._utilityBinArrayLU[itemK] >= self._minUtil and local_utility_ratio * 100 >= self._minUR:
+                elif self._utilityBinArrayLU[itemK] >= self._minUtil and self._utilityBinArrayLU[itemK] * 100 >= minUtilityPek:
                     newItemsToKeep.append(itemK)
             if len(transactionsPe) != 0:
                 self._backTrackingRHUIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1,

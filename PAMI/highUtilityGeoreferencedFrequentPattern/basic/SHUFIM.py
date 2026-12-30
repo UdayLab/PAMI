@@ -25,6 +25,7 @@ from PAMI.highUtilityGeoreferencedFrequentPattern.basic import abstract as _ab
 from functools import cmp_to_key as _comToKey
 from PAMI import _databaseIO as _dbIO
 
+
 class _Transaction:
     """
     A class to store Transaction of a database
@@ -217,12 +218,12 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in _dbIO.utilityLines(data, self.sep):
+                for line in data:
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
-                    transactionUtility = int(trans_list[1])
+                    transactionUtility = _dbIO.wholeUtility(trans_list[1])
                     itemsString = trans_list[0].strip().split(self.sep)
                     itemsString = [x for x in itemsString if x]
                     utilityString = trans_list[2].strip().split(self.sep)
@@ -234,11 +235,11 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in _dbIO.utilityLines(f, self.sep):
+                        for line in f:
                             if not line.strip():
                                 continue
                             trans_list = line.strip().split(':')
-                            transactionUtility = int(trans_list[1])
+                            transactionUtility = _dbIO.wholeUtility(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
                             itemsString = [x for x in itemsString if x]
                             utilityString = trans_list[2].strip().split(self.sep)
@@ -279,9 +280,9 @@ class _Dataset:
             if itemInt > self.maxItem:
                 self.maxItem = itemInt
             items.append(itemInt)
-            utilities.append(int(utilityString[idx]))
+            utilities.append(_dbIO.wholeUtility(utilityString[idx]))
             if pmuString != None:
-                pmus.append(int(pmuString[idx]))
+                pmus.append(_dbIO.wholeUtility(pmuString[idx]))
         if pmuString == None:
             pmus = None
         return _Transaction(items, utilities, transactionUtility, pmus)
@@ -328,8 +329,8 @@ class SHUFIM(_ab._utilityPatterns):
         Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
         milk butter jam``. An item without a line has no neighbours.
     minUtil : int
-        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
-        ``int``.
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. It need not be a
+        whole number, whereas the utilities must be whole numbers.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions, and a float is multiplied by the number of
         transactions (a proportion if it lies in (0, 1)). A str is read as a float if it contains a decimal point
@@ -598,7 +599,7 @@ class SHUFIM(_ab._utilityPatterns):
         self._dataset = _Dataset(self._iFile, self._sep)
         self._singleItemSetsSupport = _ab._defaultdict(int)
         self._singleItemSetsUtility = _ab._defaultdict(int)
-        self._minUtil = int(self._minUtil)
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._minSup = self._convert(self._userMinSup)
         with _dbIO.openDatabase(self._nFile, self._sep) as o:
             lines = o.readlines()
@@ -611,7 +612,9 @@ class SHUFIM(_ab._utilityPatterns):
                     lst.append(self._dataset.strToInt.get(line_split[i]))
                 self._Neighbours[item] = lst
         o.close()
-        InitialMemory = _ab._psutil.virtual_memory()[3]
+
+        # two items are neighbours only if each lists the other
+        self._Neighbours = {i: {j for j in near if i in self._Neighbours.get(j, ())} for i, near in self._Neighbours.items()}
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
         _itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
@@ -654,10 +657,6 @@ class SHUFIM(_ab._utilityPatterns):
         for i in range(self._dataset.maxItem):
             _commonitems.append(i)
         self._backtrackingEFIM(self._dataset.getTransactions(), _itemsToKeep, _itemsToExplore, 0)
-        _finalMemory = _ab._psutil.virtual_memory()[3]
-        memory = (_finalMemory - InitialMemory) / 10000
-        if memory > self._maxMemory:
-            self._maxMemory = memory
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -680,7 +679,6 @@ class SHUFIM(_ab._utilityPatterns):
         """
         self._candidateCount += len(itemsToExplore)
         for idx, e in enumerate(itemsToExplore):
-            initialMemory = _ab._psutil.virtual_memory()[3]
             transactionsPe = []
             utilityPe = 0
             supportPe = 0
@@ -758,10 +756,6 @@ class SHUFIM(_ab._utilityPatterns):
                         if itemK in neighbourhoodList:
                             newItemsToKeep.append(itemK)
                 self._backtrackingEFIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1)
-            finalMemory = _ab._psutil.virtual_memory()[3]
-            memory = (finalMemory - initialMemory) / 10000
-            if self._maxMemory < memory:
-                self._maxMemory = memory
 
     def _useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe, j, itemsToKeep, neighbourhoodList):
         """
@@ -783,18 +777,20 @@ class SHUFIM(_ab._utilityPatterns):
             item = itemsToKeep[i]
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
+        promising = set(itemsToKeep)
+        commonNeighbours = set(neighbourhoodList)
         for transaction in transactionsPe:
             length = len(transaction.getItems())
             i = length - 1
             while i >= transaction.offset:
                 item = transaction.getItems()[i]
-                if item in itemsToKeep:
+                if item in promising:
                     remainingUtility = 0
                     if self._newNamesToOldNames[item] in self._Neighbours:
                         itemNeighbours = self._Neighbours[self._newNamesToOldNames[item]]
                         for k in range(i, length):
                             transaction_item = transaction.getItems()[k]
-                            if self._newNamesToOldNames[transaction_item] in itemNeighbours and transaction_item in neighbourhoodList:
+                            if self._newNamesToOldNames[transaction_item] in itemNeighbours and transaction_item in commonNeighbours:
                                 remainingUtility += transaction.getUtilities()[k]
 
                     remainingUtility += transaction.getUtilities()[i]

@@ -913,6 +913,19 @@ def _refinePlan(plan, failures, costs, numPartitions, scheduling, onlyFailed):
     return newPlan, stuck
 
 
+def _clearOutputDir(sc, path):
+    """Deletes the output of an earlier run in outputDir; refuses a directory that holds anything else."""
+    hadoopPath = sc._jvm.org.apache.hadoop.fs.Path(path)
+    fs = hadoopPath.getFileSystem(sc._jsc.hadoopConfiguration())
+    if fs.exists(hadoopPath):
+        names = [status.getPath().getName() for status in fs.listStatus(hadoopPath)]
+        other = [name for name in names if not name.startswith(('round-', 'split-', '_arrow-round-', 'singles', '.'))]
+        if other:
+            raise ValueError("outputDir %r holds files of another origin (%s), which would be deleted; give a new or "
+                             "empty directory" % (path, ', '.join(sorted(other)[:3])))
+    _deletePath(sc, path)
+
+
 class _ListAccumulator(_AccumulatorParam):
     """Collects the statistics records of the work units when the patterns are written by the executors."""
 
@@ -1535,6 +1548,18 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
     # ---------------------------------------------------------------- mining
     def mine(self):
         """Frequent pattern mining process will start from here"""
+        try:
+            self._mineInContext()
+        except BaseException:
+            # a context that this object started must not live on with its settings after an error
+            if self._createdContext and self._stopContext is not False:
+                from pyspark import SparkContext as _SparkContext
+                if _SparkContext._active_spark_context is not None:
+                    _SparkContext._active_spark_context.stop()
+                self._createdContext = False
+            raise
+
+    def _mineInContext(self):
         from pyspark import StorageLevel as _StorageLevel
         import psutil as _psutil
         self._resetCandidatePatterns()
@@ -1559,7 +1584,7 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
         # ---- stage 0: read
         t = _time.time()
         self._describe(sc, "read the database")
-        transactions = self._readTransactions(sc).persist(_StorageLevel.MEMORY_AND_DISK)
+        transactions = self._readTransactions(sc).filter(len).persist(_StorageLevel.MEMORY_AND_DISK)
         self._dbSize = self._lno = transactions.count()
         minSup = self._convert(self._minSupInput)
         self._minSup = minSup
@@ -1627,7 +1652,7 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
             P = self._numPartitions
             namesB = sc.broadcast(rankToItem) if self._outputDir else None
             if self._outputDir:
-                _deletePath(sc, self._outputDir)           # no stale output of an earlier run
+                _clearOutputDir(sc, self._outputDir)       # no stale output of an earlier run
             singles, roundPlan, attempt = set(plan['singles']), plan, 0
             atomicKilled = set()                 # atomic units on a partition that was killed in an earlier round
             while True:
@@ -2072,9 +2097,10 @@ def _workersHaveEngine(sc):
 def _shipSources(sc):
     """
     Makes the executor-side code importable on the workers, once per SparkContext. The functions that the executors run
-    live in this module and in the three small modules it imports; they need only the standard library and PySpark.
-    Workers that can import them (local mode, or a cluster with PAMI installed) are left alone. Otherwise the four
-    modules are shipped inside a small copy of the package, so the workers do not need an installation of PAMI.
+    live in this module and need the modules of PAMI that it imports, the standard library, pandas and PySpark.
+    Workers that can import them (local mode, or a cluster with PAMI installed) are left alone. Otherwise the modules
+    of PAMI that the driver has loaded are shipped as a small copy of the package, so the workers do not need an
+    installation of PAMI.
     """
     if getattr(sc, '_pamiFrequentPatternSources', False):
         return
@@ -2086,17 +2112,16 @@ def _shipSources(sc):
         import zipfile as _zipfile
         here = _os.path.dirname(_os.path.abspath(__file__))                 # .../PAMI/frequentPattern/pyspark
         root = _os.path.dirname(_os.path.dirname(_os.path.dirname(here)))   # the directory that holds PAMI
-        names = ['PAMI/__init__.py', 'PAMI/_candidatePatterns.py', 'PAMI/_sparkStorage.py',
-                 'PAMI/frequentPattern/__init__.py',
-                 'PAMI/frequentPattern/_tidsets.py',
-                 'PAMI/frequentPattern/pyspark/__init__.py', 'PAMI/frequentPattern/pyspark/_distributed.py']
+        names = [_os.path.relpath(path, root).replace(_os.sep, '/') for path in
+                 sorted({m.__file__ for k, m in list(_sys.modules.items()) if k.split('.')[0] == 'PAMI' and
+                         (getattr(m, '__file__', None) or '').endswith('.py')})]
         if not all(_os.path.isfile(_os.path.join(root, name)) for name in names):
             return
         archive = _os.path.join(_tempfile.mkdtemp(prefix='pami-spark-'), 'pamiFrequentPatternSpark.zip')
         with _zipfile.ZipFile(archive, 'w') as z:
             for name in names:
                 if name.endswith('__init__.py'):
-                    # the packages of the archive hold four modules only. extend_path lets a worker that has
+                    # the packages of the archive hold only a part of PAMI. extend_path lets a worker that has
                     # another copy of PAMI on its path find the other modules of PAMI there.
                     with open(_os.path.join(root, name)) as fh:
                         z.writestr(name, fh.read() + "\n__path__ = __import__('pkgutil').extend_path(__path__, "

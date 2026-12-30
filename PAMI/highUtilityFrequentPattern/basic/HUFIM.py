@@ -26,6 +26,8 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilityFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
 from PAMI import _databaseIO as _dbIO
+
+
 from PAMI._thresholds import proportion as _proportion
 
 
@@ -230,12 +232,12 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in _dbIO.utilityLines(data, self.sep):
+                for line in data:
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
-                    transactionUtility = int(trans_list[1])
+                    transactionUtility = _dbIO.wholeUtility(trans_list[1])
                     itemsString = trans_list[0].strip().split(self.sep)
                     itemsString = [x for x in itemsString if x]
                     utilityString = trans_list[2].strip().split(self.sep)
@@ -244,11 +246,11 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in _dbIO.utilityLines(f, self.sep):
+                        for line in f:
                             if not line.strip():
                                 continue
                             trans_list = line.strip().split(':')
-                            transactionUtility = int(trans_list[1])
+                            transactionUtility = _dbIO.wholeUtility(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
                             itemsString = [x for x in itemsString if x]
                             utilityString = trans_list[2].strip().split(self.sep)
@@ -284,7 +286,7 @@ class _Dataset:
             if item_int > self.maxItem:
                 self.maxItem = item_int
             items.append(item_int)
-            utilities.append(int(utilityString[idx]))
+            utilities.append(_dbIO.wholeUtility(utilityString[idx]))
         return _Transaction(items, utilities, transactionUtility)
 
     def getMaxItem(self) -> int:
@@ -326,8 +328,8 @@ class HUFIM(_ab._utilityPatterns):
         ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
         utilities).
     minUtil : int
-        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
-        ``int``.
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. It need not be a
+        whole number, whereas the utilities must be whole numbers.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions, and a float is multiplied by the number of
         transactions (a proportion if it lies in (0, 1)). A str is read as a float if it contains a decimal point
@@ -600,7 +602,7 @@ class HUFIM(_ab._utilityPatterns):
         self._singleItemSetsSupport = _ab._defaultdict(int)
         self._singleItemSetsUtility = _ab._defaultdict(int)
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
-        self._minUtil = int(self._minUtil)
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._minSup = self._convert(self._userMinSup)
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():

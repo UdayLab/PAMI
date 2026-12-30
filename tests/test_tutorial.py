@@ -81,7 +81,7 @@ def test_the_images_of_the_documentation_exist():
 
 @pytest.mark.pami_group("general")
 def test_every_algorithm_has_a_picture(capsys):
-    assert len(ALGORITHMS) >= 159
+    assert len(ALGORITHMS) >= 158
     without = [name for name in ALGORITHMS if "pami-rules" not in (picture(name) or "")]
     assert not without
     assert "no picture" not in capsys.readouterr().out

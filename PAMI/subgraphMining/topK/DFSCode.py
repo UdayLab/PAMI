@@ -17,7 +17,11 @@ class DfsCode:
         """
         Creates a deep copy of the DFSCode object.
         """
-        return pickle.loads(pickle.dumps(self))
+        # an ExtendedEdge is never changed, so that the edges are shared
+        new = type(self)()
+        new.rightMost, new.size = self.rightMost, self.size
+        new.rightMostPath, new.eeList = self.rightMostPath[:], self.eeList[:]
+        return new
 
     def notPreOfRm(self, v):
         """

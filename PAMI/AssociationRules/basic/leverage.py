@@ -34,6 +34,7 @@ import os, time, psutil, pandas as pd, validators, urllib.request as urlopen
 
 
 from PAMI import _databaseIO as _dbIO
+from PAMI._thresholds import number as _number
 
 
 def _reaches(value, threshold):
@@ -103,8 +104,8 @@ class leverage(_ab._AssociationRules):
         Number of transactions of the database from which the patterns were mined. It converts supports that are
         counts into proportions.
     dbFile : str or None, default=None
-        Name or URL of that database, used only if ``dbLen`` is None: its number of non-empty lines is the number of
-        transactions.
+        Name or URL of that database, used only if ``dbLen`` is None: its number of lines that are not empty is
+        the number of transactions.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -171,8 +172,8 @@ class leverage(_ab._AssociationRules):
     1. *Reading the patterns.* The patterns of the input are stored in a dictionary from the pattern, a tuple of
        items sorted by name, to its support.
     2. *Conversion into proportions.* If a support exceeds 1, or every support is written as an integer, the
-       supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines
-       of ``dbFile``; and if both are None, :meth:`mine` raises :class:`ValueError`, since the number of
+       supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None, by the number of lines
+       of ``dbFile`` that are not empty; and if both are None, :meth:`mine` raises :class:`ValueError`, since the number of
        transactions is unknown. The supports stored with the rules are therefore proportions.
     3. *Enumerating the rules.* For every pattern :math:`X` of two or more items, every non-empty proper subset
        :math:`A \subset X` is taken as the antecedent and :math:`C = X \setminus A` as the consequent, which gives
@@ -267,7 +268,7 @@ class leverage(_ab._AssociationRules):
                   and dbLen was not supplied.
         """
         self._iFile = iFile
-        self._minLev = minLev
+        self._minLev = _number(minLev)
         self._sep = sep
         self._dbLen = dbLen
         self._dbFile = dbFile

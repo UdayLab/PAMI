@@ -21,9 +21,12 @@ __copyright__ = """
 """
 
 from PAMI.weightedFrequentRegularPattern.basic import abstract as _fp
+from itertools import chain
+from operator import sub as _sub
 import pandas as pd
 from typing import List, Dict
 from PAMI import _databaseIO as _dbIO
+from PAMI.weightedFrequentPattern.basic.WFIM import _reaches, _exactThreshold
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 from PAMI._thresholds import proportion as _proportion
 
@@ -217,21 +220,13 @@ class _Tree:
         # the last (largest) timestamp of the database is where the last period of every pattern ends
         miner = self.miner
         timeStamps.sort()
-        cur = 0
-        per = list()
-        sup = 0
-        for j in range(len(timeStamps)):
-            per.append(timeStamps[j] - cur)
-            cur = timeStamps[j]
-            sup += 1
-        per.append(miner._lastTimestamp - cur)
+        sup = len(timeStamps)
+        per = max(map(_sub, chain(timeStamps, (miner._lastTimestamp,)), chain((0,), timeStamps)))
         l = int()
         for i in pattern:
             l = l + miner._rankWeights[i]
         wf = (l / (len(pattern))) * sup
-        if len(per) == 0:
-            return [0, 0]
-        return [sup, max(per), wf]
+        return [sup, per, wf]
 
     def conditionalDatabases(self, conditionalPatterns: list, conditionalTimeStamps: list, pattern: list) -> tuple:
         """
@@ -252,9 +247,9 @@ class _Tree:
         for i in range(len(conditionalPatterns)):
             for j in conditionalPatterns[i]:
                 if j in data1:
-                    data1[j] = data1[j] + conditionalTimeStamps[i]
+                    data1[j] += conditionalTimeStamps[i]
                 else:
-                    data1[j] = conditionalTimeStamps[i]
+                    data1[j] = list(conditionalTimeStamps[i])
         # the measures of every item of the conditional database are computed and tested: each is a candidate
         # pattern + [m]
         candidates = miner._candidatePatterns
@@ -268,7 +263,7 @@ class _Tree:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m], pattern + [m])
         # the weighted support is not anti-monotone, so the items are pruned with an anti-monotone upper bound of the
         # weighted support of every superset (support times the largest item weight) and with the regularity
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] * miner._maxWeight >= miner._WS and v[1] <= miner._regularity}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] * miner._maxWeight >= miner._WS * (1 - 1e-9) and v[1] <= miner._regularity}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -293,7 +288,7 @@ class _Tree:
             pattern.append(i)
             # every item of the tree satisfies the regularity and the upper bound of the weighted support, so the
             # search goes on below it; the pattern itself is reported only if its weighted support reaches WS
-            if self.info[i][2] >= WS:
+            if _reaches(self.info[i][2], WS, self.info[i][0], [self.miner._rankWeights[x] for x in pattern], self.miner._exactWS):
                 yield pattern, self.info[i]
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern)
             conditionalTree = _Tree(self.miner)
@@ -331,9 +326,9 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
         otherwise.
     maxPer : int, float or str
-        Maximum periodicity (regularity), in units of the timestamps. An int is used as it is, and a
-        float is multiplied by the number of transactions (lines) of the database, not by the largest timestamp. A
-        str is read as a float if it contains a decimal point and as an int otherwise.
+        Maximum periodicity (regularity), in units of the timestamps. An int is used as it is, and a float is
+        multiplied by the largest timestamp of the database. A str is read as a float if it contains a decimal point
+        and as an int otherwise.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -371,7 +366,7 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
          Parameters.
        - ``minWS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -402,7 +397,7 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
     :math:`X` is a weighted frequent regular pattern if :math:`ws(X) \geq WS` and :math:`per(X) \leq regularity`.
 
     The weighted support is not anti-monotone, since adding an item of large weight can raise the average weight.
-    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
+    Every line that holds an item is one transaction, and the lines are ordered by timestamp.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With the weights bread 0.6, milk 0.8, butter 0.9 and
@@ -575,7 +570,8 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._weight[temp[0]] = float(temp[1])
+                    if len(temp) >= 2:
+                        self._weight[temp[0]] = float(temp[1])
             else:
                 try:
                     with _dbIO.openDatabase(self._wFile, self._sep) as f:
@@ -583,11 +579,12 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._weight[temp[0]] = float(temp[1])
+                            if len(temp) >= 2:
+                                self._weight[temp[0]] = float(temp[1])
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the type of user specified minSup value
 
@@ -597,11 +594,11 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -633,7 +630,7 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
         # the first scan computes the support and periodicity of every item of the database: each is a candidate
         self._recordCandidates((item,) for item in self._mapSupport)
         self._mapSupport = {k: [v[2], v[0]] for k, v in self._mapSupport.items() if v[0] <= self._regularity}
-        self._mapSupport = {k: v for k, v in self._mapSupport.items() if v[0] * self._maxWeight >= self._WS}
+        self._mapSupport = {k: v for k, v in self._mapSupport.items() if v[0] * self._maxWeight >= self._WS * (1 - 1e-9)}
         for x, y in self._mapSupport.items():
             temp = self._weight[x] * y[0]
             self._mapSupport[x].append(temp)
@@ -714,7 +711,9 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
         self._WS = self._convert(self._WSInput)
-        self._regularity = self._convert(self._regularityInput)
+        self._exactWS = _exactThreshold(self._WSInput, len(self._Database))
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._regularity = self._convert(self._regularityInput, largestTimestamp)
         itemSet = self._frequentOneItem()
         updatedTransactions = self._updateTransactions(itemSet)
         self._rankDup = {}

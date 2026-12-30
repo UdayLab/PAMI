@@ -284,34 +284,11 @@ class SPADE(_ab._sequentialPatterns):
         """
 
         idDatabase={}
-        alreadyInData=[]
-        lineNumber=0
-        alreadyInLine={}
-        for line in self._Database:
-            seqNumber=0
-            for seq in line:
-
+        for lineNumber, line in enumerate(self._Database):
+            for seqNumber, seq in enumerate(line):
                 for data in seq:
-                    if data in alreadyInData:
-                        if lineNumber in alreadyInLine[data]:
-                            idDatabase[data][lineNumber].append(seqNumber)
-                        else:
-                            idDatabase[data][lineNumber] = []
-                            idDatabase[data][lineNumber].append(seqNumber)
-                            alreadyInLine[data].append(lineNumber)
-                    else:
-                        idDatabase[data]={}
-                        idDatabase[data][lineNumber]=[]
-                        idDatabase[data][lineNumber].append(seqNumber)
-                        alreadyInData.append(data)
-                        alreadyInLine[data]=[]
-                        alreadyInLine[data].append(lineNumber)
-
-
-
-                seqNumber+=1
-            lineNumber+=1
-
+                    ids = idDatabase.setdefault(data, {})
+                    ids.setdefault(lineNumber, []).append(seqNumber)
         self._recordCandidates((item,) for item in idDatabase)
         newDatabase={i :idDatabase[i] for i in idDatabase.keys()}
         for key in idDatabase.keys():

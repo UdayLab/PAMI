@@ -119,6 +119,7 @@ class generateSpatioTransactionalDatabase:
         self.numLines = numLines
         self.avgItemsPerLine = avgItemsPerLine
         self.numItems = numItems
+        self._itemIds = np.arange(1, numItems + 1)
         self.db = []
         self.x1 = x1
         self.y1 = y1
@@ -209,7 +210,7 @@ class generateSpatioTransactionalDatabase:
         values = self.generateArray(self.numLines, self.avgItemsPerLine, self.numItems)
 
         for value in values:
-            line = np.random.choice(range(1, self.numItems + 1), value, replace=False)
+            line = np.random.choice(self._itemIds, value, replace=False)
             nline = [self.itemPoint[i] for i in line]
             # print(line, nline)
             # for i in range(len(line)):

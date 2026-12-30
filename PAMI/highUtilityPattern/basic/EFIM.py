@@ -25,6 +25,8 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
+
+
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
@@ -203,12 +205,12 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in _dbIO.utilityLines(data, self.sep):
+                for line in data:
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
-                    transactionUtility = int(trans_list[1])
+                    transactionUtility = _dbIO.wholeUtility(trans_list[1])
                     itemsString = trans_list[0].strip().split(self.sep)
                     itemsString = [x for x in itemsString if x]
                     utilityString = trans_list[2].strip().split(self.sep)
@@ -217,11 +219,11 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in _dbIO.utilityLines(f, self.sep):
+                        for line in f:
                             if not line.strip():
                                 continue
                             trans_list = line.strip().split(':')
-                            transactionUtility = int(trans_list[1])
+                            transactionUtility = _dbIO.wholeUtility(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
                             itemsString = [x for x in itemsString if x]
                             utilityString = trans_list[2].strip().split(self.sep)
@@ -247,7 +249,7 @@ class _Dataset:
 
 
         '''trans_list = line.strip().split(':')
-        transactionUtility = int(trans_list[1])
+        transactionUtility = _dbIO.wholeUtility(trans_list[1])
         itemsString = trans_list[0].strip().split(self.sep)
         itemsString = [x for x in itemsString if x]
         utilityString = trans_list[2].strip().split(self.sep)
@@ -263,7 +265,7 @@ class _Dataset:
             if item_int > self.maxItem:
                 self.maxItem = item_int
             items.append(item_int)
-            utilities.append(int(utilityString[idx]))
+            utilities.append(_dbIO.wholeUtility(utilityString[idx]))
         return _Transaction(items, utilities, transactionUtility)
 
     def getMaxItem(self) -> int:
@@ -307,8 +309,8 @@ class EFIM(_ab._utilityPatterns):
         ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
         utilities).
     minUtil : int
-        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
-        ``int``.
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. It need not be a
+        whole number, whereas the utilities must be whole numbers.
     sep : str, default='\t'
         Separator of the items and of the utilities in a line of the input files.
     timeout : float or None, default=2700
@@ -559,7 +561,7 @@ class EFIM(_ab._utilityPatterns):
         self._finalPatterns = {}
         self._dataset = _Dataset(self._iFile, self._sep)
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
-        self._minUtil = int(self._minUtil)
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
             if self._utilityBinArrayLU[key] >= self._minUtil:

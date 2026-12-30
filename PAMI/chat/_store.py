@@ -41,7 +41,7 @@ def writeJson(path, value):
     """Replace a file as a whole, readable by the user only, so that a crash never leaves half a file."""
     temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
-        json.dump(value, file, ensure_ascii=False, indent=1)
+        json.dump(value, file, indent=1)      # ASCII: half of a surrogate pair cannot be written as UTF-8
     temporary.replace(path)
 
 

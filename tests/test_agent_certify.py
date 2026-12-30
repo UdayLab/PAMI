@@ -332,3 +332,13 @@ def test_rounded_values_of_a_topk_result(tmp_path):
         if best[15][1][0] < 0.99 * best[14][1][0]:
             wrong = {items: [round(values[0], 8)] for items, values in [*best[:14], best[15]]}
             assert _certify.certifyResult(wrong, algorithm, database, {"minSup": 15})["missing"] == [best[14][0]]
+
+
+def testKeysJoinedByTabsAreAccepted(tmp_path):
+    path = tmp_path / "d.txt"
+    path.write_text("a\tb\nb\ta\nc\n")
+    name = "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"
+    check = _certify.certifyResult({"a": 2, "b\t": 2, "b\ta": 2}, name, str(path), {"minSup": 2})
+    assert check["status"] == "certified"
+    check = _certify.certifyResult({"a": 2, "b": 2, "b\ta": 2, "a\tb": 2}, name, str(path), {"minSup": 2})
+    assert check["status"] == "refuted"

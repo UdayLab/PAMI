@@ -47,19 +47,10 @@ database has been read.
           value = size * float(value) if '.' in value else int(value)
 
    where ``size`` is the number of transactions.
-#. **Durations** (``maxPer``, ``maxSoPer``, ``minDur``, ``maxLa``, ...). An ``int`` is in the unit of
-   the timestamps, whereas a ``float`` is a proportion of a size of the database that depends on the algorithm. That
-   size is either the largest timestamp :math:`ts_{max}`, which PFP-growth and the other miners of periodic-frequent,
-   partial periodic and uncertain periodic-frequent patterns pass to ``_convert`` as ``size``, or the number of
-   transactions :math:`|TDB|`, which most other temporal miners use, among them the partial periodic-frequent
-   pattern miner GPF-growth (class GPFgrowth) and the local periodic, recurring and stable periodic-frequent miners.
-   On the running example, whose timestamps are the line numbers, both sizes are 10, so that ``maxPer=0.3`` is
-   :math:`0.3 \times 10 = 3` timestamps (Example 5 of :doc:`model`). On a database with the timestamps 2, 4, ..., 20,
-   however, the same value is 6 timestamps for PFP-growth and 3 for GPF-growth. The fuzzy partial periodic-frequent
-   pattern miner FPPFP-Miner (class FPPFPMiner) and its two-phase baseline FPPFPTwoPhase, in contrast, read
-   ``maxPer`` (the maximum inter-arrival time, formerly ``maxIAT``) as a duration in the unit of the timestamps even
-   when it is a ``float``. Accordingly, :func:`PAMI.constraints.durationBase` returns the base of every duration that
-   accepts a proportion, and ``None`` for the ``maxPer`` of these two miners.
+#. **Durations** (``maxPer``, ``maxSoPer``, ``minDur``, ``maxLa``, ...). An ``int`` is in the unit of the timestamps,
+   and a ``float`` is a proportion of the largest timestamp :math:`ts_{max}`, in every algorithm. On the running
+   example, whose largest timestamp is 10, ``maxPer=0.3`` is :math:`0.3 \times 10 = 3` timestamps (Example 5 of
+   :doc:`model`). On a database with the timestamps 2, 4, ..., 20, the same value is 6 timestamps.
 #. **Ratios** (``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``minConf``, ...), which are numbers in (0, 1] by
    definition and are not converted.
 #. **Absolute measures** (``minUtil``, ``minWeight``, and ``minWS`` of SWFPGrowth). A minimum utility is a utility, for example a

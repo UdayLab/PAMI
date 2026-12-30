@@ -270,20 +270,6 @@ class UVEclat(_ab._frequentPatterns):
         self._recordCandidates((item,) for item in self._tidList)
         return list(plist.keys())
 
-    @staticmethod
-    def _check(i, x):
-        """To check the presence of item or pattern in transaction."""
-
-        # This method taken a transaction as input and returns the tree
-        for m in x:
-            k = 0
-            for n in i:
-                if m == n.item:
-                    k += 1
-            if k == 0:
-                return 0
-        return 1
-
     def _convert(self, value):
         """
         To convert the type of user specified minSup value
@@ -299,22 +285,8 @@ class UVEclat(_ab._frequentPatterns):
 
         :return: patterns with accurate probability
         """
-        periods = {}
-        for i in self._Database:
-            for x, y in self._candidates.items():
-                if len(x) == 1:
-                    periods[x] = y
-                else:
-                    s = 1
-                    check = self._check(i, x)
-                    if check == 1:
-                        for j in i:
-                            if j.item in x:
-                                s *= j.probability
-                        if x in periods:
-                            periods[x] += s
-                        else:
-                            periods[x] = s
+        # the tidsets give the exact expected supports
+        periods = self._candidates
         for x, y in periods.items():
             y, reached = self._threshold.reaches(y, x)
             if reached:

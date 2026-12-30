@@ -13,6 +13,7 @@ def frame(rows):
 
 
 def exhaustive(rows, min_rf, min_cs, max_or):
+    rows = [row for row in rows if row]                           # a transaction without items is none
     labels = dict.fromkeys(i for row in rows for i in row if row[i] > 0)
     totals = {i: sum(row.get(i, 0) for row in rows) for i in labels}
     order = sorted(labels, key=totals.get, reverse=True)
@@ -47,7 +48,7 @@ def test_fuzzy_full_outputs():
 def test_binary_full_outputs():
     # B precedes A on equal positive mass. Zero entries are absent in CMine.
     for bits in product((0, 1), repeat=6):
-        rows = [dict(zip('BAC', bits[:3])), dict(zip('BAC', bits[3:])), {}]
+        rows = [dict(zip('BAC', row)) for row in (bits[:3], bits[3:]) if any(row)] + [{}]
         transactions = [[i for i in row if row[i]] for row in rows]
         # CMine reads an int threshold as a number of transactions, so a proportion of 1 is given as a float
         # thresholds must be greater than 0, so 1e-9 stands for "no limit" (minRF, minCS) and "no overlap" (maxOR)
@@ -57,7 +58,7 @@ def test_binary_full_outputs():
             fuzzy.mine()
             crisp.mine()
             expected = {tuple(key.split('\t')): count for key, count in crisp.getPatterns().items()
-                        if '\t' in key or count / len(rows) >= min_cs}
+                        if '\t' in key or count / (len(rows) - 1) >= min_cs}
             assert fuzzy.getPatterns() == expected
 
 

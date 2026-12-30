@@ -201,7 +201,8 @@ def _rtf(text):
     text = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes.fromhex(m[1]).decode("cp1252", "replace"), text)
     text = re.sub(r"\\u(-?\d+)\??", lambda m: chr(int(m[1]) % 65536), text)
     text = re.sub(r"\\(?:par|line)\b ?", "\n", text)
-    return [("text", re.sub(r"\\[a-zA-Z]+-?\d* ?|[{}]", "", text))]
+    text = re.sub(r"\\[a-zA-Z]+-?\d* ?|[{}]", "", text)
+    return [("text", text.encode("utf-16", "surrogatepass").decode("utf-16", "replace"))]     # an emoji is two \\u
 
 
 def _pdf(path):

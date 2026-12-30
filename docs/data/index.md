@@ -13,6 +13,10 @@ In a text file, each line is one transaction. The items are separated by a tab, 
 | With values: items, total, value of each item | `bread,milk:5:2,3` | what earns the most |
 | With probabilities or degrees | `bread,milk:0.9,0.4` | uncertain or fuzzy data |
 
+!!! important "Creating a file yourself?"
+
+    Read the [rules for creating a database](rules.md) of each type. The two that matter most: an item stands only once in a line, and an empty line is allowed but not counted.
+
 xlsx, parquet, feather, json and jsonl files and pandas data frames are read too. All details are in the [guide to databases](https://pami-1.readthedocs.io/en/latest/user_guide/databases.html).
 
 ## I have a spreadsheet

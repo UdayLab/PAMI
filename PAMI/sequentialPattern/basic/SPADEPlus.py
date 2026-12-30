@@ -33,6 +33,17 @@ from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, 
 from PAMI._thresholds import proportion as _proportion
 
 
+from bisect import bisect_left as _bisect_left
+
+
+def _later(positions, ends, maxGap):
+    """The positions that follow one of the sorted ends by at most maxGap: the nearest end before each decides."""
+    first = ends[0]
+    if maxGap == float("inf"):
+        return [k for k in positions if k > first]
+    return [k for k in positions if k > first and k - ends[_bisect_left(ends, k) - 1] <= maxGap]
+
+
 @_deprecatedAttributes(seqSeq='_seqSeq')
 class SPADEPlus(_ab._sequentialPatterns):
     r"""Sequential pattern mining with SPADE under maximum length and gap constraints.
@@ -99,8 +110,8 @@ class SPADEPlus(_ab._sequentialPatterns):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
-       - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
-         default, sets no limit).
+       - ``maxGap``: an int of at least 1, or inf (itemsets; with 1 the itemsets of a pattern match consecutive
+         itemsets; inf, the default, sets no limit).
        - ``sepSeq``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -285,34 +296,11 @@ class SPADEPlus(_ab._sequentialPatterns):
         """
 
         idDatabase={}
-        alreadyInData=[]
-        lineNumber=0
-        alreadyInLine={}
-        for line in self._Database:
-            seqNumber=0
-            for seq in line:
-
+        for lineNumber, line in enumerate(self._Database):
+            for seqNumber, seq in enumerate(line):
                 for data in seq:
-                    if data in alreadyInData:
-                        if lineNumber in alreadyInLine[data]:
-                            idDatabase[data][lineNumber].append(seqNumber)
-                        else:
-                            idDatabase[data][lineNumber] = []
-                            idDatabase[data][lineNumber].append(seqNumber)
-                            alreadyInLine[data].append(lineNumber)
-                    else:
-                        idDatabase[data]={}
-                        idDatabase[data][lineNumber]=[]
-                        idDatabase[data][lineNumber].append(seqNumber)
-                        alreadyInData.append(data)
-                        alreadyInLine[data]=[]
-                        alreadyInLine[data].append(lineNumber)
-
-
-
-                seqNumber+=1
-            lineNumber+=1
-
+                    ids = idDatabase.setdefault(data, {})
+                    ids.setdefault(lineNumber, []).append(seqNumber)
         self._recordCandidates((item,) for item in idDatabase)
         newDatabase={i :idDatabase[i] for i in idDatabase.keys()}
         for key in idDatabase.keys():
@@ -370,7 +358,7 @@ class SPADEPlus(_ab._sequentialPatterns):
             joined = {}
             for sid, ends in idList.items():
                 if sid in itemIds:
-                    later = [k for k in itemIds[sid] if any(j < k <= j + self._maxGap for j in ends)]
+                    later = _later(itemIds[sid], ends, self._maxGap)
                     if later:
                         joined[sid] = later
             newPattern = pattern + ((item,),)

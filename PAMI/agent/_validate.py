@@ -60,7 +60,7 @@ def schema(path):
                 repeated.append(list(items))
             patterns[items] = values
     return patterns, _check("schema", not bad and not repeated, f"{len(patterns)} patterns, {len(bad)} malformed, "
-                            f"{len(repeated)} reported twice", examples=(bad + repeated)[:5])
+                            f"{len(repeated)} reported twice", examples=(bad + repeated)[:5], repeated=repeated)
 
 
 def measures(patterns, model, maxChecked=5000, seed=7, seconds=60):

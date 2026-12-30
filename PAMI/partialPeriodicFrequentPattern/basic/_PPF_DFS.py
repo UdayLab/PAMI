@@ -291,7 +291,7 @@ class PPF_DFS(partialPeriodicPatterns):
             return 0
         return sup
 
-    def __convert(self, value):
+    def __convert(self, value, size=None):
         """
         to convert the type of user specified minSup value
 
@@ -301,11 +301,11 @@ class PPF_DFS(partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self.__Database))
+            value = _proportion(value, len(self.__Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self.__Database))
+                value = _proportion(value, len(self.__Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -318,7 +318,7 @@ class PPF_DFS(partialPeriodicPatterns):
         :return: support list each item
         """
         #id1 = 0
-        self._maxPer = self.__convert(self._maxPer)
+        self._maxPer = self.__convert(self._maxPer, max((int(line[0]) for line in self.__Database if line), default=0))
         self._minSup = self.__convert(self._minSup)
         self._minPR = float(self._minPR)
         for line in self.__Database:

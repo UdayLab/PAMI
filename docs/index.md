@@ -7,7 +7,7 @@ title: PAMI Agent-AI
 
 # Find the patterns in your data. Just ask.
 
-PAMI is a free Python library with 159 algorithms that find what occurs together in data: on receipts, in sensors, on maps, in networks. **PAMI Agent-AI** adds an agent and a conversation, so that you can begin with a question instead of an algorithm.
+PAMI is a free Python library with 158 algorithms that find what occurs together in data: on receipts, in sensors, on maps, in networks. **PAMI Agent-AI** adds an agent and a conversation, so that you can begin with a question instead of an algorithm.
 
 [Start in ten minutes](start/index.md){ .md-button .md-button--primary } [Discover Agent-AI](agent/index.md){ .md-button } [Write code with PAMI](code/index.md){ .md-button }
 

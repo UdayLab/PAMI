@@ -50,7 +50,7 @@ class FTFPGrowth(_fp._faultTolerantFrequentPatterns):
     iFile : str, os.PathLike or pandas.DataFrame
         Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
         per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
-        as a string of items joined by ``sep``. Duplicate items of a transaction are counted once. The format of a
+        as a string of items joined by ``sep``. The format of a
         file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.
     minSup : int, float or str
         Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1] is a
@@ -337,7 +337,7 @@ class FTFPGrowth(_fp._faultTolerantFrequentPatterns):
         items are added, a pattern that fails the check has no fault-tolerant frequent superset.
         """
         mask = presentCount >= length - self._faultTolerance
-        return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
+        return all(_np.count_nonzero(matrix[:, column] & mask) >= self._itemSup for column in columns)
 
     def mine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns from the input database.
@@ -387,7 +387,7 @@ class FTFPGrowth(_fp._faultTolerantFrequentPatterns):
                             keep.setdefault(tuple(items[col] for col in prefix + [x]), None)
                     newCount = presentCount + matrix[:, x]
                     length = len(prefix) + 1
-                    support = int((newCount >= length - c).sum())
+                    support = int(_np.count_nonzero(newCount >= length - c))
                     if support < minSup or not self._itemSupported(prefix + [x], newCount, length, matrix):
                         continue  # downward closure: no superset of this itemset can be frequent
                     prefix.append(x)

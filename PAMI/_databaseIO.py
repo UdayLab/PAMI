@@ -200,51 +200,37 @@ def _plainItems(cell):
     return [item if type(item) is str else _toItem(item) for item in cell]
 
 
-def mergeRepeated(items, *values):
+def fuzzyTransactions(transactions, degrees, sep, algorithm):
     """
-    To merge the items that occur more than once in a transaction, whose values (such as utilities) are added
+    To check the transactions of a fuzzy database: every fuzzy item needs one degree
 
-    :return: the lists of distinct items and of their values, or the arguments themselves if no item is repeated
+    :return: the lists of the transactions and of their degrees; the cells of a data frame may be strings
     """
-    if len(set(items)) == len(items) or any(len(value) != len(items) for value in values):
-        return (items, *values)
-    place = {}
-    for item in items:
-        place.setdefault(item, len(place))
-    merged = [[0] * len(place) for _ in values]
-    for total, value in zip(merged, values):
-        for item, number in zip(items, value):
-            total[place[item]] += number
-    return (list(place), *merged)
+    split = lambda cell: [part.strip() for part in cell.split(sep) if part.strip()] if isinstance(cell, str) else list(cell)
+    allItems, allDegrees = [], []
+    for number, (items, values) in enumerate(zip(transactions, degrees), start=1):
+        items, values = split(items), split(values)
+        if len(items) != len(values):
+            raise ValueError(f"{algorithm}: transaction {number} has {len(items)} fuzzy items and {len(values)} values; "
+                             "every item needs one")
+        if len(set(items)) < len(items):
+            raise ValueError(f"{algorithm}: transaction {number} lists an item more than once")
+        allItems.append(items)
+        allDegrees.append(values)
+    return allItems, allDegrees
 
 
-def utilityLines(lines, sep='\t'):
-    """
-    To read the lines ``items:transactionUtility:utilities[:bounds]`` of a utility database so that no item occurs
-    twice in a transaction. The utilities of an item that is repeated are added, as are its bounds, which remain upper
-    bounds. Every other line is passed on unchanged.
-
-    :param lines: the lines, as str or, from a URL, as bytes
-    :param sep: separator of the values in a line. The default separator is tab space.
-    """
-    for line in lines:
-        text = line.decode('utf-8') if isinstance(line, bytes) else line
-        sections = text.strip().split(':')
-        items = [item.strip() for item in sections[0].split(sep) if item.strip()]
-        if len(set(items)) < len(items) and len(sections) > 2:
-            values = [[_toNumber(value) for value in section.split(sep) if value.strip()] for section in sections[2:]]
-            items, *values = mergeRepeated(items, *values)
-            text = ':'.join([sep.join(items), sections[1], *(sep.join(map(str, value)) for value in values)]) + '\n'
-            line = text.encode('utf-8') if isinstance(line, bytes) else text
-        yield line
+def itemLists(cells, sep):
+    """To split the cells of a data frame that are strings of items, instead of taking them for lists of characters"""
+    return [[part.strip() for part in cell.split(sep) if part.strip()] if isinstance(cell, str) else cell
+            for cell in cells]
 
 
 def plainInput(value):
     """
     To give the input of a miner the form in which every algorithm reads it. A path becomes a str. In a data frame,
     the items of ``Transactions``, and those of the frames of neighbours, weights and minimum supports, become str as
-    in a file, so that the items of two inputs match; the utilities of an item that is repeated in a transaction are
-    added. The frame of the user is never changed: a frame that needs a change is copied.
+    in a file, so that the items of two inputs match. The frame of the user is never changed: a frame that needs a change is copied.
     """
     if isinstance(value, _os.PathLike):
         return _os.fspath(value)
@@ -261,13 +247,6 @@ def plainInput(value):
             [_plainItems(cell) for cell in cells]
         if any(new is not old for new, old in zip(plain, cells)):
             frame = frame.assign(**{name: _pd.Series(plain, index=frame.index, dtype=object)})
-    if {'Transactions', 'Utilities'} <= names:
-        measures = [name for name in ('Utilities', 'PMUs', 'pmuString') if name in names]
-        rows = list(zip(*(frame[name].tolist() for name in ['Transactions', *measures])))
-        merged = [mergeRepeated(*row) if all(map(_isListLike, row)) else row for row in rows]
-        if any(new[0] is not old[0] for new, old in zip(merged, rows)):
-            for name, cells in zip(['Transactions', *measures], zip(*merged)):
-                frame = frame.assign(**{name: _pd.Series(list(cells), index=frame.index, dtype=object)})
     return frame
 
 
@@ -332,9 +311,9 @@ def _fromDataFrame(dataFrame, sep, algorithm=None, shown=None):
 
 def _readText(source, sep):
     if isinstance(source, str):
-        with open(source, 'r', encoding='utf-8') as f:
+        with open(source, 'r', encoding='utf-8-sig') as f:
             return [_textTransaction(line, sep) for line in f]
-    return [_textTransaction(line.decode('utf-8'), sep) for line in source]
+    return [_textTransaction(line.decode('utf-8-sig'), sep) for line in source]
 
 
 def _readParquet(source, sep, algorithm=None, shown=None):
@@ -946,7 +925,7 @@ def openDatabase(iFile, sep='\t'):
         return _io.StringIO(''.join([line + '\n' for line in _frameToLines(iFile, sep)]))
     fileFormat = getFileFormat(iFile)
     if fileFormat in textFormats:
-        return open(iFile, 'r', encoding='utf-8')
+        return open(iFile, 'r', encoding='utf-8-sig')              # without the byte order mark of Excel or Notepad
     if not _os.path.isfile(iFile):
         raise FileNotFoundError("File Not Found: %s" % iFile)
     return _io.StringIO(''.join([line + '\n' for line in _nativeLines(fileFormat, iFile, sep)]))
@@ -1174,6 +1153,21 @@ def openUrl(url, sep='\t'):
     return _io.BytesIO(''.join([line + '\n' for line in _nativeLines(fileFormat, source, sep)]).encode('utf-8'))
 
 
+def wholeUtility(value):
+    """
+    To give a utility as an int. The miners whose bounds need whole numbers use it, so that a fraction is refused and
+    not cut: sums of fractions are rounded, and patterns at the threshold would be lost.
+    """
+    try:
+        number = int(value)
+        if isinstance(value, str) or number == value:
+            return number
+    except ValueError:
+        if isinstance(value, str) and value.strip().removesuffix('.0').lstrip('+-').isdigit():
+            return int(value.strip().removesuffix('.0'))
+    raise ValueError("The utility %s is no whole number. Express the utilities in a smaller unit, such as cents." % (value,))
+
+
 def _toNumber(text):
     text = text.strip()
     try:
@@ -1293,6 +1287,9 @@ def convertDatabase(iFile, oFile, databaseType='transactional', sep='\t', fileFo
     if databaseType not in databaseSchemas:
         raise ValueError("Unknown database type '%s'. The supported database types are: %s"
                          % (databaseType, ', '.join(databaseSchemas)))
+    if databaseType == 'transactional':             # an item may hold a colon, which separates no section here
+        convertTransactionalDatabase(iFile, oFile, sep, fileFormat)
+        return
     with openDatabase(iFile, sep) as f:
         records = [_lineToRecord(line, databaseSchemas[databaseType], sep) for line in f]
     writeDatabase(records, oFile, databaseType, fileFormat, sep)

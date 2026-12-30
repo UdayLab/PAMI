@@ -29,6 +29,7 @@ import validators
 import numpy as np
 from urllib.request import urlopen
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
+from PAMI.extras.dbStats._frames import transactionsOfFrame as _transactionsOfFrame
 
 
 class TransactionalDatabase:
@@ -141,12 +142,7 @@ class TransactionalDatabase:
         # self.creatingItemSets()
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            i = self.inputFile.columns.values.tolist()
-            if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
-                raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
-                                 "found " + str(i))
-            column = 'Transactions' if 'Transactions' in i else 'Patterns'
-            self.database = dict(zip(self.inputFile['tid'], self.inputFile[column]))
+            self.database = _transactionsOfFrame(self.inputFile, self.sep)
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
                 data_ = urlopen(self.inputFile)
@@ -156,7 +152,8 @@ class TransactionalDatabase:
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self.sep)]
                     temp = [x for x in temp if x]
-                    self.database[numberOfTransaction] = temp
+                    if temp:
+                        self.database[numberOfTransaction] = temp
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
@@ -165,7 +162,8 @@ class TransactionalDatabase:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self.sep)]
                             temp = [x for x in temp if x]
-                            self.database[numberOfTransaction] = temp
+                            if temp:
+                                self.database[numberOfTransaction] = temp
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         self.lengthList = [len(s) for s in self.database.values()]
@@ -259,24 +257,11 @@ class TransactionalDatabase:
         numpy.ndarray
             Array of shape (number of items, number of transactions); entry :math:`(i, k)` is 1 if transaction :math:`k` contains the :math:`i`-th item in the order of :meth:`getSortedListOfItemFrequencies`, else 0.
         """
-        singleItems = self.getSortedListOfItemFrequencies()
-        # big_array = np.zeros((self.getDatabaseSize(), len(self.getSortedListOfItemFrequencies())))
-        itemsets = {}
-        for i in self.database:
-            for item in singleItems:
-                if item in itemsets:
-                    if item in self.database[i]:
-                        itemsets[item].append(1)
-                    else:
-                        itemsets[item].append(0)
-                else:
-                    if item in self.database[i]:
-                        itemsets[item] = [1]
-                    else:
-                        itemsets[item] = [0]
-        # new = pd.DataFrame.from_dict(itemsets)
-        data_ = list(itemsets.values())
-        an_array = np.array(data_)
+        index = {item: row for row, item in enumerate(self.getSortedListOfItemFrequencies())}
+        an_array = np.zeros((len(index), len(self.database)), dtype=int)
+        for column, transaction in enumerate(self.database.values()):
+            for item in transaction:
+                an_array[index[item], column] = 1
         return an_array
 
     def getSparsity(self) -> float:
