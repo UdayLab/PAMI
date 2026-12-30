@@ -111,6 +111,10 @@ Lines that begin with `/` are commands for PAMI itself:
 | `/run D1 FPGrowth minSup=12` | run an algorithm without the language model |
 | `/patterns R1 coffee` | show the patterns with coffee |
 | `/significant R1` | show the patterns that are not due to chance |
+| `/stable R1` | show whether the patterns hold in both halves of the data |
+| `/recommend D1 frequentPattern` | recommend an algorithm and its values, and say where each value comes from |
+| `/neighbours D1` | make the file of neighbours that spatial patterns need |
+| `/record R1 R1.zip` | save everything that is needed to repeat the run |
 | `/save R1 patterns.csv` | save the result |
 | `/prepare D1 transactional` | turn a table into a database, step by step |
 | `/models` | choose another language model |

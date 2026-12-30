@@ -11,7 +11,7 @@ from PAMI.agent.teaching import _learner
 from PAMI.agent.teaching._documents import MissingPackage
 from PAMI.agent.teaching._questions import KINDS, answerText, asked
 from PAMI.assistant._install import installPackage
-from PAMI.chat import _knowledge, _mining, _studies, _teaching, _tools
+from PAMI.chat import _knowledge, _mining, _record, _request, _studies, _teaching, _tools
 from PAMI.chat._choose import ModelChooser, clean
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError
@@ -31,7 +31,11 @@ HELP = """Write what you want to know, or a command:
                           bread, -beer (without beer); only: bread, milk; =bread, milk (exactly these); choc* (beginning);
                           bread => milk (rules and sequences)
   /significant R1 [FILE.csv]         show (and save) the patterns that are not due to chance
+  /stable R1              do the patterns hold in both halves of the data?
   /save R1 FILE.csv [ITEMS]          save patterns (csv, tsv, xlsx, json)
+  /record R1 FILE.zip     save everything that is needed to repeat a run: values, versions, checksums, a program
+  /recommend D1 KIND [minSup=0.1 ...]  an algorithm and values for a kind of pattern, such as frequentPattern
+  /neighbours D1 [DISTANCE] [geodesic]  make the file of neighbours that spatial patterns need
   /why R1 3               why pattern No. 3 was found, computed from your data; /why R1 bread, milk says why a
                           combination was not found
   /knowledge SOURCE       say what your items mean: a file, a folder, a zip file or a web address
@@ -229,6 +233,12 @@ class Terminal:
                 self._write(f"  {clean(run['reason'])}")
             for name, value in run["parameters"].items():
                 self._write(f"  {name} = {clean(value)}")
+            for name, item in (run.get("advice") or {}).items():
+                self._write(f"    {name}, from {item['source']}: {item['reason']}")
+            if run.get("request"):
+                self._write("  What you asked for:")
+                for line in _request.text(run["request"]):
+                    self._write(f"    {clean(line)}")
             self._write(f"  at most {run['seconds']} s and {run['memoryMB']} MB")
             choice = self._read("Run it? [y]es, [n]o, or new values such as minSup=0.2 seconds=600: ").strip()
             if choice.lower() in ("", "n", "no"):
@@ -287,6 +297,32 @@ class Terminal:
             return
         path.write_bytes(data)
         self._write(f"Saved {path.resolve()}")
+
+    def _record(self, name, path):
+        path = Path(path).expanduser()
+        if path.suffix.lower() != ".zip":
+            raise ValueError("the record is a zip file, such as R1.zip")
+        _, data = _record.bundle(self._chat, self._run(name))
+        if path.exists() and not self._yes(f"{path} exists. Replace it?"):
+            return
+        path.write_bytes(data)
+        self._write(f"Saved to {path.resolve()}. It names your files, and holds the patterns but not the database.")
+
+    def _recommend(self, dataset, family, *values):
+        found = _tools._recommendRun(self._chat, dataset, family, parameters=self._values(shlex.join(values)))
+        self._write(f"{found['algorithm'].rsplit('.', 1)[-1]} with " + ", ".join(f"{k} = {v}" for k, v in found["parameters"].items()))
+        for name, item in found["advice"].items():
+            self._write(f"  {name}, from {item['source']}: {item['reason']}")
+        if found.get("onlyTheUserCanGive"):
+            self._write(f"Give a value for {', '.join(found['onlyTheUserCanGive'])}; PAMI cannot derive it from the data.")
+            return
+        self._decide(_mining.propose(self._chat, dataset, found["algorithm"], found["parameters"]))
+
+    def _neighbours(self, name, *options):
+        distance = next((float(option) for option in options if option != "geodesic"), None)
+        found = _mining.neighbourhood(self._chat, self._dataset(name), "geodesic" if "geodesic" in options else "euclidean", distance)
+        self._write(f"{found['dataset']}: points within {found['maxDist']:g} {found['unit']}, {found['averageNeighbours']} neighbours on "
+                    f"average. Use it as nFile={found['dataset']}.")
 
     def _why(self, name, number):
         if number.isdigit() and int(number) <= (self._run(name).get("patterns") or 0):
@@ -433,9 +469,10 @@ class Terminal:
                     "/kind": (2, 2, self._kind), "/prepare": (2, 9, self._prepare),
                     "/runs": (0, 0, self._runs), "/run": (1, 99, self._start),
                     "/patterns": (1, 99, self._patterns), "/save": (2, 99, self._save),
-                    "/significant": (1, 2, self._significant),
+                    "/significant": (1, 2, self._significant), "/stable": (1, 1, self._stable),
                     "/why": (2, 2, self._why), "/knowledge": (1, 1, self._knowledge), "/lookup": (1, 2, self._lookup), "/compare": (2, 2, self._compare), "/study": (1, 1, self._study),
-                    "/report": (2, 2, self._report),
+                    "/report": (2, 2, self._report), "/record": (2, 2, self._record), "/recommend": (2, 99, self._recommend),
+                    "/neighbours": (1, 3, self._neighbours),
                     "/learn": (0, 3, self._learn), "/quiz": (0, 3, self._quiz), "/export": (2, 3, self._export),
                     "/documents": (0, 0, self._documents), "/progress": (0, 0, self._progress),
                     "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new),
@@ -445,7 +482,7 @@ class Terminal:
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
-        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant", "/study", "/learn", "/quiz", "/knowledge", "/lookup"):
+        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/recommend", "/neighbours", "/significant", "/study", "/learn", "/quiz", "/knowledge", "/lookup"):
             self._chat.requireFree()
         low, high, function = commands[name]
         if not low <= len(arguments) <= high:
@@ -638,7 +675,8 @@ class Terminal:
     def _describe(self, dataset):
         found = dataset["profile"]
         if found["kind"] == "table":
-            self._write(f"{dataset['id']}: {clean(dataset['name'])}, a table with {found['rows']} rows and the columns "
+            self._write(f"{dataset['id']}: {clean(dataset['name'])}, a table with {found['rows']} rows"
+                        f"{', {} empty cells'.format(found['missingCells']) if found.get('missingCells') else ''} and the columns "
                         f"{clean(', '.join(found['columns']))}. Say what you want to find, or prepare it with "
                         f"/prepare {dataset['id']} transactional.")
             return
@@ -724,6 +762,13 @@ class Terminal:
             self._save(name, path, significant=True)
         else:
             self._table(run, "", 50, significant=True)
+
+    def _stable(self, name):
+        found = _mining.stability(self._chat, self._run(name))
+        self._write(f"{found['stable']} of {found['tested']} patterns reach a share of {found['threshold']:.4g} in both parts "
+                    f"({found['split']}).")
+        for item in found["largestChanges"]:
+            self._write(clean(f"  No. {item['number']}: {', '.join(item['items'])}, {item['shares'][0]:.1%} and {item['shares'][1]:.1%}"))
 
     def _save(self, name, path, *words, significant=False):
         path = Path(path).expanduser()

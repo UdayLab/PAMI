@@ -16,9 +16,11 @@ from collections import OrderedDict
 
 from PAMI import _databaseIO, constraints
 from PAMI._families import DATABASES, FAMILIES
-from PAMI.agent import _definitions, _domain, _execute, _explain, _prepare, _search, _significance, _validate
+from PAMI.agent import _definitions, _domain, _execute, _explain, _prepare, _report, _search, _significance, _stability, _validate
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._registry import registry
+from PAMI.agent._state import sha256
+from PAMI.chat import _request
 from PAMI.chat._store import now, thisProcess
 
 #: kinds of a dataset that the user may name; a neighbourhood or weight file is an auxiliary input of a run,
@@ -30,7 +32,7 @@ _FILES = ("nFile", "wFile", "dbFile")                                  # paramet
 _RESERVED = ("iFile", "sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates", "outFile", "recordPath",
              "outputDir", "sparkConf", "stopContext")
 DEFAULT_SECONDS, DEFAULT_MEMORY = 300, 4096
-_CHECKED_PATTERNS = 200_000
+_CHECKED_PATTERNS, _MANY = 200_000, 10_000
 P_VALUE = "Corrected p-value"
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _FORMULA = re.compile(r"[=+@\t\r]|-(?!\d+(?:\.\d+)?$)")                 # a negative number is no formula
@@ -120,6 +122,10 @@ def _profile(chat, dataset):
             raise MiningError(f"the file {dataset['name']} is not a table with a header")
         dataset["profile"] = {"kind": "table", "separator": table.sep, "rows": len(table.rows),
                               "columns": [name[:60] for name in table.columns[:60]], "header": table.firstLine}
+        empty = {name[:60]: sum(map(_prepare._isMissing, table.column(name))) for name in table.columns[:60]}
+        facts = {"missingCells": sum(empty.values()), "missing": {name: n for name, n in empty.items() if n},
+                 "repeatedRows": len(table.rows) - len(set(map(tuple, table.rows)))}
+        dataset["profile"].update({name: value for name, value in facts.items() if value})
         if len(table.columns) > 60:
             dataset["profile"]["numberOfColumns"] = len(table.columns)
         return
@@ -260,7 +266,9 @@ def _continue(chat, dataset):
         raise MiningError(str(error)) from None
     identifier = chat.nextId("datasets")
     prepared = {"id": identifier, "name": f"{dataset['name'].rpartition('.')[0] or dataset['name']} ({target})",
-                "file": f"{identifier}.txt", "kind": target, "sep": "\t", "added": now(), "steps": steps}
+                "file": f"{identifier}.txt", "kind": target, "sep": "\t", "added": now(), "steps": steps,
+                "madeFrom": {"dataset": dataset["id"], "name": dataset["name"], "sha256": sha256(chat.folder / dataset["file"]),
+                             "target": target, "options": preparation["options"], "steps": steps}}
     path.rename(chat.folder / prepared["file"])
     _profile(chat, prepared)
     if scale != 1:
@@ -274,6 +282,81 @@ def _continue(chat, dataset):
         else ""))
     chat.save()
     return prepared
+
+
+def neighbourhood(chat, dataset, measure="euclidean", maxDist=None, share=5):
+    """Add the neighbours of the points of a database as a dataset that a run can take as nFile.
+
+    Without ``maxDist`` it is the distance at which the point in the middle has ``share`` neighbours, found on at most 2000
+    points. Returns the new dataset, the distance and the average number of neighbours."""
+    import contextlib
+
+    import numpy as np
+
+    from PAMI.extras.neighbours import _points
+
+    path, sep = chat.folder / dataset["file"], dataset["profile"].get("separator") or "\t"
+    if measure not in ("euclidean", "geodesic"):
+        raise MiningError("the measure is euclidean or geodesic")
+    if dataset["profile"]["kind"] == "table":
+        raise MiningError(f"{dataset['id']} is a raw table; it must first be prepared as a database")
+    points = np.array(list(_points.readPoints(str(path), sep, True).values()), dtype=float).reshape(-1, 2)
+    if len(points) < 2:
+        raise MiningError(f"the items of {dataset['id']} are no points such as Point(139.9 37.5)")
+    if len(points) > 20000:
+        raise MiningError(f"{dataset['id']} has {len(points)} points; at most 20000 can be compared with each other here")
+    if measure == "geodesic" and (abs(points[:, 0]).max() > 180 or abs(points[:, 1]).max() > 90):
+        raise MiningError("the points are not degrees of longitude and latitude; use the euclidean distance")
+    advised = maxDist is None
+    if advised:
+        some = points[np.random.default_rng(7).permutation(len(points))[:2000]]
+        nearest = []
+        for x, y in some:
+            if measure == "geodesic":                                  # the haversine formula is near enough for an advice
+                a, b, c, d = np.radians([x, y, 0, 0])[:2].tolist() + [np.radians(points[:, 0]), np.radians(points[:, 1])]
+                half = np.sin((d - b) / 2) ** 2 + np.cos(b) * np.cos(d) * np.sin((c - a) / 2) ** 2
+                distances = 2 * 6371.0088 * np.arcsin(np.sqrt(np.clip(half, 0, 1)))
+            else:
+                distances = np.hypot(points[:, 0] - x, points[:, 1] - y)
+            distances = np.sort(distances[distances > 0])
+            if len(distances):
+                nearest.append(distances[min(share, len(distances)) - 1])
+        if not nearest:
+            raise MiningError("all points are at the same place")
+        # rounded up to three digits, so that the user can read it and the point in the middle keeps its neighbours
+        maxDist = float(np.median(nearest))
+        step = 10.0 ** (np.floor(np.log10(maxDist)) - 2)
+        maxDist = float(f"{np.ceil(maxDist / step) * step:.6g}")
+    elif isinstance(maxDist, bool) or not isinstance(maxDist, (int, float)) or not 0 < maxDist < float("inf"):
+        raise MiningError("maxDist must be a positive number")
+    if measure == "geodesic":
+        try:
+            from PAMI.extras.neighbours.FindNeighboursUsingGeodesic import FindNeighboursUsingGeodesic as Finder
+        except ImportError:
+            raise MiningError("geodesic distances need the package geopy: pip install geopy") from None
+        if len(points) > 3000:
+            raise MiningError("geodesic distances are computed here for at most 3000 points")
+    else:
+        from PAMI.extras.neighbours.FindNeighboursUsingEuclidean import FindNeighboursUsingEuclidean as Finder
+    finder, target = Finder(str(path), maxDist, sep=sep), chat.folder / f"{dataset['id']}.neighbours.tmp"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            finder.create()
+            finder.save(str(target))
+        size = target.stat().st_size
+        with open(target, "rb") as source:
+            made = addDataset(chat, f"neighbours_{dataset['id']}_{maxDist:g}.txt", source, size, size)
+    finally:
+        target.unlink(missing_ok=True)
+    changeDataset(chat, made, "auxiliary", sep)
+    with open(chat.folder / made["file"], encoding="utf-8") as file:
+        counts = [max(0, len(line.rstrip("\n").rstrip(sep).split(sep)) - 1) for line in file if line.strip()]
+    with chat.lock:
+        made["madeFrom"] = {"dataset": dataset["id"], "measure": measure, "maxDist": maxDist,
+                            "advised": advised}
+        chat.save()
+    return {"dataset": made["id"], "maxDist": maxDist, "unit": "km" if measure == "geodesic" else "units of the coordinates",
+            "advised": advised, "points": len(points), "averageNeighbours": round(sum(counts) / len(points), 2)}
 
 
 def preview(chat, dataset, lines=12):
@@ -291,6 +374,7 @@ def publicProfile(dataset):
     facts = dict(dataset["profile"])
     if facts.pop("header", None) is True:
         facts["numberOfColumns"] = facts.get("numberOfColumns", len(facts["columns"]))
+        facts.pop("missing", None)                                     # it names the columns
         facts["columns"] = "known after the user has approved the step 'first line' of a preparation"
     return facts
 
@@ -398,8 +482,8 @@ def _checked(chat, dataset, entry, parameters):
     return parameters, arguments
 
 
-def propose(chat, dataset, algorithm, parameters, reason="", seconds=DEFAULT_SECONDS, memory=DEFAULT_MEMORY):
-    """Add a run that waits for the approval of the user."""
+def propose(chat, dataset, algorithm, parameters, reason="", seconds=DEFAULT_SECONDS, memory=DEFAULT_MEMORY, stated=None):
+    """Add a run that waits for the approval of the user; ``stated`` holds the user's conditions (:mod:`PAMI.chat._request`)."""
     found = chat.find("datasets", dataset)
     if found is None:
         known = ", ".join(item["id"] for item in chat.data["datasets"]) or "none; ask the user to upload one"
@@ -414,6 +498,11 @@ def propose(chat, dataset, algorithm, parameters, reason="", seconds=DEFAULT_SEC
            "reason": str(reason)[:1000], "status": "proposed", "position": len(chat.data["messages"]),
            "seconds": seconds, "memoryMB": memory, "added": now(),
            "testable": _significance.applicable(entry) is None}
+    rows = _request.compare(stated, entry, shown, found["profile"].get("transactions"))
+    if rows:
+        run["request"] = rows
+    advised = chat.data.get("advice", {}).get(found["id"] + " " + entry["id"], {})
+    run["advice"] = {name: item for name, item in advised.items() if shown.get(name) == item["value"]}
     with chat.lock:
         chat.data["runs"].append(run)
         chat.save()
@@ -439,7 +528,11 @@ def start(chat, run, parameters=None, seconds=None, memory=None):
                 raise MiningError(f"the limit of {'time' if name == 'seconds' else 'memory'} must lie between {low} "
                                   f"and {high}")
             limits[name] = value
-        run.update(limits, parameters={name: str(value) for name, value in shown.items()}, status="running",
+        if run.get("request"):                                         # the user may have changed a value
+            said = {"conditions": [row for row in run["request"] if row["name"] != "output"],
+                    "output": next((row["value"] for row in run["request"] if row["name"] == "output"), None)}
+            run["request"] = _request.compare(said, entry, shown, dataset["profile"].get("transactions"))
+        run.update(limits, environment=_report.environment(), parameters={name: str(value) for name, value in shown.items()}, status="running",
                    separator=dataset["profile"]["separator"], started=now(), message=None, process=thisProcess())
         chat.cancelled.discard(run["id"])
         (chat.folder / f"{run['id']}.cancel").unlink(missing_ok=True)
@@ -481,6 +574,16 @@ def _executed(chat, run, dataset, entry, arguments):
     outcome["runtime"] = result.get("seconds")
     if result["status"] == "error":
         outcome["message"] = f"{result.get('error')}: {result.get('message')}".replace(str(chat.folder) + "/", "")
+    if result["status"] == "ok" and run.get("request"):
+        target = chat.folder / f"{run['id']}.asked.jsonl"
+        try:
+            asked = _request.fulfilled(run["request"], entry, output, target, database, separator)
+            if asked:
+                outcome["fulfilled"] = asked
+        except Exception as error:                                     # the patterns are there, only the count failed
+            outcome["fulfilledError"] = type(error).__name__
+        finally:
+            target.unlink(missing_ok=True)
     checkable = (_definitions.defined(entry) and result["status"] == "ok"
                  and result["patterns"] <= _CHECKED_PATTERNS and dataset["profile"]["kind"] == entry["database"])
     if checkable:
@@ -505,6 +608,43 @@ def _executed(chat, run, dataset, entry, arguments):
         chat.save()
 
 
+def _advice(run):
+    """What to do about a result that cannot be used as it is."""
+    if run["patterns"] == 0:
+        return (" No pattern was found: the values are too strict for this dataset. Say so, and call recommend_run with only the values "
+                "that the user has stated; if the user stated them all, ask which one may change.")
+    if run["patterns"] > _MANY:
+        return (" These are too many patterns to read. Suggest a stricter value, closed or maximal patterns, or only the significant "
+                "or stable ones.")
+    return ""
+
+
+def stability(chat, run):
+    """Test in which half of the database the patterns of a run hold (:mod:`PAMI.agent._stability`); returns the outcome."""
+    rows, dataset, entry = _read(chat, run), chat.find("datasets", run["dataset"]), resolve(run["algorithm"])
+    if dataset is None:
+        raise MiningError("the dataset of this run was removed")
+    kind, reason = dataset["profile"]["kind"], _stability.applicable(entry)
+    if reason or kind not in ("transactional", "temporal"):
+        raise MiningError(f"no test of stability: {reason or 'the dataset has values or another form'}")
+    if len(rows) > _CHECKED_PATTERNS:
+        raise MiningError(f"no test of stability for more than {_CHECKED_PATTERNS} patterns; use a stricter threshold")
+    try:
+        found = _stability.test([tuple(parts) for _, parts, _ in rows], chat.folder / dataset["file"],
+                                run.get("separator") or dataset["profile"]["separator"], kind == "temporal")
+    except ValueError as error:
+        raise MiningError(str(error), "the stability of these patterns cannot be tested") from None
+    changed = sorted((abs(first - second), number) for (number, _, _), (first, second, stable) in zip(rows, found["rows"]) if not stable)
+    outcome = {"split": found["split"], "threshold": round(found["threshold"], 6), "tested": len(rows),
+               "stable": sum(stable for _, _, stable in found["rows"]),
+               "largestChanges": [{"number": number, "items": rows[number - 1][1], "shares": [round(x, 4) for x in found["rows"][number - 1][:2]]}
+                                  for _, number in reversed(changed[-10:])]}
+    with chat.lock:
+        run["stability"] = {key: outcome[key] for key in ("split", "threshold", "tested", "stable")}
+        chat.save()
+    return outcome
+
+
 def summary(run, forUser=False):
     """One line on the state of a run. The message of an error may quote the data (``invalid literal: 'x'``), so that
     only the user sees it, and the language model learns the type of the error."""
@@ -512,7 +652,9 @@ def summary(run, forUser=False):
     if run["status"] == "ok":
         checked = run.get("check") or {}
         text += f"ended with {run['patterns']} patterns in {run.get('runtime')} s"
-        return text + (f"; check against the definition: {checked['status']}." if checked else ".")
+        asked = run.get("fulfilled")
+        text += f"; {asked['kept']} of them satisfy the user's conditions {json.dumps(asked['conditions'], ensure_ascii=False)}" if asked else ""
+        return text + (f"; check against the definition: {checked['status']}." if checked else ".") + _advice(run)
     if run["status"] == "proposed":
         return text + "waits for the approval of the user."
     text += f"has the status {run['status']}"

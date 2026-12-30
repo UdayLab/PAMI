@@ -269,7 +269,7 @@ TABLE = b"receipt,product,price\n" + b"".join(
 def test_table_is_prepared_step_by_step(chat, models, service):
     table = add(chat, TABLE, "sales.csv")
     assert table["profile"] == {"kind": "table", "separator": ",", "rows": 13, "columns": [
-        "receipt", "product", "price"], "header": True}
+        "receipt", "product", "price"], "header": True, "repeatedRows": 1}
     assert "receipt" not in _mining.describe(table)                    # the first line may be a row of the data
     with pytest.raises(_mining.MiningError, match="must first be prepared"):
         _mining.propose(chat, "D1", "Apriori", {"minSup": 2})
