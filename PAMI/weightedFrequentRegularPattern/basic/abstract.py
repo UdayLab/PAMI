@@ -59,7 +59,7 @@ class _weightedFrequentRegularPatterns(_TabularPatternMiner):
 
             Example: ws=10 will be treated as integer, while ws=10.0 will be treated as float
 
-        :param maxPer: The user can specify regularity either in count or proportion of database size.
+        :param maxPer: The user can specify regularity either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of regularity is integer, then it treats regularity is expressed in count.
             Otherwise, it will be treated as float.
 
@@ -124,7 +124,7 @@ class _weightedFrequentRegularPatterns(_TabularPatternMiner):
             Otherwise, it will be treated as float.
             Example: ws=10 will be treated as integer, while ws=10.0 will be treated as float
         :type weightSupport: int or float or str
-        :param maxPer: The user can specify regularity either in count or proportion of database size.
+        :param maxPer: The user can specify regularity either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of regularity is integer, then it treats regularity is expressed in count.
             Otherwise, it will be treated as float.
             Example: regularity=10 will be treated as integer, while regularity=10.0 will be treated as float

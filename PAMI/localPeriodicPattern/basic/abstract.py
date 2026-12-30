@@ -91,17 +91,17 @@ class _localPeriodicPatterns(_TabularPatternMiner):
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
-        :param maxPer: The user can specify maxPer either in count or proportion of database size.
+        :param maxPer: The user can specify maxPer either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
         :type maxPer: int or float or str
-        :param maxSoPer: The user can specify maxSoPer either in count or proportion of database size.
+        :param maxSoPer: The user can specify maxSoPer either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxSoPer is integer, then it treats maxSoPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxSoPer=10 will be treated as integer, while maxSoPer=10.0 will be treated as float.
         :type maxSoPer: int or float or str
-        :param minDur: The user can specify minDur either in count or proportion of database size.
+        :param minDur: The user can specify minDur either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of minDur is integer, then it treats minDur is expressed in count.
             Otherwise, it will be treated as float.
             Example: minDur=10 will be treated as integer, while minDur=10.0 will be treated as float.

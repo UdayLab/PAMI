@@ -174,16 +174,11 @@ period of 0. The periodicity :math:`per(X)` of :math:`X` is the largest of its p
 periodicity (*maxPer*), a frequent pattern :math:`X` is a periodic-frequent pattern if :math:`per(X) \leq maxPer`
 [TAJL09]_.
 
-A duration threshold such as *maxPer* is converted as in Definition 4, except that the size by which a ``float`` is
-multiplied depends on the family of the algorithm. The miners of periodic-frequent, partial periodic and uncertain
-periodic-frequent patterns, among them periodic-frequent pattern growth (PFP-growth) [TAJL09]_, multiply it by
-:math:`ts_{max}`, whereas the miners of most other temporal families, such as those of partial periodic-frequent,
-local periodic, recurring and stable periodic-frequent patterns, multiply it by :math:`|TDB|`. The fuzzy partial
-periodic-frequent miners, in contrast, read a ``float`` *maxPer* (their maximum inter-arrival time) as a duration in the unit of the timestamps. Since
-the *Validity constraints* section of every algorithm states the base of each duration that accepts a proportion,
-which :func:`PAMI.constraints.durationBase` returns (``None`` for the *maxPer* of these miners), the base need not be inferred from
-the family. The two sizes coincide on the running example, whose
-timestamps are 1, 2, ..., 10, but differ whenever the timestamps are not the line numbers.
+A duration threshold such as *maxPer* is converted as in Definition 4, except that a ``float`` is multiplied by the
+largest timestamp :math:`ts_{max}`, because a duration is measured in the unit of the timestamps. That is,
+:math:`\hat{v} = v \times ts_{max}`. Every algorithm of PAMI follows this rule. A ``float`` *minSup* remains a
+proportion of :math:`|TDB|`. The two sizes coincide on the running example, whose timestamps are 1, 2, ..., 10, but
+differ whenever the timestamps are not the line numbers.
 
 **Example 5.** With the timestamps of the running example, the item :math:`e` occurs at the timestamps 4, 5, 9 and
 10, so that its periods are 4, 1, 4, 1 and 0 and :math:`per(\{e\}) = 4`. At :math:`minSup = 4` and

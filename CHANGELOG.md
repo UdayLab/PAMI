@@ -3,6 +3,8 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **A fractional `maxPer` is a proportion of the largest timestamp in every algorithm (changes results).** Twenty-two classes multiplied it by the number of transactions: those for local, stable, recurring, partial periodic-frequent, periodic-correlated, weighted regular, fuzzy periodic and geo-referenced periodic patterns, and PPGrowth for multiple time series. FPPFPMiner and FPPFPTwoPhase read it as an absolute duration; write their absolute durations as whole numbers. The same rule holds for `maxLa`, `maxSoPer` and `minDur`. A whole number, and a `minSup` or `minPS`, mean what they meant before. The checker, the constraints and the manual follow the rule. To get an earlier result again, give `maxPer` as the whole number of time units.
+  - `PAMI/periodicFrequentPattern/pyspark/parallelPFPGrowth_old.py`, which could not run, is removed. Use `parallelPFPGrowth`.
   - `certifyResult` accepts the result of `getPatterns()` whose keys join the items by tabs; it took such a key for one item and refuted a correct result.
   - **Rules for creating a database.** A new page of the website explains, with tested examples, the rules for every type of database: transactional, temporal, utility, fuzzy, uncertain, geo-referenced, sequence and graph, and the files of weights, minimum supports and neighbours. The manual and the README state the same rules.
   - **One rule for empty transactions and for repeated items, in every algorithm (changes results).**

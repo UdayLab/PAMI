@@ -321,9 +321,8 @@ class PPGrowth(_ab._partialPeriodicPatterns):
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
         otherwise.
     maxPer : int, float or str
-        Period (per), in units of the timestamps. An int is used as it is, and a float is multiplied by the number
-        of transactions (lines) of the database, not by the largest timestamp. A str is read as a float if it
-        contains a decimal point and as an int otherwise.
+        Period (per), in units of the timestamps. An int is used as it is, and a float is multiplied by the largest
+        timestamp of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -359,7 +358,7 @@ class PPGrowth(_ab._partialPeriodicPatterns):
          the next.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -600,7 +599,7 @@ class PPGrowth(_ab._partialPeriodicPatterns):
             t1 = str(t1) + change[(self._rankedUp[i])] + "\t"
         return t1
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         To convert the given user specified value
 
@@ -610,11 +609,11 @@ class PPGrowth(_ab._partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -672,7 +671,8 @@ class PPGrowth(_ab._partialPeriodicPatterns):
         if not hasattr(self, '_periodicSupportInput'):
             self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
         self._periodicSupport = self._convert(self._periodicSupportInput)
-        self._period = self._convert(self._periodInput)
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._period = self._convert(self._periodInput, largestTimestamp)
 
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)

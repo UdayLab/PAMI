@@ -49,8 +49,9 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
     minSup : int, float or str
         Minimum fuzzy support (minSup). An int, or a str without ``.``, is a sum of membership degrees; a float, or
         a str with ``.``, is a proportion of the number of transactions.
-    maxIAT : int, float or str
-        Maximum inter-arrival time (maxIAT), always a duration in the unit of the timestamps.
+    maxPer : int, float or str
+        Maximum inter-arrival time (maxPer, formerly maxIAT), in the unit of the timestamps. An int, or a str without
+        ``.``, is used as it is; a float, or a str with ``.``, is a proportion of the largest timestamp.
     minPS : int, float or str
         Minimum periodic-support (minPS). An int, or a str without ``.``, is a number of inter-arrival times; a
         float, or a str with ``.``, is a proportion of the number of transactions minus one.
@@ -93,7 +94,8 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
          Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
          timestamps should not decrease from one line to the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``maxPer``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``termOrder``: a list of linguistic terms from the lowest to the highest.

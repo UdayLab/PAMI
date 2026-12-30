@@ -75,7 +75,7 @@ $ python -m PAMI.weightedFrequentRegularPattern.basic.WFRIMiner temporal.txt pat
 ## Thresholds
 
 - `minWS`: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- `maxPer`: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- `maxPer`: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 ## More
 
