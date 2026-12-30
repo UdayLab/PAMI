@@ -261,11 +261,15 @@ def checkedDatabase(source, sep, layout, temporal, algorithm):
     try:
         if remote:                                               # one download serves the check and the miner
             copy = _temporaryFile()
-            with open(copy, "w", encoding="utf-8", newline="") as file:
-                for line in _dbIO.openUrl(source, sep):
-                    file.write(line.decode("utf-8") if isinstance(line, bytes) else line)
+            try:
+                with open(copy, "w", encoding="utf-8", newline="") as file:
+                    for line in _dbIO.openUrl(source, sep):
+                        file.write(line.decode("utf-8") if isinstance(line, bytes) else line)
+            except Exception:                                    # such as a pickle file, which only Spark miners read
+                os.unlink(copy)
+                copy = None
         path = copy or source
-        with contextlib.suppress(Exception):                     # the miner reads it again and explains the problem
+        with contextlib.suppress(Exception):                     # also a URL without a copy; the miner reads it again and explains the problem
             with _lines(path, sep) as lines:
                 _checkLines(lines, sep, layout, temporal, findings)
             findings.read = True
