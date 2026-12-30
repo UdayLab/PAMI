@@ -92,6 +92,24 @@ def test_names_that_do_not_exist_are_found():
         "PAMI.frequentPattern.FPGrowth does not exist; the module is PAMI.frequentPattern.basic.FPGrowth"]
 
 
+def test_code_that_cannot_work_is_found():
+    start = "```python\nfrom PAMI.frequentPattern.basic.FPGrowth import FPGrowth\nimport sys\n"
+    good = start + "miner = FPGrowth('a.csv', minSup=2, sep=',')\nminer.mine()\nminer.save('b.txt')\nsys.exit()\n```"
+    assert _intent.codeFaults(good) == [] and _intent.codeFaults("no code") == []
+    module = "```python\nfrom PAMI.frequentPattern.basic import FPGrowth as alg\nobj = alg.FPGrowth('a', minSup=2)\nobj.mine()\n```"
+    assert _intent.codeFaults(module) == []
+    assert "no parameter minimum" in _intent.codeFaults(good.replace("minSup", "minimum"))[0]
+    assert "no method run" in _intent.codeFaults(good.replace("miner.mine()", "miner.run()"))[0]
+    assert "no method run" in _intent.codeFaults(module.replace("obj.mine()", "obj.run()"))[0]
+    assert "syntax error" in _intent.codeFaults("```python\nfor x in\n```")[0]
+
+
+def test_code_is_read_and_not_executed(tmp_path):
+    target = tmp_path / "x"
+    _intent.codeFaults(f"```python\nfrom PAMI.extras.dbStats.TransactionalDatabase import TransactionalDatabase\nopen({str(target)!r}, 'w')\n```")
+    assert not target.exists()
+
+
 @pytest.mark.parametrize("text, value", [("min(0.7, 0.5) + min(0.19, 0.54)", 0.69), ("2**3 - 1", 7), ("55 * 3 >= 100", True),
                                          ("sum([1, 2]) / 2", 1.5), ("0.1 + 0.2", 0.3)])
 def test_calculate(text, value):

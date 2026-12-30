@@ -10,6 +10,7 @@ If the reading fails, the turn goes on without it."""
 
 import ast
 import difflib
+import inspect
 import json
 import math
 import operator
@@ -25,7 +26,8 @@ KINDS = {
     "lookup": "a question on a fact of PAMI: a name, a class, a module, a method, a parameter, a format, a dataset, the licence",
     "calculate": "the message itself holds the values, and a result is to be computed from them",
     "code": "the user wants a program, code or a command to copy",
-    "data": "PAMI is to work on a file or dataset of the user, or on a result of this chat: examine, prepare, mine, show patterns",
+    "data": "PAMI is to work on a file or dataset of the user, or on a result of this chat: examine, prepare, mine, show or explain "
+            "patterns; also every question on the documents that the user has added",
     "teach": "the user wants a lesson, a quiz or an exercise, or asks about an open one",
     "talk": "a greeting, thanks, a wish on how to answer, something to remember, or a matter that has nothing to do with this",
 }
@@ -39,7 +41,8 @@ fit, is "lookup" or "explain", not "data". A message with "write a program" or "
 data. A message with all the numbers is "calculate", also if it speaks of sales or sensors.
 parts: every single thing that the answer must contain, one to eight short phrases in the words of the message. Include \
 each question, each requested name, value, reason and step, and each condition that the answer must respect.
-search: one to three queries in English for the documentation of PAMI, each of two to six words.
+search: one to three queries in English for the documentation of PAMI, each of two to six words. For a calculation, search for \
+the definition of the measure.
 %s
 MESSAGE
 %s
@@ -50,13 +53,15 @@ _HOW = {
     "explain": "Answer it now from your knowledge of pattern mining and from the facts below. It needs no dataset: do not ask for one, and "
                "propose no run. Use the established technical terms, the names of the measures and thresholds, and exact conditions. If a "
                "part is about a request or a dataset that is only described, say what should be done, with the family, the algorithm, the "
-               "format of the database and the thresholds by name, and which information is missing.",
-    "lookup": "Answer it now from the facts below. It needs no dataset: do not ask for one. Copy names exactly; give the family as its "
+               "format of the database and the thresholds by name, which information is missing, and, if the data do not fit, the nearest thing "
+               "that does.",
+    "lookup": "Answer it now from the facts below. It needs no dataset: do not ask for one. Copy names exactly; if a method is asked for, name the method; give the family as its "
               "identifier, such as frequentPattern, and a module with its full path, such as PAMI.frequentPattern.basic.FPGrowth. If the "
               "facts do not hold the answer, search the documentation once more with other words. If PAMI has nothing of that name, say so "
               "and name the nearest thing that it has.",
-    "calculate": "All values are in the message: do not ask for a dataset, and propose no run. State the formula, put the values in, compute "
-                 "it with the tool calculate, and end with the result. If an algorithm or a decision is asked for as well, give it.",
+    "calculate": "All values are in the message: do not ask for a dataset, and propose no run. Take the formula from the definition of the "
+                 "measure in the facts, put the values in, compute it with the tool calculate, and end with the result. If a decision is asked "
+                 "for as well, give it; if an algorithm is asked for, name one of the modules below and not only the kind of pattern.",
     "code": "Write the complete program or command in your answer, for the user to copy; you do not have to run it, and no file has to be "
             "added to the chat. Do not propose a run. Use PAMI for what PAMI does, with exactly the imports, parameters and methods of the "
             "facts below, and do everything that the parts say. If data are to be generated, let the program generate them.",
@@ -103,12 +108,13 @@ def _texts(value, most, longest):
         if isinstance(value, list) else []
 
 
-def read(ask, text, datasets=(), earlier=""):
+def read(ask, text, datasets=(), earlier="", documents=()):
     """What the message asks for: ``{"kind", "parts", "search"}``, or None if it could not be read.
 
-    ``ask`` sends one prompt to the model and returns its text; ``datasets`` are the names of the datasets of the chat, and
-    ``earlier`` is the end of the conversation so far."""
+    ``ask`` sends one prompt to the model and returns its text; ``datasets`` and ``documents`` are the names of those of the chat,
+    and ``earlier`` is the end of the conversation so far."""
     known = ("Datasets of this chat: " + ", ".join(datasets) if datasets else "The user has added no dataset to this chat.") + (
+        "\nDocuments of this chat: " + ", ".join(documents) if documents else "") + (
         f"\nThe conversation before, which the message may continue:\n{earlier}" if earlier else "")
     found = _object(ask(_READ % (known, text)))
     if found.get("kind") not in KINDS:
@@ -219,6 +225,11 @@ def lookup(reading, text):
         found.append(f"PAMI has no family, module or class with the name {name}." + (
             " The nearest families are:" if near else ""))
         found += [_card(family) for family in near[:2]]
+    if not families and reading["kind"] in ("calculate", "explain", "lookup"):
+        # the family that the best passages are about, if they agree
+        about = [item.source.split(".")[1] for query in (reading["search"] or [text[:400]]) for item in documentation.search(query, k=4)
+                 if item.source.startswith("PAMI.") and item.source.split(".")[1] in FAMILIES]
+        families = [name for name in dict.fromkeys(about) if about.count(name) >= 2][:1]
     found += [_card(family) for family in families]
     lines, helpers = _helpers(" ".join([text, *reading["search"]]))
     found += lines
@@ -268,6 +279,69 @@ def note(reading, facts):
 
 # ---- 3. the answer
 
+def _classOf(module, name):
+    """A class of PAMI, or None if it cannot be loaded here, such as a miner for a GPU."""
+    import importlib
+
+    if module.split(".")[1:2] not in [[name] for name in (*FAMILIES, "extras")]:
+        return None
+    try:
+        loaded = importlib.import_module(module)
+    except (Exception, SystemExit):                                    # noqa: BLE001 - whatever a module does without its packages
+        return None
+    found = getattr(loaded, name, None)
+    return found if inspect.isclass(found) else getattr(found, name, None) if inspect.ismodule(found) else None
+
+
+def codeFaults(text):
+    """What cannot work in the Python code of an answer: its syntax, and the imports, arguments and methods of PAMI. The code is
+    only read and never executed."""
+    faults = []
+    for code in re.findall(r"```(?:python|py)\s*\n(.*?)(?:```|\Z)", text, re.S | re.I):
+        try:
+            tree = ast.parse(code)
+        except SyntaxError as error:
+            faults.append(f"the code has a syntax error in line {error.lineno}: {error.msg}")
+            continue
+        names, modules, objects = {}, {}, {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "PAMI":
+                for alias in node.names:
+                    found = _classOf(node.module, alias.name)
+                    if found is not None:
+                        names[alias.asname or alias.name] = found
+                    modules[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+            elif isinstance(node, ast.Import):
+                modules.update({alias.asname: alias.name for alias in node.names if alias.asname and alias.name.startswith("PAMI.")})
+
+        def made(call):
+            """The class of PAMI that a call makes an object of."""
+            function = call.func
+            if isinstance(function, ast.Name):
+                return None if modules.get(function.id, "").endswith(f".{function.id}") and function.id not in names else names.get(function.id)
+            if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name) and function.value.id in modules:
+                return _classOf(modules[function.value.id], function.attr)
+            return None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and (kind := made(node)) is not None:
+                try:
+                    allowed = inspect.signature(kind).parameters
+                except (TypeError, ValueError):
+                    continue
+                wrong = [item.arg for item in node.keywords if item.arg and item.arg not in allowed]
+                if wrong and not any(item.kind == item.VAR_KEYWORD for item in allowed.values()):
+                    faults.append(f"{kind.__name__} has no parameter {', '.join(wrong)}; its parameters are {', '.join(allowed)}")
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and isinstance(node.targets[0], ast.Name):
+                objects.setdefault(node.targets[0].id, set()).add(made(node.value))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                kinds = objects.get(node.func.value.id, {None})
+                if len(kinds) == 1 and None not in kinds and not hasattr(kind := next(iter(kinds)), node.func.attr):
+                    methods = [name for name, _ in inspect.getmembers(kind, callable) if not name.startswith("_")]
+                    faults.append(f"{kind.__name__} has no method {node.func.attr}; its methods are {', '.join(methods[:30])}")
+    return list(dict.fromkeys(faults))[:5]
+
+
 def wrongNames(text):
     """The paths of PAMI in an answer that do not exist, each with the right one if there is one."""
     from PAMI.assistant._knowledge import index
@@ -289,7 +363,7 @@ def wrongNames(text):
 
 def problems(ask, reading, message, facts, draft):
     """The faults of a draft: names that PAMI does not have, and what the model finds when it compares the draft with the parts."""
-    faults = wrongNames(draft)
+    faults = wrongNames(draft) + codeFaults(draft)
     found = _object(ask(_CHECK % (message, "\n".join(f"- {part}" for part in reading["parts"]) or "- an answer to the message",
                                   facts or "(none)", draft[:12000])))
     return faults + _texts(found.get("faults"), 5, 400)
@@ -298,8 +372,8 @@ def problems(ask, reading, message, facts, draft):
 def request(faults):
     """The message with which the model corrects its draft."""
     return ("[PAMI note: a check of this draft found:\n" + "\n".join(f"- {fault}" for fault in faults) + "\nWrite the whole answer again "
-            "for the user, with what is right corrected and what was good kept. If a finding is mistaken, keep your statement. Do not "
-            "mention the draft, the check or this note.]")
+            "for the user, with what is right corrected and what was good kept. If a finding is mistaken, keep your statement. The user has "
+            "not seen the draft: do not apologise, and do not mention it, the check or this note.]")
 
 
 # ---- the tool calculate

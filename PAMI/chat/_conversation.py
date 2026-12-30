@@ -340,12 +340,13 @@ def _understood(chat, provider, model, text, start, allowed):
     yield {"type": "status", "text": "Reading the message"}
     try:
         reading = _intent.read(_asker(chat, provider, model, allowed), text,
-                               [f"{item['id']} ({item['name']})" for item in chat.data["datasets"]], earlier)
+                               [f"{item['id']} ({item['name']})" for item in chat.data["datasets"]], earlier,
+                               _teaching.documentNames(chat))
         if reading is None or chat.stopped():
             return None
         facts = ""
         if reading["kind"] in _intent._HOW:
-            facts = _intent.lookup(reading, text) if reading["kind"] != "calculate" or len(reading["parts"]) > 1 else ""
+            facts = _intent.lookup(reading, text)
             with chat.lock:
                 messages[start]["note"] = _intent.note(reading, facts)
                 messages[start]["content"] = messages[start]["note"] + messages[start]["content"]
@@ -371,7 +372,9 @@ def _revised(chat, provider, model, text, intent, allowed):
         better = ask(None, [*sent, {"role": "user", "content": _intent.request(faults)}]).strip()
     except Exception:                                                  # noqa: BLE001 - the first answer stands
         return
-    if not better or chat.stopped() or len(_intent.wrongNames(better)) > len(_intent.wrongNames(messages[-1]["content"])):
+    if not better or chat.stopped() or sum(map(len, (
+            _intent.wrongNames(better), _intent.codeFaults(better)))) > sum(map(len, (
+                _intent.wrongNames(messages[-1]["content"]), _intent.codeFaults(messages[-1]["content"])))):
         return
     with chat.lock:
         messages[-1].update(content=better, faults=faults)
