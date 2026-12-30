@@ -333,8 +333,8 @@ class RPGrowth(_ab._recurringPatterns):
         is detected from its extension; any other extension is read as text.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     minPS : int, float or str
         Minimum periodic support (minPS). An int is used as it is, and a float is multiplied by the number of
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
@@ -376,7 +376,7 @@ class RPGrowth(_ab._recurringPatterns):
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``minRec``: a number in [1, inf) (periodic-intervals; it is not a proportion).
        - ``sep``: a non-empty str that does not occur inside an item.
@@ -639,7 +639,7 @@ class RPGrowth(_ab._recurringPatterns):
             t1 = t1 + self._rankedUp[i] + "\t"
         return t1
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         To convert the given user specified value
 
@@ -649,11 +649,11 @@ class RPGrowth(_ab._recurringPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -680,7 +680,7 @@ class RPGrowth(_ab._recurringPatterns):
         if not hasattr(self, '_inputs'):
             self._inputs = (self._minPS, self._maxPer, self._minRec)
         self._minPS = self._convert(self._inputs[0])
-        self._maxPer = self._convert(self._inputs[1])
+        self._maxPer = self._convert(self._inputs[1], max((int(line[0]) for line in self._Database if line), default=0))
         # minRec is a number of periodic-intervals: a str is read as a float if it contains a decimal point
         minRec = self._inputs[2]
         if isinstance(minRec, str):

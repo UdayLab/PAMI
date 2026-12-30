@@ -306,7 +306,7 @@ def test_bug06_gpfpminer_equals_brute_force_on_random_databases(tmp_path):
         db = [(s, rng.sample(names, rng.randint(1, 4))) for s in stamps]
         nb = randomNeighbours(rng, names)
         minSup, sCount = threshold(rng, trial % 3, [1, 2, 3, 4], [0.2, 0.3], ['2', '0.25'], n)
-        maxPer, pCount = threshold(rng, trial % 3, [4, 8, 15], [0.9, 1.5], ['8', '1.2'], n)
+        maxPer, pCount = threshold(rng, trial % 3, [4, 8, 15], [0.9, 1.5], ['8', '1.2'], stamps[-1])
         expected = brutePeriodicFrequent(db, nb, sCount, pCount)
         inputs = [(write(tmp_path / 'db.txt', ['\t'.join([str(s)] + t) for s, t in db] + ['']),
                    write(tmp_path / 'nb.txt', neighbourLines(nb)))]
@@ -393,7 +393,7 @@ def test_bug10_steclat_equals_brute_force_on_random_databases(tmp_path):
         db = [(s, rng.sample(names, rng.randint(1, 4))) for s in stamps]
         nb = randomNeighbours(rng, names)
         minPS, psCount = threshold(rng, trial % 3, [1, 2, 3, 4], [0.15, 0.3], ['2', '0.25'], n)
-        maxIAT, iatCount = threshold(rng, trial % 3, [1, 3, 5], [0.2, 0.4], ['3', '0.3'], n)
+        maxIAT, iatCount = threshold(rng, trial % 3, [1, 3, 5], [0.2, 0.4], ['3', '0.3'], stamps[-1])
         expected = brutePartialPeriodic(db, nb, psCount, iatCount)
         inputs = [(write(tmp_path / 'db.txt', ['\t'.join([str(s)] + t) for s, t in db] + ['']),
                    write(tmp_path / 'nb.txt', neighbourLines(nb) + ['']))]

@@ -56,8 +56,8 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
         Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     maxPer : int, float or str
-        Maximum periodicity (maxPer), in units of the timestamps. A float in (0, 1] is a proportion of the number of
-        transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+        Maximum periodicity (maxPer), in units of the timestamps. A float in (0, 1] is a proportion of the largest
+        timestamp. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
     timeout : float or None, default=2700
@@ -95,7 +95,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -320,7 +320,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             for j in dict.fromkeys(i[1:]):
                 candidate.setdefault(j, []).append(tid)
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
+        self._maxPer = self._convert(self._maxPerInput, self._maxTS)
         self._recordCandidates((item,) for item in candidate)
         # the support and the periodicity of every item, from the timestamps of its transactions with the gaps to 0
         # and to the last timestamp; since both measures are anti-monotone, an item that fails either threshold is
@@ -332,7 +332,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
                                               key=lambda x: (x[1], x[0]), reverse=True)]
         return plist
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         To convert the given user specified value
 
@@ -347,11 +347,11 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value

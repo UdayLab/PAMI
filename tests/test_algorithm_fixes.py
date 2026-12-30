@@ -1143,7 +1143,7 @@ def test_fix_GThreePGrowth_unsortedInput(tmp_path):
     # a occurs at 1, 2 and 3, so PS(a) = 2 with period 1; scanned in the input order 3, 1, 2 it had PS = 1
     path = tmp_path / "t.txt"
     path.write_text("3\ta\n1\ta\n2\ta\n")
-    assert _mineQuietlyForGroup5(GThreePGrowth(str(path), 2, 1, 0)).getPatterns() == {'a ': [2, 1, 3]}
+    assert _mineQuietlyForGroup5(GThreePGrowth(str(path), 2, 1, 0)).getPatterns() == {'a\t': [2, 1, 3]}
     rnd = random.Random(3)
     for _ in range(60):
         db = _randomTemporalForGroup5(rnd)
@@ -2250,7 +2250,6 @@ def test_fix_cuCMine_missingInputFile(monkeypatch, tmp_path):
 # the CPU algorithms of PAMI.agent.registry() that PAMI.extras.inputOutputExamples.registry does not run, with the
 # kind of their example database and their arguments
 _BLANK_CUSTOM = {
-    'SPPGrowthDump.SPPGrowth': ('temporal', [6, 6, 10]),
     'FSPGrowth.SpatialFPGrowth': ('transactional', ['@neighbours', 6]),
     'GeoBitGrowth.GeoBitGrowth': ('transactional', ['@neighbours', 6]),
     'GeoBitGrowth.GeoBitGrowthNoMerge': ('transactional', ['@neighbours', 6]),
@@ -2489,7 +2488,7 @@ def test_fix_patternKeys_noTrailingSeparator(tmp_path, module, name, arguments, 
         miner.mine()
     keys = list(miner.getPatterns())
     assert keys and all(key == key.strip() and key.strip("\t ") == key for key in keys), keys
-    separator = " " if name in ("UPFPGrowthPlus", "TUFP") else "\t"
+    separator = "\t"
     assert any(separator in key for key in keys) and all(item for key in keys for item in key.split(separator))
     frame = miner.getPatternsAsDataFrame()
     assert sorted(frame["Patterns"]) == sorted(key.replace("\t", " ") for key in keys)

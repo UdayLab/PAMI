@@ -286,16 +286,15 @@ def _model(name, records, parameters):
     return _definitions.model(entry, [], records, parameters)
 
 
-def test_float_maxper_follows_the_duration_base_of_the_algorithm():
+def test_float_maxper_is_a_proportion_of_the_largest_timestamp():
     # timestamps 10, 20, ..., 100: the largest timestamp (100) differs from the number of transactions (10)
     records = [f"{10 * ts}\t{'a' if ts in (1, 2, 6, 10) else 'b'}" for ts in range(1, 11)]
-    # the periodicity of a is 40; maxPer 0.5 is 50 time units for PFPGrowth but 5 for an algorithm whose float duration
-    # is a proportion of the number of transactions
+    # the periodicity of a is 40; maxPer 0.5 is 50 time units for every algorithm, and not 5
     model = _model("PFPGrowth", records, {"minSup": 1, "maxPer": 0.5})
     verdict = model.evaluate(("a",))
     assert model.t["maxPer"] == 50 and verdict.ok and verdict.values == [4, 40]
     model = _model("GPFgrowth", records, {"minSup": 1, "maxPer": 0.5, "minPR": 0.5})
-    assert model.t["maxPer"] == 5 and not model.evaluate(("a",)).ok
+    assert model.t["maxPer"] == 50 and model.evaluate(("a",)).ok
 
 
 def test_ledger_with_int_keys_verifies_after_reload(tmp_path):
