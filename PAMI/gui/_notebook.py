@@ -17,11 +17,11 @@ from PAMI.gui._server import Server
 _LOCAL = "http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:* vscode-webview: vscode-file:"
 _COLAB = "https://colab.research.google.com https://*.googleusercontent.com https://*.prod.colab.dev"
 
-_running = None
-
 
 class Notebook:
     """PAMI.gui in a notebook. It runs beside the cells until :meth:`close` is called or the kernel ends."""
+
+    running = None                      # the server that :func:`show` has started
 
     def __init__(self, server, base, height):
         self._server, self._base, self._height = server, base, height
@@ -90,21 +90,20 @@ def show(height=720, url=None, maxUploadMB=2048):
     Notebook
         The interface, which the notebook displays if it is the last value of the cell; ``close()`` ends it.
     """
-    global _running
     height = int(height)
-    server = _running
+    server = Notebook.running
     if server is None or server.closed:
         server = Server(0, maxUploadMB)
     try:
         base, server.frames = _address(server.server_address[1], url)
     except BaseException:
-        if server is not _running:
+        if server is not Notebook.running:
             server.server_close()
         raise
     server.hosts.add(urlsplit(base).hostname)
     server.maxUpload = maxUploadMB * 2 ** 20
-    if server is not _running:
+    if server is not Notebook.running:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         atexit.register(server.server_close)
-        _running = server
+        Notebook.running = server
     return Notebook(server, base, height)

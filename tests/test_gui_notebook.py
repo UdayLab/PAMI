@@ -14,10 +14,10 @@ from PAMI.gui import _notebook, _server, show
 def alone(tmp_path, monkeypatch):
     monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("JUPYTERHUB_SERVICE_PREFIX", raising=False)
-    monkeypatch.setattr(_notebook, "_running", None)
+    monkeypatch.setattr(_notebook.Notebook, "running", None)
     yield
-    if _notebook._running is not None and not _notebook._running.closed:
-        _notebook.Notebook(_notebook._running, "", 1).close()
+    if _notebook.Notebook.running is not None and not _notebook.Notebook.running.closed:
+        _notebook.Notebook(_notebook.Notebook.running, "", 1).close()
 
 
 def call(gui, method, path, body=None, **headers):
@@ -79,7 +79,7 @@ def test_a_hub_without_an_address_is_explained(monkeypatch):
     monkeypatch.setenv("JUPYTERHUB_SERVICE_PREFIX", "/user/me/")
     with pytest.raises(RuntimeError, match=r"/user/me/proxy/\{port\}/"):
         show()
-    assert _notebook._running is None
+    assert _notebook.Notebook.running is None
     gui = show(url="http://127.0.0.1:{port}/")                         # the hub runs on the computer of the browser
     assert "http://localhost:*" in call(gui, "GET", "/")[2]
 
