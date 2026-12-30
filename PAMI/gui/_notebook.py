@@ -16,6 +16,8 @@ from PAMI.gui._server import Server
 # the pages that may show PAMI.gui in a frame: Jupyter on this computer, VS Code, and Colab
 _LOCAL = "http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:* vscode-webview: vscode-file:"
 _COLAB = "https://colab.research.google.com https://*.googleusercontent.com https://*.prod.colab.dev"
+# the proxy of Colab names the virtual machine in the header Host, and not the address that the browser opened
+_COLAB_HOSTS = ".c.codatalab-user-runtimes.internal"
 
 
 class Notebook:
@@ -101,6 +103,7 @@ def show(height=720, url=None, maxUploadMB=2048):
             server.server_close()
         raise
     server.hosts.add(urlsplit(base).hostname)
+    server.hostSuffix = _COLAB_HOSTS if server.frames == _COLAB else None
     server.maxUpload = maxUploadMB * 2 ** 20
     if server is not Notebook.running:
         threading.Thread(target=server.serve_forever, daemon=True).start()
