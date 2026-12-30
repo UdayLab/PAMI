@@ -339,14 +339,6 @@ def test_count_SPPGrowth():
     _groupAReportedAreCandidates(miner)
 
 
-def test_count_SPPGrowthDump():
-    from PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump import SPPGrowth
-    count, miner = _groupACounts(lambda keep: SPPGrowth(_groupATemporal([1, 2, 3, 5, 6]), minSup=3, maxPer=2,
-                                                        maxLa=1, keepCandidates=keep))
-    assert count == 7
-    _groupAReportedAreCandidates(miner)
-
-
 def test_count_TSPIN():
     from PAMI.stablePeriodicFrequentPattern.topK.TSPIN import TSPIN
     count, miner = _groupACounts(lambda keep: TSPIN(_groupATemporal([1, 2, 3, 5, 6]), maxPer=2, maxLa=1, k=3,

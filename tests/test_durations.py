@@ -87,7 +87,7 @@ CASES = _cases()
 
 
 def test_every_duration_has_a_base():
-    assert len(CASES) == 36                                    # the CPU classes with a duration parameter
+    assert len(CASES) == 35                                    # the CPU classes with a duration parameter
     bases = {constraints.durationBase(case.values[0]["id"], name) for case in CASES for name in case.values[1]}
     assert bases == {"timestamp"}
 

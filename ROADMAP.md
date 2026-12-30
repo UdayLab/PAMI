@@ -12,7 +12,7 @@ PAMI (A).
 
 | Capability | Where |
 |---|---|
-| 159 algorithms in 47 families (frequent, correlated, fault-tolerant, periodic, partial periodic, recurring, georeferenced, utility, fuzzy, uncertain, sequential, graph, coverage, rules) | `PAMI/<family>/<variant>/` |
+| 158 algorithms in 47 families (frequent, correlated, fault-tolerant, periodic, partial periodic, recurring, georeferenced, utility, fuzzy, uncertain, sequential, graph, coverage, rules) | `PAMI/<family>/<variant>/` |
 | CPU, CUDA (GPU) and PySpark versions of many algorithms | `basic`, `cuda`, `pyspark`, `parallel` variants |
 | Candidate counts, runtime, memory (RSS and USS) and energy of every run | `getNumberOfCandidates()`, `getRuntime()`, `getMemoryRSS()`, `getEnergyConsumed()` |
 | Time and memory limits of a run | `timeout`, `memoryLimitMB`, `python -m PAMI` |
