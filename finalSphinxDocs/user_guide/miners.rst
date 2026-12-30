@@ -129,9 +129,6 @@ of an algorithm, or the *Returns* section of its own ``getPatterns``, states the
    * - items joined by a space
      - ``'a b'``
      - CPPG
-   * - items joined by a space, with a trailing space
-     - ``'a b '``, ``'a '``
-     - SPPGrowth of ``stablePeriodicFrequentPattern.basic.SPPGrowthDump``
    * - ``str`` of a Python list
      - ``"['a', ':', 'd', ':']"``
      - PrefixSpan, whose separator is ``':'``; PrefixSpanPlus, as in ``"['a', '-1', 'd', '-1']"``; and

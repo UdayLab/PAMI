@@ -998,19 +998,6 @@ SPPGrowth (basic)
 Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``oFile`` of save() (use ``outFile``). They are still
 accepted, with a DeprecationWarning, and will be removed in a future version.
 
-SPPGrowth (basic)
-~~~~~~~~~~~~~~~~~
-
-:class:`PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump.SPPGrowth`
-
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
-- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
-
-Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``oFile`` of save() (use ``outFile``). They are still
-accepted, with a DeprecationWarning, and will be removed in a future version.
-
 TSPIN (topK)
 ~~~~~~~~~~~~
 
