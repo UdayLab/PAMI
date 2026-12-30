@@ -100,4 +100,4 @@ def test_colab(monkeypatch):
     gui = show()
     assert asked == [f"google.colab.kernel.proxyPort({gui._server.server_address[1]}, {{'cache': false}})"]
     status, _, policy = call(gui, "GET", "/", Host="abc-8000-colab.googleusercontent.com")
-    assert status == 200 and "https://colab.research.google.com" in policy.split()
+    assert status == 200 and policy.partition("frame-ancestors ")[2] == _notebook._COLAB
