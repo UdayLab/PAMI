@@ -1,0 +1,32 @@
+<!-- Source of images/pamiArchitecture.jpg. The numbers of algorithms and families come from the code. -->
+<style>
+*{box-sizing:border-box;margin:0}body{width:1600px;height:auto;padding:30px 40px;background:#f4f7ff;font-family:Lato,"DejaVu Sans",sans-serif;color:#17145e}
+h1{font-size:40px;text-align:center;font-weight:900}h1 b{color:#7a22c2}.sub{text-align:center;font-size:19px;color:#4b5488;margin:4px 0 16px}
+.row{display:flex;gap:16px;align-items:stretch}.layer{border-radius:18px;padding:14px 18px;border:2px solid;background:#fff}
+.t{font-weight:900;font-size:21px;margin-bottom:9px}.t small{font-weight:600;font-size:16px;color:#4b5488;margin-left:8px}
+.b{flex:1;border-radius:12px;padding:10px 12px;font-size:16px;line-height:1.32;text-align:center}.b b{display:block;font-size:18px;margin-bottom:2px}
+.arrow{text-align:center;font-size:17px;font-weight:700;color:#4b5488;height:36px;line-height:36px}.arrow i{font-style:normal;font-size:23px;color:#2f6bff;margin:0 8px;vertical-align:-2px}
+.c1{border-color:#2f6bff}.c1 .b{background:#e4edff}.c2{border-color:#7a22c2}.c2 .b{background:#f1e6fc}.c3{border-color:#139a5b}.c3 .b{background:#dff6ea}.c4{border-color:#e28a00}.c4 .b{background:#fff0d6}.c5{border-color:#d83a8c}.c5 .b{background:#fde5f1}
+.step{position:relative}.step:not(:last-child):after{content:"";position:absolute;right:-14px;top:50%;margin-top:-8px;border:8px solid transparent;border-left-color:#7a22c2;border-right:0}
+.n{display:inline-block!important;width:25px;height:25px;border-radius:50%;background:#7a22c2;color:#fff;font-size:15px!important;line-height:25px;margin-right:5px}.user{background:#ffe9a8!important}.user .n{background:#c98500}
+.dash{border:2px dashed #7a22c2;background:#fff!important}
+</style><h1>PAMI <b>Agent-AI</b>: From Data to Discovery</h1><div class="sub">The architecture of PAMI</div>
+<div class="layer c1"><div class="t">1. Ways to use PAMI</div><div class="row">
+<div class="b"><b>Browser</b>PAMI.gui</div><div class="b"><b>Chat in the terminal</b>PAMI.chat</div><div class="b"><b>Agent</b>PAMI.agent: terminal or Python</div><div class="b"><b>Other AI programs</b>MCP server of PAMI.chat</div><div class="b"><b>Python code</b>calls the algorithms directly, without a language model</div></div></div>
+<div class="arrow"><i>▼</i>request in plain words, data, thresholds<span style="display:inline-block;width:90px"></span>patterns, explanation, report<i>▲</i></div>
+<div class="row"><div class="layer c2" style="flex:1"><div class="t">2. Agent-AI <small>the CertiPAMI framework of PAMI.agent</small></div>
+<div class="row" style="gap:18px;height:150px">
+<div class="b step"><b><span class="n">1</span>Understand</b>direct reading and ReAct reading (reason, act, observe); the data decide between them</div>
+<div class="b step"><b><span class="n">2</span>Prepare, plan</b>profile and prepare the data, choose algorithm and thresholds</div>
+<div class="b step user"><b><span class="n">3</span>Approve</b>the user decides before the full run</div>
+<div class="b step"><b><span class="n">4</span>Mine</b>PAMI computes, with limits of time and memory</div>
+<div class="b step"><b><span class="n">5</span>Certify</b>exact check for 34 of @FAMILIES@ families; validation for the others</div>
+<div class="b step"><b><span class="n">6</span>Explain</b>numbers compared with the result; significance, report</div></div>
+<div class="row" style="margin-top:12px;height:112px"><div class="b"><b>Memory</b>earlier experiments</div><div class="b"><b>Provenance ledger</b>every step, repeatable</div><div class="b"><b>Domain knowledge</b>meaning of the items, with sources</div><div class="b dash"><b>Intent handling</b>in development, not yet in the main version</div></div></div>
+<div class="layer c5" style="width:285px"><div class="t">Language model</div><div class="b" style="margin-bottom:9px"><b>On this computer</b>free open models with llama.cpp or Ollama</div><div class="b" style="margin-bottom:9px"><b>Remote service</b>Claude or an OpenAI-compatible service, only with permission</div><div class="b"><b>It only advises</b>it computes no pattern</div></div></div>
+<div class="arrow"><i>▼</i>algorithm and parameters<span style="display:inline-block;width:90px"></span>patterns with their measures<i>▲</i></div>
+<div class="layer c3"><div class="t">3. PAMI library <small>@ALGORITHMS@ algorithms in @FAMILIES@ pattern families</small></div><div class="row" style="gap:10px">
+<div class="b"><b>Transactional</b>@transactional@ families</div><div class="b"><b>Temporal</b>@temporal@ families</div><div class="b"><b>Spatial</b>@geo@ families</div><div class="b"><b>Utility</b>@utility@ families</div><div class="b"><b>Fuzzy</b>@fuzzy@ families</div><div class="b"><b>Uncertain</b>@uncertain@ families</div><div class="b"><b>Sequences</b>@sequence@ families</div><div class="b"><b>Graphs</b>@graph@ families</div><div class="b"><b>Rules</b>1 family</div></div>
+<div class="row" style="margin-top:12px"><div class="b"><b>Runs on</b>CPU, NVIDIA GPU (CUDA), Apache Spark</div><div class="b"><b>Finds</b>all, closed, maximal or top-k patterns</div><div class="b"><b>PAMI.extras</b>statistics, conversion, neighbours, plots, synthetic data</div></div></div>
+<div class="arrow"><i>▲</i>transactions, events, locations, sequences, graphs</div>
+<div class="layer c4"><div class="t">4. Data</div><div class="row"><div class="b"><b>Files</b>csv, tsv, txt, xlsx, parquet, feather, json</div><div class="b"><b>Python objects</b>pandas DataFrame, web address</div><div class="b"><b>Company databases</b>PostgreSQL, MySQL, MariaDB, SQLite, MongoDB (read only)</div><div class="b"><b>PAMI.datasets</b>benchmark databases to download</div></div></div>
