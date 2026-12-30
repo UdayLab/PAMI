@@ -4,7 +4,6 @@ import contextlib
 import importlib
 import io
 import os
-import shutil
 import sys
 
 import pandas as pd
@@ -24,9 +23,6 @@ MINERS = {
 
 
 def minerOf(name, database):
-    pytest.importorskip("pyspark")
-    if shutil.which("java") is None:
-        pytest.skip("could not import 'pyspark' with a Java")
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     module, className = ("PAMI." + name).rsplit(".", 1)
     return getattr(importlib.import_module(module), className)(database, *MINERS[name])
@@ -40,7 +36,7 @@ def supports(miner):
 
 
 @pytest.mark.parametrize("name", MINERS)
-def testEmptyTransactionsAreSkippedOnSpark(tmp_path, name):
+def testEmptyTransactionsAreSkippedOnSpark(realPyspark, tmp_path, name):
     temporal = "eriodic" in name
     lines = ["1\t2", "1\t2", "1", "2\t3"]
     plain = [f"{k}\t{line}" for k, line in enumerate(lines, start=1)] if temporal else lines
@@ -54,7 +50,7 @@ def testEmptyTransactionsAreSkippedOnSpark(tmp_path, name):
 
 
 @pytest.mark.parametrize("name", MINERS)
-def testARepeatedItemIsAnErrorOnSpark(tmp_path, name):
+def testARepeatedItemIsAnErrorOnSpark(realPyspark, tmp_path, name):
     (tmp_path / "d.txt").write_text("1\t2\n7\t2\t3\t2\n")
     with pytest.raises(PAMI.RepeatedItemError, match="line 2, item '2'"):
         minerOf(name, str(tmp_path / "d.txt")).mine()
