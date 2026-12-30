@@ -175,14 +175,6 @@ def test_shared_timestamps_are_rejected(tmp_path):
         FPPFPMiner(path, minSup=0.1, maxPer=1, minPS=0, timeout=None).mine()
 
 
-def test_repeated_term_keeps_its_largest_degree(tmp_path):
-    path = _write(tmp_path, '1\ta.L\ta.L\tb.L:0.25\t0.75\t0.5\n2\ta.L\tb.L:1\t1\n')
-    obj = FPPFPMiner(path, minSup=1, maxPer=1, minPS=1, timeout=None)
-    obj.mine()
-    assert _normalise(obj.getPatterns()) == {frozenset(['a.L']): (1.75, 1), frozenset(['b.L']): (1.5, 1),
-                                             frozenset(['a.L', 'b.L']): (1.5, 1)}
-
-
 def test_save(tmp_path):
     obj = FPPFPMiner(_write(tmp_path, RUNNING_EXAMPLE), minSup=2, maxPer=2, minPS=3, termOrder=AQI, timeout=None)
     obj.mine()

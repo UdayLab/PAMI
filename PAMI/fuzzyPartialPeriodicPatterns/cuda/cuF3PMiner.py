@@ -43,8 +43,7 @@ class cuF3PMiner(_ab._fuzzyPartialPeriodicPatterns):
         Input database: the name or URL of a file, or a data frame. Each line of a text file is one transaction (a
         period of the series), written ``times:labels:degrees``: the time of every event, the fuzzy item of every
         event (``item.region``) and its membership degree, each list separated by ``sep`` and in the same order.
-        Every event becomes the label ``(time,item.region)``. If an event occurs twice in a line, the larger of its
-        degrees is used. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and ``fuzzyValues``
+        Every event becomes the label ``(time,item.region)``. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and ``fuzzyValues``
         (lists of degrees).
     minSup : int, float or str
         Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
@@ -140,8 +139,8 @@ class cuF3PMiner(_ab._fuzzyPartialPeriodicPatterns):
     degree vectors, so that the fuzzy supports of all candidates of a level are computed in one kernel launch.
     The algorithm has the following steps.
 
-    1. *Degree vectors of the events.* One scan builds the degree vector of every event (the larger degree if an
-       event occurs twice in a transaction); every event is a candidate. The events whose fuzzy support reaches
+    1. *Degree vectors of the events.* One scan builds the degree vector of every event;
+       every event is a candidate. The events whose fuzzy support reaches
        minSup are output and copied to the GPU; in contrast to F3P-Miner, every region is kept.
     2. *Candidates of a level (the join and prune steps of Apriori).* Two patterns of the level, sorted tuples of
        events, that share all events but the last are joined into a candidate with one event more, unless the two

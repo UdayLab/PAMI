@@ -234,6 +234,11 @@ def checkingThresholds(init, names=None):
             # a path becomes a str and the items of a data frame become str, as they are read from a file
             args = tuple(map(_dbIO.plainInput, args))
             kwargs = {name: _dbIO.plainInput(value) for name, value in kwargs.items()}
+            if bound is not None:                                    # for the check of the database by mine()
+                given = signature.bind(self, *args, **kwargs)
+                given.apply_defaults()
+                self.__dict__['_databaseInput'] = given.arguments.get('iFile')
+                self.__dict__['_databaseSep'] = given.arguments.get('sep', '\t')
         init(self, *args, **kwargs)
 
     checked._checksThresholds = True

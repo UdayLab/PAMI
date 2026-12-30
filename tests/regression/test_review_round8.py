@@ -32,16 +32,6 @@ def _patterns(miner):
             for key, value in miner.getPatterns().items()}
 
 
-@pytest.mark.parametrize("minSup", ["0.7", "0.75", 1])
-@pytest.mark.parametrize("name", UNCERTAIN)
-def test_repeated_item_of_an_uncertain_database(tmp_path, name, minSup):
-    """The search added the probabilities of a repeated item, whereas the exact comparison kept the last one."""
-    (tmp_path / "db.txt").write_text(_uncertainLine(name, [("a", 0.5), ("a", 0.5)])
-                                    + _uncertainLine(name, [("a", 0.5), ("b", 1.0)]))
-    found = _patterns(_class("uncertainFrequentPattern.basic." + name)(str(tmp_path / "db.txt"), minSup))
-    assert found[frozenset("a")] == 1.5
-
-
 @pytest.mark.parametrize("name", UNCERTAIN)
 def test_many_expected_supports_equal_to_the_threshold(tmp_path, name):
     import random

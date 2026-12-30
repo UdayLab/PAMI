@@ -18,7 +18,7 @@ def _patterns(module, *arguments, **options):
     return miner.getPatterns()
 
 
-def test_common_unit():
+def testCommonUnit():
     assert commonUnit(3, 2) == (1, 3, 2)
     assert commonUnit(0.8, 1) == (5, 4, 5)
     assert commonUnit(3, 5.8) == (5, 15, 29)
@@ -26,7 +26,7 @@ def test_common_unit():
 
 
 @pytest.mark.parametrize("name", ["basic.SPPEclat", "basic.SPPGrowth", "topK.TSPIN"])
-def test_a_lability_that_equals_its_limit(name):
+def testALabilityThatEqualsItsLimit(name):
     frame = pd.DataFrame({"TS": range(1, 6), "Transactions": [["a"]] * 5})
     limits = {"maxPer": 0.16, "maxLa": 1}                       # maxPer is 0.8, so that the lability grows to 5 * 0.2
     limits.update({"k": 5} if name.endswith("TSPIN") else {"minSup": 1})
@@ -34,21 +34,21 @@ def test_a_lability_that_equals_its_limit(name):
 
 
 @pytest.mark.parametrize("name", LOCAL)
-def test_a_spillover_that_equals_its_limit(name):
+def testASpilloverThatEqualsItsLimit(name):
     present = {1, 4, 7, 10, 13, 16, 20}
     frame = pd.DataFrame({"TS": range(1, 21), "Transactions": [["a"] if ts in present else ["b"] for ts in range(1, 21)]})
     found = _patterns("PAMI.localPeriodicPattern.basic." + name, frame, maxPer=3, maxSoPer=0.29, minDur=1)
     assert any("a" in str(pattern) and (1, 16) in intervals for pattern, intervals in found.items())
 
 
-def test_the_checker_computes_the_same():
+def testTheCheckerComputesTheSame():
     assert _definitions.largestLability([1, 2, 3, 4, 5], 5, 0.8) == 1.0
     assert (1, 16) in _definitions.localIntervals([1, 4, 7, 10, 13, 16, 20], 20, 3, 5.8, 1)
 
 
 @pytest.mark.parametrize("name", [
     "partialPeriodicPattern.basic.PPPGrowth", "periodicFrequentPattern.basic.PFPGrowthPlus"])
-def test_the_faster_tree_miners_agree_with_the_vertical_ones(name):
+def testTheFasterTreeMinersAgreeWithTheVerticalOnes(name):
     """The lists of timestamps are extended in place, which must not change the lists of other nodes."""
     other = {"PPPGrowth": "partialPeriodicPattern.basic.PPP_ECLAT", "PFPGrowthPlus": "periodicFrequentPattern.basic.PFECLAT"}
     for seed in range(25):

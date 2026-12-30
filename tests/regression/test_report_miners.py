@@ -93,33 +93,6 @@ def test_int_items_and_their_minimum_supports(name, tmp_path):
 
 # ---- items that are repeated in a transaction
 
-@pytest.mark.parametrize("name", ["CoMine", "CoMinePlus"])
-def test_repeated_items_count_once(write, name):
-    name = f"correlatedPattern.basic.{name}.{name}"
-    assert _patterns(name, write("r.txt", "a\ta\tb", "a\tb\tb", "a"), 1, 0.1) == _sets(a=3, b=2, ab=2)
-
-
-@pytest.mark.parametrize("name", ["CMine", "CPPG"])
-def test_repeated_items_in_coverage_patterns(write, name):
-    database = write("r.txt", "a\ta\tb", "a\tb\tb", "a")
-    found = _patterns(f"coveragePattern.basic.{name}.{name}", database, 1, 1, 0.9)
-    assert found[frozenset("a")] == 3 and found[frozenset("b")] == 2
-
-
-@pytest.mark.parametrize("asFrame", [False, True])
-@pytest.mark.parametrize("name, arguments", [
-    ("highUtilityPattern.basic.EFIM.EFIM", (1,)), ("highUtilityPattern.basic.HMiner.HMiner", (1,)),
-    ("highUtilityPattern.basic.UPGrowth.UPGrowth", (1,)),
-    ("relativeHighUtilityPattern.basic.RHUIM.RHUIM", (1, 0.1)),
-    ("highUtilityFrequentPattern.basic.HUFIM.HUFIM", (1, 1))])
-def test_utilities_of_a_repeated_item_are_added(write, name, arguments, asFrame):
-    database = write("u.txt", "1\t1\t2:9:3\t3\t3", "1\t2:5:2\t3")
-    if asFrame:
-        database = pd.DataFrame({"Transactions": [[1, 1, 2], [1, 2]], "UtilitySum": [9, 5],
-                                 "Utilities": [[3, 3, 3], [2, 3]]})
-    assert _patterns(name, database, *arguments) == _sets(**{"1": 8, "2": 6, "12": 14})
-
-
 def test_minimum_supports_count_transactions(write, tmp_path):
     from PAMI.extras.calculateMISValues.usingBeta import usingBeta
     calculation = usingBeta(write("r.txt", "a\ta\ta\tb", "a"), 1, 1, "\t")

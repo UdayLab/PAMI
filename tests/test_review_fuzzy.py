@@ -44,7 +44,7 @@ def _fuzzy(name, lines, minSup, tmp_path, neighbours=PAIR, sep="\t"):
 
 
 @pytest.mark.parametrize("name", VERTICAL)
-def test_file_and_frame_together(tmp_path, name):
+def testFileAndFrameTogether(tmp_path, name):
     if name.endswith("Plus"):
         pytest.importorskip("numba")
     path = tmp_path / "d.csv"
@@ -54,7 +54,7 @@ def test_file_and_frame_together(tmp_path, name):
 
 
 @pytest.mark.parametrize("name", VERTICAL)
-def test_a_separator_of_two_characters(tmp_path, name):
+def testASeparatorOfTwoCharacters(tmp_path, name):
     if name.endswith("Plus"):
         pytest.importorskip("numba")
     (tmp_path / "d.txt").write_text("a::b\na::b\n")
@@ -63,7 +63,7 @@ def test_a_separator_of_two_characters(tmp_path, name):
     assert found == {frozenset("a"): 2, frozenset("b"): 2, frozenset("ab"): 2}
 
 
-def test_empty_rows_and_indented_lines(tmp_path):
+def testEmptyRowsAndIndentedLines(tmp_path):
     miner = _load(GEO + "SpatialECLAT")
     frame = pd.DataFrame({"Transactions": [["a", "b"], [], ["a", "b"], []]})
     assert len(_mined(miner(frame, PAIR, 0.6))) == 3
@@ -72,14 +72,14 @@ def test_empty_rows_and_indented_lines(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["FPFPMiner", "FGPFPMiner"])
-def test_items_with_a_leading_zero(tmp_path, name):
+def testItemsWithALeadingZero(tmp_path, name):
     near = pd.DataFrame({"items": ["1", "01"], "Neighbours": [["01"], ["1"]]})
     found = _fuzzy(name, [(["1", "01"], [0.5, 0.5])] * 3, 1, tmp_path, near)
     assert found == {frozenset(["1"]): 1.5, frozenset(["01"]): 1.5, frozenset(["1", "01"]): 1.5}
 
 
 @pytest.mark.parametrize("name", ["FFSPMiner", "FGPFPMiner"])
-def test_neighbours_are_mutual(tmp_path, name):
+def testNeighboursAreMutual(tmp_path, name):
     oneSided = pd.DataFrame({"items": ["a", "b"], "Neighbours": [["b"], []]})
     for rare, often in ("ab", "ba"):
         lines = [([f"{rare}.L", f"{often}.L"], [1.0, 1.0]), ([f"{often}.L"], [1.0])]
@@ -88,15 +88,13 @@ def test_neighbours_are_mutual(tmp_path, name):
 
 
 @pytest.mark.parametrize("name", FUZZY)
-def test_repeated_items_and_missing_degrees(tmp_path, name):
-    found = _fuzzy(name, [(["a.L", "a.L", "b.L"], [0.3, 0.8, 0.9])], 0.1, tmp_path)
-    assert found[frozenset(["a.L"])] == 0.8 and found[frozenset(["a.L", "b.L"])] == 0.8
+def testMissingDegrees(tmp_path, name):
     for degrees in ([0.5], [0.5, 0.3, 0.9]):
         with pytest.raises(ValueError, match="fuzzy items and"):
             _fuzzy(name, [(["a.L", "b.L"], degrees)], 0.1, tmp_path)
 
 
-def test_strings_in_a_frame():
+def testStringsInAFrame():
     near = pd.DataFrame({"items": ["ab", "cd"], "Neighbours": ["cd", "ab"]})
     frame = pd.DataFrame({"TS": [1, 2], "Transactions": ["ab\tcd", "ab\tcd"]})
     miner = _load("PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner")(frame, near, 2, 5)
@@ -104,7 +102,7 @@ def test_strings_in_a_frame():
 
 
 @pytest.mark.parametrize("name", FUZZY)
-def test_the_faster_miners_agree_with_the_definition(tmp_path, name):
+def testTheFasterMinersAgreeWithTheDefinition(tmp_path, name):
     labels = [f"{item}.{region}" for item in "abc" for region in "LH"]
     everyone = pd.DataFrame({"items": list("abc"), "Neighbours": [["b", "c"], ["a", "c"], ["a", "b"]]})
     for seed in range(15):

@@ -515,7 +515,7 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
         self._finalPatterns = {}
         self._creatingItemSets()
         self._transactions, self._fuzzyValues = _dbIO.fuzzyTransactions(
-            self._transactions, self._fuzzyValues, self._sep, 'FCPGrowth', 'refuse')
+            self._transactions, self._fuzzyValues, self._sep, 'FCPGrowth')
         self._dbLen = len(self._transactions)
         for tr in range(len(self._transactions)):
             items = self._transactions[tr]

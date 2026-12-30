@@ -433,7 +433,7 @@ class HDSHUIM(_ab._utilityPatterns):
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
                                                      optional=('PMUs',)),
                                 self._sep) as file:
-            for line in _dbIO.utilityLines(file, self._sep):
+            for line in file:
                 if not line.strip():
                     continue
                 parts = line.split(":")
@@ -474,7 +474,7 @@ class HDSHUIM(_ab._utilityPatterns):
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
                                                      optional=('PMUs',)),
                                 self._sep) as file:
-            for line in _dbIO.utilityLines(file, self._sep):
+            for line in file:
                 if not line.strip():
                     continue
                 parts = line.split(":")

@@ -133,8 +133,7 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
         Input database: the name or URL of a file, or a data frame. Each line of a text file is one transaction (a
         period of the series), written ``times:labels:degrees``: the time of every event, the fuzzy item of every
         event (``item.region``) and its membership degree, each list separated by ``sep`` and in the same order.
-        Every event becomes the label ``(time,item.region)``; if an event occurs twice in a line, the larger of its
-        degrees is used. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and
+        Every event becomes the label ``(time,item.region)``. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and
         ``fuzzyValues`` (lists of degrees).
     minSup : int, float or str
         Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is

@@ -377,8 +377,7 @@ class SPPGrowth(_ab._stablePeriodicFrequentPatterns):
     so that both the support and the largest lability of a pattern are computed from its conditional pattern base.
     The algorithm has the following steps.
 
-    1. *Preparation.* Every line is one transaction: empty lines are dropped, the repeated items of a line are
-       removed, and the transactions are sorted by timestamp.
+    1. *Preparation.* Every line that holds an item is one transaction, and the transactions are sorted by timestamp.
     2. *Stable periodic-frequent items.* One scan computes, for every item, its support and its largest lability
        incrementally from the timestamp of its previous occurrence, and closes the last period at the largest
        timestamp. The items whose support is below minSup or whose largest lability exceeds maxLa are removed,

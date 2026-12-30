@@ -24,7 +24,6 @@ from fractions import Fraction
 from PAMI import constraints
 from PAMI._thresholds import commonUnit, proportion
 from PAMI.agent._execute import canonicalParameters
-from PAMI.agent._profile import blankLinesAreTransactions
 
 EPSILON = 1e-9
 WHOLE = 2 ** 53                                    # sums of whole numbers below it are exact in floating point
@@ -84,14 +83,14 @@ class Verdict:
 
 # ---- reading a database
 
-def readRecords(path, kind, blanks):
-    """``(header, records)``: the transactions of a file as lines, or as blocks of lines for graphs. A blank line is a
-    record only if ``blanks``; the header is the first line of a binary matrix or a table of strings."""
+def readRecords(path, kind):
+    """``(header, records)``: the transactions of a file as lines, or as blocks of lines for graphs. A blank line is no
+    record; the header is the first line of a binary matrix or a table of strings."""
     with open(path, encoding="utf-8-sig", errors="replace") as file:
         lines = [line.rstrip("\n") for line in file]            # splitlines() would also split at U+0085 or U+2028
     header = []
+    lines = [line for line in lines if line.strip()]
     if kind in ("binary", "strings"):
-        lines = [line for line in lines if line.strip()]
         header, lines = lines[:1], lines[1:]
     if kind == "graph":
         blocks = []
@@ -101,7 +100,7 @@ def readRecords(path, kind, blanks):
             elif line.strip() and blocks:
                 blocks[-1].append(line)
         return header, ["\n".join(block) for block in blocks]
-    return header, [line for line in lines if blanks or line.strip()]
+    return header, lines
 
 
 def writeRecords(path, header, records):
@@ -113,8 +112,14 @@ def _split(text, sep):
     return [token.strip() for token in text.split(sep) if token.strip()]
 
 
+def _once(items):
+    if len(set(items)) < len(items):
+        raise Unsupported("an item occurs twice in a transaction")
+    return items
+
+
 def _crisp(line, sep):
-    return dict.fromkeys(_split(line, sep), 1)
+    return dict.fromkeys(_once(_split(line, sep)), 1)
 
 
 def _valued(line, sep):
@@ -122,12 +127,10 @@ def _valued(line, sep):
     parts = line.split(":")
     if len(parts) == 1:
         pairs = [token.rstrip(")").rsplit("(", 1) for token in _split(line, sep)]
-        if len({item for item, _ in pairs}) < len(pairs):
-            raise Unsupported("an item occurs twice in a transaction")
+        _once([item for item, *_ in pairs])
         return {item: float(value) for item, value in pairs}
     items, numbers = _split(parts[0], sep), _split(parts[2 if len(parts) > 2 else 1], sep)
-    if len(set(items)) < len(items):
-        raise Unsupported("an item occurs twice in a transaction")
+    _once(items)
     if len(items) != len(numbers):
         raise Unsupported("a line has not one value per item")
     return {item: float(value) for item, value in zip(items, numbers)}
@@ -136,7 +139,8 @@ def _valued(line, sep):
 def _timed(line, sep):
     """``times:items:values``; the item of a time section is ``(time,item)``."""
     times, items, numbers = (_split(part, sep) for part in line.split(":")[:3])
-    return {f"({t},{item})": float(value) for t, item, value in zip(times, items, numbers)}
+    events = _once([f"({t},{item})" for t, item in zip(times, items)])
+    return {event: float(value) for event, value in zip(events, numbers)}
 
 
 def _pairsOfFile(path, sep):
@@ -1401,12 +1405,15 @@ def _class(entry):
 
 
 def read(entry, path, sep="\t"):
-    """``(header, records)`` of the database of an algorithm, a blank line being a record where the algorithm counts
-    it as an empty transaction."""
+    """``(header, records)`` of the database of an algorithm. A transaction without items is no transaction: a blank
+    line, a line that holds only a timestamp, and a row of zeros of a binary matrix are left out."""
     kind = "binary" if entry["output"] == "binary" else _class(entry).kind
-    # the coverage miner of fuzzy databases counts every line, as the transactional miners do, but VBFTMine does not
-    blanks = blankLinesAreTransactions(entry["database"], entry["output"]) and entry["name"] != "VBFTMine"
-    return readRecords(path, kind, blanks)
+    header, records = readRecords(path, kind)
+    if kind == "binary":
+        records = [line for line in records if any(float(token) for token in _split(line, sep))]
+    elif _key(entry) in ITEMSETS and "temporal" in ITEMSETS[_key(entry)][2]:
+        records = [line for line in records if len(_split(line.partition(":")[0], sep)) > 1]
+    return header, records
 
 
 def model(entry, header, records, parameters, sep="\t", reported=None):
