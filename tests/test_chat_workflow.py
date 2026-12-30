@@ -51,6 +51,18 @@ def test_only_what_the_user_said_is_kept():
         assert _request.read(lambda prompt, reply=reply: reply, text) == {"conditions": [], "output": None}
 
 
+@pytest.mark.parametrize("name, value, kept", [("-fish", "fish", "-fish"), ("items", "fish", "-fish"), ("items", "-fish", "-fish")])
+def test_an_unwanted_item_is_never_demanded(name, value, kept):
+    found = _request.read(reader(conditions=[row("without fish", name, value)]), "Find patterns without fish.")
+    assert [(item["name"], item["value"]) for item in found["conditions"]] == [("items", kept)]
+
+
+def test_an_unclear_mixture_of_items_is_left_out():
+    text = "Find patterns with tea but not with fish."
+    assert not _request.read(reader(conditions=[row("with tea but not with fish", "items", "tea, fish")]), text)["conditions"]
+    assert _request.read(reader(conditions=[row("with tea but not with fish", "items", "tea, -fish")]), text)["conditions"]
+
+
 @pytest.mark.parametrize("value, used, status", [(0.05, 0.05, "expressed"), (0.05, 20, "expressed"), (0.05, 40, "other value"),
                                                  (20, 0.05, "expressed"), (20, 21, "other value"), (0.05, None, "not expressed")])
 def test_a_share_and_its_count_are_the_same(value, used, status):

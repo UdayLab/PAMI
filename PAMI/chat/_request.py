@@ -20,12 +20,14 @@ _KINDS = ("countOrFraction", "proportion", "duration", "positive", "range")
 THRESHOLDS = ("k", *(name for name, rule in constraints.RULES.items() if rule.kind in _KINDS))
 _WORDS = {"closed": r"closed|without repetition|no redundan\w+|飽和|閉", "maximal": r"maximal|largest (groups|sets|patterns)|極大",
           "topk": r"\btop\b|\bbest \d+|\d+ (strongest|best|most)|上位"}
+_WITHOUT = re.compile(r"\b(without|except|excluding|exclude|no|not|never|ignore|leave out)\b|なし|除", re.I)
 _READ = """List the conditions that the user states for a pattern-mining task. Do not solve the task, and add nothing that the user \
 has not said. Reply with JSON only:
 {"conditions": [{"quote": "...", "name": "...", "value": ...}], "output": null}
 quote: the exact words of the message that state the condition, with the number.
 name: one of %s; or minLength / maxLength for the number of items of a pattern, top for how many patterns to show, items for names \
-that the patterns must contain (write a minus sign before a name that they must not contain).
+that the patterns must contain (write a minus sign before a name that they must not contain, such as \
+{"quote": "without beer", "name": "items", "value": "-beer"}).
 value: the number, a percentage as a proportion with a decimal point (5%% is 0.05); for items, the names separated by commas.
 output: "closed", "maximal" or "topk" if the user asks for such patterns, otherwise null.
 MESSAGE
@@ -50,12 +52,18 @@ def read(ask, text):
         if not isinstance(row, dict) or not isinstance(row.get("quote"), str) or not isQuoted(row["quote"], text):
             continue
         name, value = row.get("name"), row.get("value")
+        if isinstance(name, str) and name.startswith("-"):             # {"name": "-fish"}
+            name, value = "items", name
         if name in names or name not in THRESHOLDS + ON_RESULT:
             continue
         if name == "items":
             terms = [term.strip(" -") for term in str(value or "").split(",") if term.strip(" -")]
             if not terms or not all(isQuoted(term, text) for term in terms):
                 continue
+            if _WITHOUT.search(row["quote"]) and "-" not in str(value):   # the wrong way round it would demand the item
+                if len(terms) > 1 and re.search(r"\b(with|contain\w*|include\w*)\b", row["quote"], re.I):
+                    continue                                           # which of them are unwanted is not certain
+                value = ", ".join("-" + term for term in terms)
         elif not _isNumber(value) or not _holds(value, row["quote"]) or name in ON_RESULT and (value != int(value) or value < 1):
             continue
         elif name in ON_RESULT:
