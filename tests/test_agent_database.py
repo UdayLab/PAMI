@@ -152,7 +152,8 @@ def test_no_password_is_written(address, tmp_path):
     source = DatabaseSource(address)
     result, asked = _run(source, tmp_path, minSup=8)
     if source.password is None:
-        pytest.skip("this database has no password")
+        assert result.state == "COMPLETED"                     # SQLite and the MongoDB of the CI have no password to leak
+        return
     texts = [path.read_text(encoding="utf-8", errors="replace") for path in result.folder.rglob("*") if path.is_file()]
     assert source.password not in repr(source) + str(source) + json.dumps(asked, default=str) + "".join(texts)
     wrong = DatabaseSource(address, password="wrong-secret")
