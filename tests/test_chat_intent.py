@@ -41,6 +41,15 @@ def test_a_wish_for_code_without_a_dataset_is_about_code():
     assert _intent.read(reply, "Write Python code that mines data.csv", ["D1 (data.csv)"])["kind"] == "data"
 
 
+def test_the_reader_knows_what_the_chat_has():
+    asked = []
+    _intent.read(lambda prompt: asked.append(prompt) or reading("data"), "Which are the strongest?", ["D1 (a.csv)"], "user: hello",
+                 ["book.pdf"], ["R1 (FPGrowth on D1)"])
+    assert all(word in asked[0] for word in ("D1 (a.csv)", "user: hello", "book.pdf", "Results of this chat: R1"))
+    found = {"kind": "explain", "parts": ["a"]}
+    assert "this note is mistaken" in _intent.note(found, "", True) and "mistaken" not in _intent.note(found, "")
+
+
 def test_the_reading_is_short():
     found = _intent.read(lambda prompt: reading("explain", *["p" * 999] * 30, 5, "", search=["s"] * 9), "x")
     assert len(found["parts"]) == 8 and len(found["parts"][0]) == 300 and len(found["search"]) == 3
@@ -156,11 +165,43 @@ def test_a_bad_correction_is_not_taken(chat, models, service, bad):  # noqa: F81
     assert events[-1]["type"] == "end" and chat.data["messages"][-1]["content"] == "Use PAMI.frequentPattern.FPGrowth."
 
 
-@pytest.mark.parametrize("first", ["no JSON", 500, reading("data"), reading("talk")])
+@pytest.mark.parametrize("first", ["no JSON", 500, reading("talk")])
 def test_the_turn_goes_on_without_the_step(chat, models, service, first):  # noqa: F811
     service.replies += [first, "Good."]
     list(_conversation.answer(chat, models, "Hello"))
     assert [message["content"] for message in chat.data["messages"]] == ["Hello", "Good."] and not service.replies
+
+
+def test_work_without_a_dataset_is_told_what_is_missing(chat, models, service):  # noqa: F811
+    service.replies += [reading("data", "patterns"), "Which file?"]
+    list(_conversation.answer(chat, models, "Find patterns in my file."))
+    first = chat.data["messages"][0]
+    assert "no dataset, document or result yet" in first["note"] and first["content"].endswith("Find patterns in my file.")
+    assert "Facts" not in first["note"] and not service.replies
+
+
+def test_an_empty_reply_is_asked_for_once_more(chat, models, service):  # noqa: F811
+    service.replies += [reading("talk"), "", "Good."]
+    events = list(_conversation.answer(chat, models, "Hello"))
+    assert events[-1]["type"] == "end" and [item["content"] for item in chat.data["messages"]] == ["Hello", "Good."]
+    service.replies += [reading("talk"), "", ""]
+    events = list(_conversation.answer(chat, models, "Hello"))
+    assert events[-1]["type"] == "error" and "empty answer" in events[-1]["text"] and len(chat.data["messages"]) == 2
+
+
+def test_the_family_that_the_reader_names_gives_the_facts():
+    reply = json.dumps({"kind": "calculate", "parts": ["profit"], "search": [], "family": "highUtilityPattern"})
+    text = "Did the bundle earn 100 dollars? T1=22, T2=57."
+    facts = _intent.lookup(_intent.read(lambda prompt: reply, text), text)
+    assert "PAMI.highUtilityPattern.basic.EFIM" in facts and "quantity there times its unit profit" in facts
+    assert _intent.read(lambda prompt: reply.replace("highUtilityPattern", "wishPattern"), text)["family"] is None
+    named = _intent.lookup(_intent.read(lambda prompt: reply, text), "What is a fuzzy frequent pattern?")
+    assert "Family fuzzyFrequentPattern" in named and "Family highUtilityPattern" not in named
+
+
+def test_the_layout_of_the_website_is_no_fact():
+    facts = _intent.lookup({"kind": "explain", "parts": [], "search": ["kinds of patterns in temporal databases"]}, "Which kinds are there?")
+    assert "grid-item-card" not in facts and ":link-type:" not in facts
 
 
 def test_the_numbers_of_the_facts_are_not_those_of_the_user(chat, models, service):  # noqa: F811

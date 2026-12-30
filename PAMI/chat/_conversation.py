@@ -235,12 +235,15 @@ def _turn(chat, provider, model, text, allowed):
             line = " ".join(text.split())
             chat.data["title"] = line[:_TITLE] + ("..." if len(line) > _TITLE else "")
         chat.save()
-    written = []
+    written, silent = [], False
     try:
         intent = yield from _understood(chat, provider, model, text, start, allowed)
         for round_ in range(_ROUNDS + 1):
             written, reply = [], None
             sent, shortened = _fit(messages, provider.contextCharacters)
+            if silent and sent:                                        # some models say nothing after the result of a tool
+                sent = [*sent[:-1], dict(sent[-1], content=sent[-1]["content"] + "\n\n[PAMI note: your last reply was empty. Call the "
+                                         "next tool, or answer the user now.]")]
             if shortened and round_ == 0:
                 yield {"type": "notice", "text": "The chat is long: its oldest messages are not sent to the model."}
             # the tools are always listed, since a conversation with calls of tools is invalid without them
@@ -260,7 +263,11 @@ def _turn(chat, provider, model, text, allowed):
                 raise ChatError("The model gave no answer.")
             calls = reply.get("toolCalls") or []
             if not calls and not reply["content"].strip():
+                if not silent and round_ < _ROUNDS:
+                    silent = True
+                    continue
                 raise ChatError("The model gave an empty answer; send the message again or choose another model.")
+            silent = False
             with chat.lock:
                 messages.append(dict(reply, time=now(), model=model))
                 written = []
@@ -341,14 +348,15 @@ def _understood(chat, provider, model, text, start, allowed):
     try:
         reading = _intent.read(_asker(chat, provider, model, allowed), text,
                                [f"{item['id']} ({item['name']})" for item in chat.data["datasets"]], earlier,
-                               _teaching.documentNames(chat))
+                               _teaching.documentNames(chat), [f"{run['id']} ({run['name']} on {run['dataset']})"
+                                                               for run in chat.data["runs"] if run["status"] == "ok"][-5:])
         if reading is None or chat.stopped():
             return None
-        facts = ""
-        if reading["kind"] in _intent._HOW:
-            facts = _intent.lookup(reading, text)
+        facts, work = "", any(chat.data.get(kind) for kind in ("datasets", "documents", "runs"))
+        if reading["kind"] in _intent._HOW or reading["kind"] == "data" and not work:
+            facts = _intent.lookup(reading, text) if reading["kind"] != "data" else ""
             with chat.lock:
-                messages[start]["note"] = _intent.note(reading, facts)
+                messages[start]["note"] = _intent.note(reading, facts, work)
                 messages[start]["content"] = messages[start]["note"] + messages[start]["content"]
         with chat.lock:
             messages[start]["intent"] = {key: reading[key] for key in ("kind", "parts")}

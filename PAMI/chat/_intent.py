@@ -33,21 +33,23 @@ KINDS = {
 }
 _READ = """You read a message that a user sent to the assistant of PAMI, a Python library for pattern mining. Do not answer it. \
 Say what it asks for, as JSON:
-{"kind": "...", "parts": ["...", "..."], "search": ["...", "..."]}
+{"kind": "...", "parts": ["...", "..."], "search": ["...", "..."], "family": "..."}
 kind is one of:
 %s
 A message that describes a request in quotation marks, or a situation, and asks which family, algorithm, information or steps \
-fit, is "lookup" or "explain", not "data". A message with "write a program" or "write code" is "code", also if it describes \
+an assistant should take, is "lookup" or "explain", not "data". A message with "write a program" or "write code" is "code", also if it describes \
 data. A message with all the numbers is "calculate", also if it speaks of sales or sensors.
 parts: every single thing that the answer must contain, one to eight short phrases in the words of the message. Include \
 each question, each requested name, value, reason and step, and each condition that the answer must respect.
 search: one to three queries in English for the documentation of PAMI, each of two to six words. For a calculation, search for \
 the definition of the measure.
+family: the kind of pattern that the message is about, also if it only describes it, such as highUtilityPattern for a profit or \
+revenue to reach, or null if it is about none or about all of them. One of: %s.
 %s
 MESSAGE
 %s
 
-Reply with the JSON object only.""" % ("\n".join(f"- {name}: {text}" for name, text in KINDS.items()), "%s", "%s")
+Reply with the JSON object only.""" % ("\n".join(f"- {name}: {text}" for name, text in KINDS.items()), ", ".join(FAMILIES), "%s", "%s")
 
 _HOW = {
     "explain": "Answer it now from your knowledge of pattern mining and from the facts below. It needs no dataset: do not ask for one, and "
@@ -57,14 +59,25 @@ _HOW = {
                "that does.",
     "lookup": "Answer it now from the facts below. It needs no dataset: do not ask for one. Copy names exactly; if a method is asked for, name the method; give the family as its "
               "identifier, such as frequentPattern, and a module with its full path, such as PAMI.frequentPattern.basic.FPGrowth. If the "
-              "facts do not hold the answer, search the documentation once more with other words. If PAMI has nothing of that name, say so "
-              "and name the nearest thing that it has.",
+              "facts do not hold the answer, search the documentation once more with other words. Say that PAMI lacks something only if "
+              "the facts say so, and then name the nearest thing that it has; otherwise say that you did not find it.",
     "calculate": "All values are in the message: do not ask for a dataset, and propose no run. Take the formula from the definition of the "
                  "measure in the facts, put the values in, compute it with the tool calculate, and end with the result. If a decision is asked "
                  "for as well, give it; if an algorithm is asked for, name one of the modules below and not only the kind of pattern.",
     "code": "Write the complete program or command in your answer, for the user to copy; you do not have to run it, and no file has to be "
             "added to the chat. Do not propose a run. Use PAMI for what PAMI does, with exactly the imports, parameters and methods of the "
-            "facts below, and do everything that the parts say. If data are to be generated, let the program generate them.",
+            "facts below, and do everything that the parts say. If data are to be generated, let the program generate them. The program must "
+            "really mine with the algorithm for the kind of pattern that is asked for, and not only print what could be done.",
+}
+# a request to work on data, in a chat that has none
+_MISSING = ("The chat has no dataset, document or result yet. If the message holds the data itself, or names a web address or a dataset of "
+            "PAMI, go on with the tools. Otherwise ask in one message for everything that is missing: the file, what a line of it holds "
+            "(transactions, or also timestamps, places, quantities and profits, probabilities, sequences), the separator, and which patterns "
+            "are of interest with their thresholds, such as minSup, maxPer or minUtil. Offer to propose the thresholds yourself.")
+_FORMULAS = {
+    "utility": "If quantities (internal utilities) and unit profits (external utilities) are given, the utility of an item in a transaction "
+               "is its quantity there times its unit profit; the utilities of all items are added, over all transactions that hold the "
+               "whole pattern.",
 }
 _CHECK = """A user sent a message to the assistant of PAMI, a Python library for pattern mining, and the assistant has drafted an \
 answer. Find only serious faults of the draft: a part of the message that it leaves out, a statement that contradicts the facts, \
@@ -108,18 +121,21 @@ def _texts(value, most, longest):
         if isinstance(value, list) else []
 
 
-def read(ask, text, datasets=(), earlier="", documents=()):
-    """What the message asks for: ``{"kind", "parts", "search"}``, or None if it could not be read.
+def read(ask, text, datasets=(), earlier="", documents=(), runs=()):
+    """What the message asks for: ``{"kind", "parts", "search", "family"}``, or None if it could not be read.
 
-    ``ask`` sends one prompt to the model and returns its text; ``datasets`` and ``documents`` are the names of those of the chat,
-    and ``earlier`` is the end of the conversation so far."""
+    ``ask`` sends one prompt to the model and returns its text; ``datasets``, ``documents`` and ``runs`` name those of the chat, and
+    ``earlier`` is the end of the conversation so far."""
     known = ("Datasets of this chat: " + ", ".join(datasets) if datasets else "The user has added no dataset to this chat.") + (
         "\nDocuments of this chat: " + ", ".join(documents) if documents else "") + (
+        "\nResults of this chat: " + ", ".join(runs) + ". A question on patterns, items or combinations is about them, and of the "
+        "kind data, unless it asks for a definition." if runs else "") + (
         f"\nThe conversation before, which the message may continue:\n{earlier}" if earlier else "")
     found = _object(ask(_READ % (known, text)))
     if found.get("kind") not in KINDS:
         return None
-    reading = {"kind": found["kind"], "parts": _texts(found.get("parts"), 8, 300), "search": _texts(found.get("search"), 3, 120)}
+    reading = {"kind": found["kind"], "parts": _texts(found.get("parts"), 8, 300), "search": _texts(found.get("search"), 3, 120),
+               "family": next((name for name in FAMILIES if name == found.get("family")), None)}
     # software: a message that wants code is about code, and one without a dataset or a file cannot be about data
     if reading["kind"] == "data" and not datasets and re.search(r"\b(write|give|show)\b[^.?!]{0,60}\b(code|program|script|command)\b", text, re.I):
         reading["kind"] = "code"
@@ -156,7 +172,7 @@ def _card(family):
                      key=lambda entry: (".basic." not in entry["id"], entry["id"]))
     modules = [f"{entry['id'].rsplit('.', 1)[0]}({', '.join(item['name'] for item in entry['parameters'] if item.get('required'))})"
                for entry in entries]
-    return (f"Family {family} ({title}). {definition} It reads {DATABASES[database][0].lower()}. Its modules with their required "
+    return (f"Family {family} ({title}). {definition} {_FORMULAS.get(database, '')} It reads {DATABASES[database][0].lower()}. Its modules with their required "
             f"parameters after the input file: {'; '.join(modules[:12])}.")
 
 
@@ -225,6 +241,8 @@ def lookup(reading, text):
         found.append(f"PAMI has no family, module or class with the name {name}." + (
             " The nearest families are:" if near else ""))
         found += [_card(family) for family in near[:2]]
+    if not families and not classes and reading.get("family"):
+        families = [reading["family"]]
     if not families and reading["kind"] in ("calculate", "explain", "lookup"):
         # the family that the best passages are about, if they agree
         about = [item.source.split(".")[1] for query in (reading["search"] or [text[:400]]) for item in documentation.search(query, k=4)
@@ -238,7 +256,9 @@ def lookup(reading, text):
         key = (item.source, item.section, item.text[:80])
         if key not in taken and item.section not in _SKIPPED:
             taken.add(key)
-            found.append(f"[{item.source}, {item.section}] {item.text[:2800 if item.section == "Methods" else 1400]}")
+            text = re.sub(r"(?m)^\s*(?::(?:link|link-type|img-\w+|gutter|class-\w+):.*|\.\. grid::.*)\n", "", item.text)   # layout only
+            text = re.sub(r"(?m)^\s*\.\. grid-item-card::", "-", text)
+            found.append(f"[{item.source}, {item.section}] {text[:2800 if item.section == "Methods" else 1400]}")
 
     wanted = ("Summary", "Methods", "Parameters", "Examples") if reading["kind"] == "code" else ("Summary", "Methods", "Parameters")
     for source in classes:
@@ -269,11 +289,15 @@ def lookup(reading, text):
     return text
 
 
-def note(reading, facts):
-    """What the model reads with the message."""
+def note(reading, facts, work=False):
+    """What the model reads with the message; ``work`` says that the chat has datasets, documents or results."""
+    if reading["kind"] == "data":
+        return f"[PAMI note: {_MISSING}\nEnd of the note]\n\n"
     parts = "\n".join(f"- {part}" for part in reading["parts"])
     return (f"[PAMI note: how this message was read. It is of the kind {reading['kind']}: {KINDS[reading['kind']]}."
             + (f"\nThe answer must contain:\n{parts}" if parts else "") + f"\n{_HOW[reading['kind']]}"
+            + ("\nIf the message is about a dataset, a document or a result of this chat after all, this note is mistaken: use the "
+               "tools for them, and take every number from them." if work else "")
             + (f"\nFacts from the documentation of PAMI:\n{facts}" if facts else "") + "\nEnd of the note]\n\n")
 
 

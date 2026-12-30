@@ -104,7 +104,8 @@ def _package():
     kinds = sorted({path.name for family in FAMILIES for path in (_ROOT / family).glob("*")
                     if path.is_dir() and not path.name.startswith(("_", "."))})
     names = ("The path of every algorithm is PAMI.<family>.<kind>.<algorithm>, such as PAMI.frequentPattern.basic.FPGrowth, and the class "
-             "has the name of its module. The names of the packages are written in camelCase. The kinds of modules are "
+             "has the name of its module. The names of the packages are written in camelCase. The categories (kinds) of modules by the "
+             "type of the patterns that they find are "
              + ", ".join(kinds) + ": basic finds all patterns, closed, maximal and topk find these patterns, cuda runs on GPUs and pyspark "
              "on Spark clusters. The families are " + ", ".join(FAMILIES) + ".")
     return [Passage("package:PAMI", "Package", text), Passage("package:PAMI", "Structure", names)]
