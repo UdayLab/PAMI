@@ -15,6 +15,12 @@ For 34 of the 47 families, the agent also checks the result exactly: it proves t
 
 ![Overview: five ways to work, 158 algorithms for nine kinds of data and tasks, the results, and the optional language model](images/pamiOverview.jpg)
 
+## Architecture
+
+Four layers lead from the data to an answer. You can enter at any of the ways at the top: with a question in plain words, or with Python code that calls an algorithm directly.
+
+![Architecture of PAMI in four layers. 1: ways to use it, the browser, the chat, the agent, other AI programs and Python code. 2: Agent-AI, which understands, plans, asks for approval, mines, certifies and explains, with a language model that only advises. 3: the library with 158 algorithms in 47 pattern families, on CPU, GPU and Spark. 4: the data, from files, DataFrames and company databases.](images/pamiArchitecture.jpg)
+
 ## Installation
 
 PAMI needs [Python](https://www.python.org/downloads/) 3.10 or later, on Windows, macOS or Linux. New to Python? The [setup guide](tutorial/setup.md) shows every step.

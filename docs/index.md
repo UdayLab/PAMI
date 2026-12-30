@@ -203,6 +203,12 @@ PAMI is a free Python library with 158 algorithms that find what occurs together
 
 </div>
 
+## How PAMI is built
+
+![Architecture of PAMI in four layers. 1: ways to use it, the browser, the chat, the agent, other AI programs and Python code. 2: Agent-AI, which understands, plans, asks for approval, mines, certifies and explains, with a language model that only advises. 3: the library with 158 algorithms in 47 pattern families, on CPU, GPU and Spark. 4: the data, from files, DataFrames and company databases.](img/readme/pamiArchitecture.jpg)
+
+The [framework of the agent](agent/framework.md) explains the second layer step by step.
+
 ## See a conversation
 
 <div class="pami-wide" markdown>
