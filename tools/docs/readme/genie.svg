@@ -1,0 +1,109 @@
+<svg class="abs" style="left:0;top:0" width="1280" height="720" viewBox="0 0 1280 720" fill="none">
+<defs>
+<linearGradient id="coat" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#c3d2f7"/></linearGradient>
+<linearGradient id="skin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f3c199"/><stop offset="1" stop-color="#dc9c6d"/></linearGradient>
+<linearGradient id="disk" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#18b6f2"/><stop offset=".45" stop-color="#6fe9ff"/><stop offset="1" stop-color="#1c62e8"/></linearGradient>
+<radialGradient id="shell" cx=".35" cy=".25" r=".95"><stop stop-color="#ffffff"/><stop offset=".6" stop-color="#e9eeff"/><stop offset="1" stop-color="#9fb0e8"/></radialGradient>
+<linearGradient id="cape" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7a2cf0"/><stop offset="1" stop-color="#3a0f96"/></linearGradient>
+<linearGradient id="lining" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff4fa8"/><stop offset="1" stop-color="#b3167a"/></linearGradient>
+<linearGradient id="suit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#34318f"/><stop offset="1" stop-color="#15124d"/></linearGradient>
+<linearGradient id="smoke" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#34318f"/><stop offset=".4" stop-color="#7c5cff"/><stop offset="1" stop-color="#5ee7ff"/></linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe89a"/><stop offset=".5" stop-color="#ffc02e"/><stop offset="1" stop-color="#d98508"/></linearGradient>
+<linearGradient id="beam" x1="0" y1="1" x2="0" y2="0"><stop stop-color="#7df3ff" stop-opacity=".75"/><stop offset="1" stop-color="#ffe27a" stop-opacity=".12"/></linearGradient>
+<radialGradient id="bulb" cx=".5" cy=".45" r=".6"><stop stop-color="#fffbe0"/><stop offset=".6" stop-color="#ffe06a"/><stop offset="1" stop-color="#ffb51f"/></radialGradient>
+<radialGradient id="halo"><stop stop-color="#ffe27a" stop-opacity=".75"/><stop offset="1" stop-color="#ffe27a" stop-opacity="0"/></radialGradient>
+<filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+
+<!-- the data scientist -->
+<g stroke-linecap="round" stroke-linejoin="round">
+<ellipse cx="236" cy="590" rx="140" ry="14" fill="#050a35" fill-opacity=".45"/>
+<path d="M196 520L192 566M268 520L274 566" stroke="#27327f" stroke-width="42"/>
+<path d="M168 590h42M264 590h42" stroke="#10163f" stroke-width="18"/>
+<path d="M150 420q4-46 52-52h66q48 6 52 52l10 134q-94 18-188 0z" fill="url(#coat)"/>
+<path d="M208 368l28 62 28-62z" fill="#2f6bff"/><path d="M208 368l-16 20 34 60 10-18zM264 368l16 20-34 60-10-18z" fill="#fff" stroke="#a9bbec" stroke-width="2"/>
+<path d="M236 448v112" stroke="#a9bbec" stroke-width="3"/>
+<g><rect x="164" y="462" width="52" height="42" rx="6" fill="#17145e"/><path d="M174 496v-10M186 496v-18M198 496v-14M208 496v-24" stroke="#6fe9ff" stroke-width="5"/></g>
+<rect x="219" y="340" width="34" height="44" rx="15" fill="#dc9c6d"/>
+<circle cx="165" cy="292" r="12" fill="#e5a878"/><circle cx="307" cy="292" r="12" fill="#e5a878"/>
+<path d="M168 280q0-66 68-66t68 66v18q0 62-68 62t-68-62z" fill="url(#skin)"/>
+<path d="M162 284q-14-84 70-92 40-6 60 16 32 14 18 76-10-30-28-42-50 14-94-4-18 18-26 46z" fill="#33204d"/>
+<path d="M196 214q30-14 58-8" stroke="#5a3d80" stroke-width="6"/>
+<g stroke="#17145e" stroke-width="5"><circle cx="214" cy="292" r="21" fill="#fff" fill-opacity=".35"/><circle cx="266" cy="292" r="21" fill="#fff" fill-opacity=".35"/><path d="M235 290q5-5 10 0"/></g>
+<circle cx="220" cy="293" r="6.500" fill="#17145e"/><circle cx="272" cy="293" r="6.500" fill="#17145e"/><circle cx="222" cy="290" r="2" fill="#fff"/><circle cx="274" cy="290" r="2" fill="#fff"/>
+<path d="M202 262q12-8 24-2M256 260q12-6 24 2" stroke="#33204d" stroke-width="5"/>
+<path d="M218 326q24 24 48-2-24 6-48 2z" fill="#fff" stroke="#a04a3c" stroke-width="3"/><path d="M243 302q5 7-2 9" stroke="#b97748" stroke-width="3"/>
+</g>
+
+<!-- knowledge rises from the disk -->
+<circle cx="500" cy="268" r="92" fill="url(#halo)"/>
+<path d="M430 418Q470 380 482 318h36q12 62 52 100z" fill="url(#beam)"/>
+<g stroke="#fff3b0" stroke-width="4" stroke-linecap="round" filter="url(#glow)"><path d="M560 396c-30 20-116 14-110-8s96-12 88-32-66-14-62-26"/></g>
+<g fill="#7df3ff"><circle cx="446" cy="372" r="4"/><circle cx="556" cy="352" r="5"/><circle cx="470" cy="344" r="3"/><circle cx="532" cy="334" r="3.500"/><circle cx="578" cy="378" r="3"/></g>
+
+<!-- the database, with the data scientist's hands -->
+<g>
+<path d="M318 418Q372 452 414 452" stroke="#c3d2f7" stroke-width="42" stroke-linecap="round"/>
+<path d="M412 420v112a88 25 0 0 0 176 0V420z" fill="url(#disk)"/>
+<path d="M412 458a88 25 0 0 0 176 0M412 496a88 25 0 0 0 176 0" stroke="#0f3fae" stroke-width="5"/>
+<ellipse cx="500" cy="420" rx="88" ry="25" fill="#c9f8ff" stroke="#0f3fae" stroke-width="3"/>
+<g fill="#fff"><circle cx="560" cy="462" r="5"/><circle cx="560" cy="500" r="5"/><circle cx="560" cy="536" r="5"/></g>
+<g stroke="#0f3fae" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"><path d="M440 486h40M440 524h56"/></g>
+<path d="M306 446Q330 556 428 556" stroke="url(#coat)" stroke-width="44" stroke-linecap="round"/>
+<path d="M306 446Q330 556 428 556" stroke="#a9bbec" stroke-width="2" transform="translate(-3 -21)" stroke-opacity=".7"/>
+<g fill="url(#skin)" stroke="#b97748" stroke-width="2.500">
+<path d="M428 540q36-10 66 8 14 10 2 18-34 16-66 8z"/>
+<path d="M404 434q14-10 26 0l14 14q6 10-6 14-20 10-36 4z"/></g>
+<path d="M470 548l22 8M464 558l24 5M424 446l12 10" stroke="#b97748" stroke-width="2.500" stroke-linecap="round"/>
+</g>
+
+<!-- the motion of the wand: it turns around the disk -->
+<g filter="url(#glow)" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"><path d="M604 436A116 38 0 0 1 392 434" stroke="#ff9bf0"/><path d="M388 408A116 38 0 0 1 470 380" stroke="#ffe27a"/>
+<path d="M408 446l-17-13-8 20" stroke="#ff9bf0"/><path d="M455 370l17 10-13 15" stroke="#ffe27a"/></g>
+
+<!-- the genie: lamp, tail, cape, body -->
+<g stroke-linejoin="round" stroke-linecap="round">
+<ellipse cx="948" cy="592" rx="120" ry="12" fill="#050a35" fill-opacity=".45"/>
+<path d="M850 454q-20 60 40 74 74 12 60 34 20-2 22-18 4-34-34-52-22-10 6-40z" fill="url(#smoke)" filter="url(#glow)"/>
+<g stroke="#a8620a" stroke-width="3"><path d="M1016 556q44-14 44 8t-44 12" stroke="url(#gold)" stroke-width="10"/><path d="M880 560q-34-4-52-24 34-6 62 14z" fill="url(#gold)"/>
+<path d="M874 556q78-24 152 0-4 28-46 34h-58q-42-6-48-34z" fill="url(#gold)"/><path d="M914 596l10-12h50l10 12z" fill="url(#gold)"/><path d="M922 550q28-16 56 0z" fill="url(#gold)"/></g>
+<path d="M800 372q-34 90-20 146 40-22 60-6 30-26 56 0 34-24 58 4 26-18 56 2-2-90-36-150z" fill="url(#lining)"/>
+<path d="M940 366q66 26 78 158-28-20-58-6 6-76-34-132zM812 366q-44 40-40 154 22-14 44-6-6-70 22-128z" fill="url(#cape)"/>
+<path d="M812 388q-4 72 28 98 36 16 72 0 34-26 30-98-64-34-130 0z" fill="url(#suit)"/>
+<path d="M850 380l26 52 28-52z" fill="#fff"/><path d="M850 380l-8 14 33 42M904 380l8 14-35 42" stroke="#6f69e0" stroke-width="4"/>
+<g fill="#ffd54f"><circle cx="876" cy="410" r="3.500"/></g>
+<text x="874" y="473" text-anchor="middle" font-size="37" font-weight="900" letter-spacing="2" fill="#ffd54f">KDD</text>
+<path d="M816 480q60 30 122 0l-4 18q-58 24-114 0z" fill="url(#gold)"/>
+<path d="M934 400q62 10 56 64t-52 22" stroke="#15124d" stroke-width="38"/><path d="M934 400q62 10 56 64t-52 22" stroke="#2f2c86" stroke-width="32"/>
+<circle cx="934" cy="484" r="19" fill="url(#shell)" stroke="#8fa0de" stroke-width="2"/><!-- head and hat -->
+<path d="M830 378l-28-32 40 12h72l40-12-28 32-49 14z" fill="#5a1fc4" stroke="#7a74ff" stroke-width="2"/><rect x="856" y="350" width="44" height="32" rx="8" fill="#17145e"/><path d="M858 366h40" stroke="#5ff1ff" stroke-width="4"/>
+<rect x="790" y="256" width="24" height="60" rx="12" fill="#35a7ff"/><rect x="942" y="256" width="24" height="60" rx="12" fill="#35a7ff"/>
+<rect x="802" y="222" width="152" height="138" rx="58" fill="url(#shell)"/>
+<rect x="818" y="252" width="120" height="82" rx="36" fill="#0b0a36" stroke="#5b7bff" stroke-width="4"/>
+<g stroke="#5ff1ff" stroke-width="8" filter="url(#glow)"><path d="M838 294q12-18 24 0M894 294q12-18 24 0"/><path d="M866 310q12 12 24 0" stroke-width="6"/></g>
+<path d="M786 232q92 34 184 0-4-18-34-20H822q-32 2-36 20z" fill="#1b1660" stroke="#7a74ff" stroke-width="3"/>
+<g transform="rotate(5 878 190)"><path d="M826 214l-10-82q62-22 124 0l-10 82q-52 16-104 0z" fill="url(#suit)" stroke="#7a74ff" stroke-width="3"/><path d="M826 214l-3-24q55 18 110 0l-3 24q-52 16-104 0z" fill="#ff3fa4"/>
+<path d="M878 144l6 14 15 1-12 10 4 15-13-8-13 8 4-15-12-10 15-1z" fill="#ffd54f"/></g>
+<path d="M877 390l-26-14v28zM877 390l26-14v28z" fill="#ff3fa4" stroke="#a5136b" stroke-width="2"/><circle cx="877" cy="390" r="6" fill="#ffd1ea"/>
+<!-- the arm with the wand -->
+<path d="M822 404Q770 440 728 384" stroke="#15124d" stroke-width="40"/><path d="M822 404Q770 440 728 384" stroke="#2f2c86" stroke-width="34"/>
+<path d="M731 389l8 11" stroke="#fff" stroke-width="37" stroke-linecap="butt"/>
+</g>
+<g transform="translate(568 412) rotate(-17)">
+<rect x="0" y="-17" width="216" height="34" rx="10" fill="#17123f" stroke="#a9a4ff" stroke-width="2.500"/><rect x="0" y="-17" width="26" height="34" rx="8" fill="#fff"/><rect x="190" y="-17" width="26" height="34" rx="8" fill="#fff"/>
+<text x="86" y="10" text-anchor="middle" font-size="29" font-weight="900" letter-spacing="3" fill="#ffe27a">PAMI</text>
+</g>
+<g><circle cx="722" cy="368" r="25" fill="url(#shell)" stroke="#8fa0de" stroke-width="2.500"/><path d="M706 360q14-7 28-1M706 370q14-6 28 0M709 380q12-4 22 0" stroke="#8fa0de" stroke-width="3" stroke-linecap="round"/></g>
+<path d="M566 412l7-24 7 24 24 7-24 7-7 24-7-24-24-7z" fill="#fff" filter="url(#glow)" transform="translate(-6 -6)"/>
+
+<!-- the bulb of knowledge: its filament is a pattern lattice -->
+<g filter="url(#glow)"><path d="M500 206a54 54 0 0 0-32 97c9 8 12 14 12 22h40c0-8 3-14 12-22a54 54 0 0 0-32-97z" fill="url(#bulb)" stroke="#fff6cf" stroke-width="3"/></g>
+<g stroke="#8a4b00" stroke-width="3"><path d="M500 228l-26 26M500 228l26 26M500 228v26M474 254l26 28M526 254l-26 28M500 254v28"/></g><g fill="#8a4b00"><circle cx="500" cy="228" r="6"/><circle cx="474" cy="254" r="6"/><circle cx="500" cy="254" r="6"/><circle cx="526" cy="254" r="6"/><circle cx="500" cy="282" r="6"/></g>
+<path d="M482 330h36M484 338h32M490 346h20" stroke="#dfe6ff" stroke-width="6" stroke-linecap="round"/>
+<g stroke="#ffe27a" stroke-width="5" stroke-linecap="round"><path d="M430 214l-14-10M570 214l14-10M580 260h18M434 304l-14 8M566 304l14 8"/></g>
+<text x="322" y="268" font-size="19" font-weight="900" fill="#ffe27a">Knowledge</text>
+
+<!-- the genie asks the data scientist -->
+<g><path d="M630 206h134a22 22 0 0 1 22 22v28l24 26-40 10H630a22 22 0 0 1-22-22v-42a22 22 0 0 1 22-22z" fill="#fff" stroke="#b9a0ff" stroke-width="3" stroke-linejoin="round" filter="url(#glow)"/>
+<text x="697" y="242" text-anchor="middle" font-size="26" font-weight="900" fill="#17145e">What is</text><text x="697" y="274" text-anchor="middle" font-size="26" font-weight="900" fill="#7a2cf0">your wish?</text></g>
+</svg>

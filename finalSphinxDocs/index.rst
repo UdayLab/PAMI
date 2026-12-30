@@ -17,7 +17,7 @@ PAMI: Pattern Mining in Python
 
    </div>
 
-.. image:: ../images/pamiBanner.jpg
+.. image:: ../images/banner_v2.jpg
    :width: 100%
    :alt: PAMI Agent-AI: pattern mining in Python
 

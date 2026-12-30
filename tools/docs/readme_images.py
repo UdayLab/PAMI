@@ -1,6 +1,7 @@
 """Render the images of the README from the templates in tools/docs/readme.
 
-* ``pamiBanner.jpg``: the banner; the screens of the robot show the patterns of the quick start, mined by PAMI;
+* ``banner_v2.jpg``: the banner; a robot genie draws knowledge from the database of a data scientist with the wand PAMI;
+* ``pamiBanner.jpg``: the former banner; the screens of the robot show the patterns of the quick start, mined by PAMI;
 * ``pamiAgent.gif``: a recorded run of PAMI.agent (``readme/demo.json``) on the database Retail;
 * ``pamiSteps.jpg``: the steps of the agent, with the numbers of that run;
 * ``pamiOverview.jpg``: the overview, with the numbers of the registry;
@@ -263,6 +264,7 @@ def still(name, browser):
     size = int(re.search(r"\((\d+) transactions\)", demo["plan"]).group(1))
     template, values = {
         "pamiBanner.jpg": ("banner", lambda: {**numbers(), "ROBOT": robot()}),
+        "banner_v2.jpg": ("banner_v2", lambda: {**numbers(), "GENIE": (TEMPLATES / "genie.svg").read_text(encoding="utf-8")}),
         "pamiSteps.jpg": ("steps", lambda: {"PATTERNS": run.group(1), "SECONDS": f"{float(run.group(2)):.2f}",
                                             "TRANSACTIONS": f"{size:,}"}),
         "pamiOverview.jpg": ("overview", numbers),
@@ -307,7 +309,7 @@ def writeAnimation(browser, pages, height, path):
                    duration=[round(1000 * seconds) for _, seconds in shots])
 
 
-STILLS = ["pamiBanner.jpg", "pamiSteps.jpg", "pamiOverview.jpg", "pamiQuestions.jpg"]
+STILLS = ["banner_v2.jpg", "pamiBanner.jpg", "pamiSteps.jpg", "pamiOverview.jpg", "pamiQuestions.jpg"]
 ANIMATIONS = ["pamiAgent.gif", "pamiMining.gif", "pamiQuickStart.gif", "pamiChat.gif"]
 
 
