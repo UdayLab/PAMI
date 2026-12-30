@@ -3,6 +3,7 @@
 * ``pamiBanner.jpg``: the banner; the screens of the robot show the patterns of the quick start, mined by PAMI;
 * ``pamiAgent.gif``: a recorded run of PAMI.agent (``readme/demo.json``) on the database Retail;
 * ``pamiSteps.jpg``: the steps of the agent, with the numbers of that run;
+* ``pamiArchitecture.jpg``: the layers of PAMI, from the interfaces to the data;
 * ``pamiOverview.jpg``: the overview, with the numbers of the registry;
 * ``pamiMining.gif``: pattern mining on the receipts of the quick start, compared with the result of PAMI;
 * ``pamiQuickStart.gif``: the quick start of the README and its real output;
@@ -73,6 +74,13 @@ def numbers():
             "KINDS": "\n".join(f'<div class="card white kind"><i class="{color}">{kinds[kind]}</i><div><b>{title}</b>{text}'
                                '</div></div>' for (kind, (title, text)), color in zip(KINDS.items(), COLORS)),
             "BACKENDS": " &middot; ".join(f"<b>{backends[name]}</b> {text}" for name, text in BACKENDS.items())}
+
+
+def families():
+    """The number of families of every kind of database."""
+    from PAMI._families import FAMILIES
+
+    return Counter(kind for _, kind, _ in FAMILIES.values())
 
 
 def supports():
@@ -266,8 +274,9 @@ def still(name, browser):
         "pamiSteps.jpg": ("steps", lambda: {"PATTERNS": run.group(1), "SECONDS": f"{float(run.group(2)):.2f}",
                                             "TRANSACTIONS": f"{size:,}"}),
         "pamiOverview.jpg": ("overview", numbers),
+        "pamiArchitecture.jpg": ("architecture", lambda: {**numbers(), **families()}),
         "pamiQuestions.jpg": ("questions", dict)}[name]
-    tab = browser.new_page(viewport={"width": 1280, "height": 100}, device_scale_factor=2)
+    tab = browser.new_page(viewport={"width": 1600 if template == "architecture" else 1280, "height": 100}, device_scale_factor=2)
     tab.set_content(fill(template, values()))
     tab.screenshot(path=ROOT / "images" / name, full_page=True, type="jpeg", quality=90)
 
@@ -307,7 +316,7 @@ def writeAnimation(browser, pages, height, path):
                    duration=[round(1000 * seconds) for _, seconds in shots])
 
 
-STILLS = ["pamiBanner.jpg", "pamiSteps.jpg", "pamiOverview.jpg", "pamiQuestions.jpg"]
+STILLS = ["pamiBanner.jpg", "pamiSteps.jpg", "pamiOverview.jpg", "pamiQuestions.jpg", "pamiArchitecture.jpg"]
 ANIMATIONS = ["pamiAgent.gif", "pamiMining.gif", "pamiQuickStart.gif", "pamiChat.gif"]
 
 
