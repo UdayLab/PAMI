@@ -120,7 +120,7 @@ class cudaEclatGCT(_TabularPatternMiner):
 
     An equivalence class is the set of the patterns of a level that share all items but the last. The items of a
     pattern are kept sorted as strings (so that ``'10'`` precedes ``'2'``), the keys of :meth:`getPatterns` are
-    strings of the items in ascending string order separated by a space, and the values are the supports (int).
+    strings of the items in ascending string order separated by a tab, and the values are the supports (int).
     The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported with the
     module, so that the module cannot be imported without a GPU).
 
@@ -132,7 +132,7 @@ class cudaEclatGCT(_TabularPatternMiner):
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
-    *Output.* :meth:`getPatterns` maps each pattern (str, the items in ascending string order, separated by a space)
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items in ascending string order, separated by a tab)
     to the support of the pattern (int).
 
     How it works
@@ -355,7 +355,7 @@ class cudaEclatGCT(_TabularPatternMiner):
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
-        data = [[pattern, int(support)] for pattern, support in self._finalPatterns.items()]
+        data = [[pattern.replace("\t", " "), int(support)] for pattern, support in self._finalPatterns.items()]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
@@ -373,7 +373,7 @@ class cudaEclatGCT(_TabularPatternMiner):
             return
         with open(outFile, 'w') as writer:
             for pattern, support in self._finalPatterns.items():
-                writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
+                writer.write("%s:%s\n" % (pattern, int(support)))
 
     def eclat(self, basePattern, final, vb_data, idx2item, item2idx):
         """
@@ -408,7 +408,7 @@ class cudaEclatGCT(_TabularPatternMiner):
                     support = int(_gpuarray.sum(total, dtype=np.uint32).get())
                     if support >= self._minSup:
                         newBasePattern.append(tuple(unionOfKey))
-                        final[" ".join(unionOfKey)] = support
+                        final["\t".join(unionOfKey)] = support
 
         if len(newBasePattern) > 0:
             self.eclat(newBasePattern, final, vb_data, idx2item, item2idx)

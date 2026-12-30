@@ -137,8 +137,12 @@ def _valued(line, sep):
 
 
 def _timed(line, sep):
-    """``times:items:values``; the item of a time section is ``(time,item)``."""
+    """``times:items:values``; the item of a time section is ``(time,item)``. A single time holds for the whole line."""
     times, items, numbers = (_split(part, sep) for part in line.split(":")[:3])
+    if len(times) == 1:
+        times = times * len(items)
+    if not len(times) == len(items) == len(numbers):
+        raise Unsupported("a line has not one time and one value per item")
     events = _once([f"({t},{item})" for t, item in zip(times, items)])
     return {event: float(value) for event, value in zip(events, numbers)}
 

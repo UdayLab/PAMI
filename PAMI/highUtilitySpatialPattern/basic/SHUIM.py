@@ -212,7 +212,7 @@ class _Dataset:
         :rtype: Transaction
         """
         trans_list = line.strip().split(':')
-        transactionUtility = int(trans_list[1])
+        transactionUtility = _dbIO.wholeUtility(trans_list[1])
         itemsString = trans_list[0].strip().split(self.sep)
         utilityString = trans_list[2].strip().split(self.sep)
         pmuString = trans_list[3].strip().split(self.sep)
@@ -228,8 +228,8 @@ class _Dataset:
             if item_int > self.maxItem:
                 self.maxItem = item_int
             items.append(item_int)
-            utilities.append(int(utilityString[idx]))
-            pmus.append(int(pmuString[idx]))
+            utilities.append(_dbIO.wholeUtility(utilityString[idx]))
+            pmus.append(_dbIO.wholeUtility(pmuString[idx]))
         return _Transaction(items, utilities, transactionUtility, pmus)
 
     def getMaxItem(self) -> int:

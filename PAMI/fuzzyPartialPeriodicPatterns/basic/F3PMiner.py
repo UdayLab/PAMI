@@ -133,6 +133,7 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
         Input database: the name or URL of a file, or a data frame. Each line of a text file is one transaction (a
         period of the series), written ``times:labels:degrees``: the time of every event, the fuzzy item of every
         event (``item.region``) and its membership degree, each list separated by ``sep`` and in the same order.
+        A single time, as in ``2:a.L<sep>b.H:0.4<sep>0.7``, holds for every event of the line.
         Every event becomes the label ``(time,item.region)``. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and
         ``fuzzyValues`` (lists of degrees).
     minSup : int, float or str
@@ -379,7 +380,7 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
                     items = [x for x in parts[1].strip().split(self._sep) if x]
                     quantities = [float(x) for x in parts[2].strip().split(self._sep) if x]
                     self._ts.append(times)
-                    self._transactions.append(["(" + t + "," + i + ")" for t, i in zip(times, items)])
+                    self._transactions.append(["(" + t + "," + i + ")" for t, i in zip(_dbIO.timesOfItems(times, items), items)])
                     self._fuzzyValues.append(quantities)
             else:
                 try:
@@ -399,10 +400,7 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
                             _time = [x for x in times if x]
                             items = [x for x in items if x]
                             quantities = [float(x) for x in quantities if x]
-                            tempList = []
-                            for k in range(len(_time)):
-                                ite = "(" + _time[k] + "," + items[k] + ")"
-                                tempList.append(ite)
+                            tempList = ["(" + t + "," + i + ")" for t, i in zip(_dbIO.timesOfItems(_time, items), items)]
                             self._ts.append([x for x in times])
                             self._transactions.append([x for x in tempList])
                             self._fuzzyValues.append([x for x in quantities])

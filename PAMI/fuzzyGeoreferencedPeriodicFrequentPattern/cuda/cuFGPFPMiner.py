@@ -135,9 +135,9 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Two items are neighbours if one is listed in the neighbourhood of the other. The fuzzy items of a pattern are kept
+    Two items are neighbours only if each lists the other in the neighbourhood file. The fuzzy items of a pattern are kept
     in ascending order of their labels, and a fuzzy item follows the others only if its item (the label without the
-    region) is in the neighbourhood of the item of every fuzzy item before it; with a symmetric neighbourhood every two
+    region) is in the neighbourhood of the item of every fuzzy item before it; hence every two
     items of a pattern are neighbours. Since an item is not its own neighbour, a pattern never contains two regions of
     one item. Patterns of one fuzzy item need no neighbour.
 
@@ -548,6 +548,9 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         self._mapNeighbours()
         # an item is never its own neighbour
         self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
+        # a pair of neighbours is listed from both sides, as in the miner on the CPU
+        self._mapItemNeighbours = {item: {y for y in near if item in self._mapItemNeighbours.get(y, ())}
+                                   for item, near in self._mapItemNeighbours.items()}
         self._dbLen = len(self._transactions)
         self._finalPatterns = {}
         minSup = self._convert(self._minSup)

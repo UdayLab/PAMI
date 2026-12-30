@@ -325,10 +325,10 @@ class GPUEFIM(_TabularPatternMiner):
                 
                 # Parse and process the line
                 line = [x.split(self._sep) for x in line]
-                weight = int(line[1][0])
+                weight = _dbIO.wholeUtility(line[1][0])
 
                 # Update file data with the parsed items
-                file_data.append([line[0], [int(x) for x in line[2]]])
+                file_data.append([line[0], [_dbIO.wholeUtility(x) for x in line[2]]])
 
                 for k in line[0]:
                     if k not in twu:
@@ -525,7 +525,7 @@ class GPUEFIM(_TabularPatternMiner):
             return
         with open(outFile, 'w') as f:
             for key, value in self._patterns.items():
-                joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
+                joined = "\t".join(key) + " #UTIL: " + str(value) + "\n"
                 f.write(joined)
 
     def getPatternsAsDataFrame(self):

@@ -425,12 +425,24 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
         items = (items,) if isinstance(items, str) else tuple(map(str, items))
         if items in patterns:                                  # such as ("a",) and "a", or (1,) and ("1",)
             repeated.append(items)
-        patterns[items] = list(values) if isinstance(values, (list, tuple)) else [values]
+        patterns[items] = _numbers(values)
     header, records = definitions.read(entry, database, sep)
     found = certify(patterns, definitions.model(entry, header, records, parameters, sep, patterns), seconds)
     if repeated:
         found.update(status="refuted", extra=sorted({*found["extra"], *(tuple(sorted(map(str, items))) for items in repeated)}))
     return found
+
+
+def _numbers(values):
+    """The measures of a pattern as a list. Some algorithms return them as text, such as ``"4.0"`` or ``"5 : 0.6"``;
+    a text that holds anything but numbers stays as it is, and is refuted."""
+    out = []
+    for value in values if isinstance(values, (list, tuple)) else [values]:
+        try:
+            out += [float(part) for part in value.split(":")] if isinstance(value, str) else [value]
+        except ValueError:
+            out.append(value)
+    return out
 
 
 def _differ(found, expected, tolerance, omitted):

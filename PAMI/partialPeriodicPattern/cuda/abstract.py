@@ -61,7 +61,7 @@ class _partialPeriodicPatterns(_TabularPatternMiner):
     _resultsTitle = 'Total number of Partial Periodic Patterns'
     _runtimeTitle = 'Total ExecutionTime in s'
     _frameColumns = ('Patterns', 'periodicSupport')
-    _textStyle = 'tabbed'
+    _textStyle = 'key'
 
     @_renamedParameters('periodicSupport', 'period')
     def __init__(self, iFile, minPS, maxPer, sep='\t'):

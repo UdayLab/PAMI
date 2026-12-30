@@ -151,7 +151,7 @@ class cudaAprioriTID(_TabularPatternMiner):
     :math:`tid(X \cup Y) = tid(X) \cap tid(Y)`; the number 0 is reserved for padding. A candidate is a pattern
     whose support the algorithm computes and compares with minSup.
 
-    The keys of :meth:`getPatterns` are strings of the items separated by a space, the integer items first in
+    The keys of :meth:`getPatterns` are strings of the items separated by a tab, the integer items first in
     ascending numeric order and then the other items in ascending string order. The class requires an NVIDIA GPU
     with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported with the module, so that the module
     cannot be imported without a GPU).
@@ -377,7 +377,7 @@ class cudaAprioriTID(_TabularPatternMiner):
         Returns
         -------
         dict
-            Maps each pattern (str, the items separated by a space, integer items first in ascending numeric order) to the support of the pattern (int).
+            Maps each pattern (str, the items separated by a tab, integer items first in ascending numeric order) to the support of the pattern (int).
         """
         return self._patterns
 
@@ -397,7 +397,7 @@ class cudaAprioriTID(_TabularPatternMiner):
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
-        data = [[pattern, int(support)] for pattern, support in self._patterns.items()]
+        data = [[pattern.replace("\t", " "), int(support)] for pattern, support in self._patterns.items()]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
@@ -415,7 +415,7 @@ class cudaAprioriTID(_TabularPatternMiner):
             return
         with open(outFile, 'w') as writer:
             for pattern, support in self._patterns.items():
-                writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
+                writer.write("%s:%s\n" % (pattern, int(support)))
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
@@ -531,7 +531,7 @@ class cudaAprioriTID(_TabularPatternMiner):
                 newResult = list(filter(lambda x: x > 0, newResult))
                 if len(newResult) >= self._minSup:
                     data[union] = newResult
-                    final[" ".join(union)] = len(newResult)
+                    final["\t".join(union)] = len(newResult)
 
 
         self.__time = time.time() - startTime
