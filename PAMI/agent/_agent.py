@@ -33,7 +33,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PAMI import constraints
+from PAMI import _transactionRules, constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
 from PAMI.agent import (_certify, _conditions, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
@@ -1310,12 +1310,6 @@ class PAMIAgent:
                 "profiler", "profile", {"database": str(database), "kind": "graph",
                                         "reason": f"{family} reads graph databases"}, profileOf)
             separator = profileOf["separator"]
-        # the transactions as the miners of the family count them: a transactional miner counts a blank line
-        counted = _profile.countedAs(profileOf, databaseKind, output)
-        if counted is not profileOf:
-            profileOf = counted
-            profileEntry = experiment.ledger.record("profiler", "profile", {"database": str(database),
-                                                                            "countedAs": databaseKind}, profileOf)
         if profileOf.get("blankLinesNote"):
             experiment.ledger.record("profiler", "blankLines", {"kind": databaseKind},
                                      {"blankLines": profileOf["blankLines"], "note": profileOf["blankLinesNote"],
@@ -1325,6 +1319,10 @@ class PAMIAgent:
             return self._stop(experiment, "REQUIRES_USER_INPUT",
                               f"{family} reads {databaseKind} databases, but the database looks "
                               f"{profileOf['kind']}; give kind= if the profile is wrong", spec=spec)
+        try:
+            _transactionRules.checkRepeated(database, separator, family, output == "binary")
+        except _transactionRules.RepeatedItemError as error:
+            return self._stop(experiment, "REQUIRES_USER_INPUT", f"{error}\nCorrect the database first.", spec=spec)
         candidates = compatible(family, output, self.policy.backends)
         if not candidates:
             return self._stop(experiment, "REQUIRES_USER_INPUT",

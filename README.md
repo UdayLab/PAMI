@@ -677,6 +677,15 @@ In a text file, each line is one transaction, and its items are separated by one
 | Transactions with a time (a whole number first) | `1,bread,milk` |
 | Transactions with values (items : total : value of each item) | `bread,milk:5:2,3` |
 
+The main rules are:
+
+- An item occurs only once in a line; otherwise PAMI stops and shows the line. Only sequences may repeat an item.
+- An empty line is allowed, but PAMI skips it, does not count it, and gives a warning.
+- A time is a whole number that starts at 1, not a date.
+- Values, degrees and probabilities stand in the same order as the items, one for each item.
+
+The [rules for creating a database](https://udaylab.github.io/PAMI/data/rules.html) explain every type with examples: transactional, temporal, utility, fuzzy, uncertain, geo-referenced, sequence and graph.
+
 Files in xlsx, parquet, feather, json and jsonl format and pandas data frames are read too. The [guide to databases](finalSphinxDocs/user_guide/databases.rst) describes every format, and [ready-made datasets](docs/data/datasets.md) can be loaded by name.
 
 ## Everyday tasks

@@ -285,7 +285,7 @@ class efimParallel(_ab._utilityPatterns):
         # the columns of a DataFrame are looked up by name, as EFIM looks them up
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'efimParallel', 'utility', _dbIO.UTILITY),
                                 self._sep) as f:
-            for line in _dbIO.utilityLines(f, self._sep):
+            for line in f:
                 if not line.strip():
                     continue
                 line = line.strip().split(":")

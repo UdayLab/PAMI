@@ -3,6 +3,11 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - `certifyResult` accepts the result of `getPatterns()` whose keys join the items by tabs; it took such a key for one item and refuted a correct result.
+  - **Rules for creating a database.** A new page of the website explains, with tested examples, the rules for every type of database: transactional, temporal, utility, fuzzy, uncertain, geo-referenced, sequence and graph, and the files of weights, minimum supports and neighbours. The manual and the README state the same rules.
+  - **One rule for empty transactions and for repeated items, in every algorithm (changes results).**
+    - A transaction without items is not a transaction: an empty line, a line that holds only a timestamp, an empty row of a data frame or a row of zeros of a binary matrix. Every miner skips it, does not count it in the size of the database, and gives a `PAMI.EmptyTransactionWarning`. The transactional miners counted empty lines, so that a `minSup` given as a proportion was larger, and the temporal miners used the timestamps of such lines. To count them, fill them with an imaginary item and remove its patterns. The checker, the profile, the statistics, lift and leverage follow the same rule.
+    - An item that occurs more than once in a transaction raises a `PAMI.RepeatedItemError`, which shows the numbers and the text of the lines. The algorithms counted it once, added its utilities or took its larger degree. Sequences and graphs are exempt.
   - **Converters, statistics and neighbours, after a review of the package.**
     - A utility database converted from a data frame with a missing cell holds whole numbers again (`5`, not `5.0`), so that EFIM and HMiner can read it. A missing cell satisfies no condition, also not `!=`. A frame whose row or column labels occur more than once is converted. An unknown condition raises a `ValueError` before the output file is touched; it printed `Condition error` and emptied the file.
     - `FindNeighboursUsingEuclidean` and `FindNeighboursUsingGeodesic` skip the first field of a line only if it is a time stamp. They lost the first place of every line of a geo-referenced transactional database, so that patterns could be lost.
@@ -30,7 +35,6 @@ The changes of each release of PAMI, the newest first.
     - CoMinePlus keeps a pattern whose all-confidence equals `minAllConf`, and CPPG one whose overlap ratio equals `maxOR`.
     - A proportion that was computed from a support, such as `minSup=15/29`, stands for this support. A ratio may be given as text, such as `'0.5'` and `'50%'`.
     - PositionMining reads sequences as text: `001` became `1`, and `NA` a missing value. MSECLAT strips the items of a data frame. `convertDatabase` keeps what follows a colon. A file with a byte order mark is read without the mark.
-    - lift and leverage count the empty lines of `dbFile`, as the miners do.
     - FAE no longer tests exponentially many candidates if many supports are equal, and GenMax finds patterns of more than a thousand items.
     - Empty lines in a file of minimum supports are ignored. A list given as the database raises a `TypeError`; most miners found nothing. A binary file with one column may have a name with a space.
     - Faster with the same patterns, on examples: CorrelatedECLAT up to 40 times, CFPGrowth, CFPGrowthPlus, MSECLAT, FAE and PositionMining 2 to 8 times, the fault-tolerant miners 1.6 to 2.6 times.
@@ -52,7 +56,7 @@ The changes of each release of PAMI, the newest first.
     - GFPBitDFS, GFPCBitDFS, GFPTidDFS and their Plus versions read a text file with any separator when the neighbourhood is a data frame, or the reverse; patterns were lost. The Plus versions accept a separator of several characters.
     - FFSPMiner and FGPFPMiner take two items as neighbours only if each lists the other, as the other geo-referenced miners do. With a one-sided neighbourhood the result depended on which item was rarer.
     - FPFPMiner and FGPFPMiner keep the items `1` and `01` apart; a pattern was lost.
-    - A fuzzy item that a transaction lists twice counts once, with its larger degree; the support could exceed the number of transactions. FCPGrowth, which reads quantities, refuses it. A transaction whose numbers of items and degrees differ raises a `ValueError`; the surplus was ignored.
+    - A transaction whose numbers of items and degrees differ raises a `ValueError`; the surplus was ignored.
     - SpatialECLAT ignores empty rows of a data frame, as of a file, and spaces at the beginning of a line. PGeoBitGrowth finds no pattern in an empty database. Cells of a data frame that are strings are split at the separator, not into characters.
     - Patterns are saved in UTF-8 on every system.
     - Faster with the same patterns, on examples: FPFPMiner, F3PMiner, FFSPMiner and FGPFPMiner 2.8 to 5.8 times, FCPGrowth about 7 times, GPFPMiner and STEclat 1.4 to 2 times.
@@ -62,7 +66,7 @@ The changes of each release of PAMI, the newest first.
     - `outputDir` of parallelECLAT, parallelFPGrowth and ADFPGrowth is refused if it holds files of another origin; the whole directory was deleted.
     - Spark workers without PAMI receive every module that the miners need; the shipped archive could not be imported.
     - CMine and cuCMine keep the patterns whose overlap ratio equals `maxOR`, such as 29 of 100 at 0.29, and cuCMine those at `minCS`. An item that a line of a text file repeats counts once in cuCMine.
-    - ADFPGrowth counts empty transactions when `minSup` is a proportion, as the other miners do, and finds nothing, instead of failing, if no item is frequent and `arrowScans=True`.
+    - ADFPGrowth finds nothing, instead of failing, if no item is frequent and `arrowScans=True`.
     - gPPMiner and gPFMinerBit read items with quotation marks, cudaEclatGCT items with spaces. gPPMiner and cudaAprioriGCT set up CUDA themselves. A `maxPer` of 2^32 or more means no limit. GPUEFIM and cuREFIM refuse a database whose total utility does not fit in 32 bits; patterns were lost.
     - The parallel PFP-growth and 3P-growth accept an empty database, and name the mistake if they are given a data frame. A Spark context that PAMI has started ends after an error.
     - `python -m PAMI` ends its miner when it is terminated. The energy of a machine with a `psys` counter is no longer counted twice.

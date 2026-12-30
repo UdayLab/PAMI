@@ -692,7 +692,7 @@ class SHUGrowth(_hus._highUtilityPatternStreamMining):
         if isinstance(self._iFile, str):
             if _hus._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in _dbIO.utilityLines(data, self._sep):
+                for line in data:
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
@@ -707,7 +707,7 @@ class SHUGrowth(_hus._highUtilityPatternStreamMining):
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in _dbIO.utilityLines(f, self._sep):
+                        for line in f:
                             if not line.strip():
                                 continue
                             line = line.split("\n")[0]

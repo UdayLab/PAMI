@@ -427,8 +427,7 @@ class RPGrowth(_ab._recurringPatterns):
     for the periodic-frequent patterns, and prunes the search with an anti-monotone upper bound of the recurrence. The
     algorithm has the following steps.
 
-    1. *Reading the database.* Every line is one transaction; the repeated items of a line are dropped, and the
-       transactions are ordered by timestamp.
+    1. *Reading the database.* Every line that holds an item is one transaction, and the transactions are ordered by timestamp.
     2. *Candidate items.* One scan of the database computes, for every item, its support, its periodic-intervals
        and :math:`PS(\{i\})`. An item is kept only if :math:`PS(\{i\}) \geq minPS \cdot minRec`. The bound is safe:
        for :math:`X \subseteq Y`, :math:`TS^Y` is a sub-list of :math:`TS^X`, and the timestamps of :math:`X`

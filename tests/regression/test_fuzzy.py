@@ -396,16 +396,6 @@ def test_bug14_terminal_program_mines_once(tmp_path):
 
 # --- 18: an event twice in a line -------------------------------------------------------------------------------------
 
-def test_bug18_event_twice_in_a_line_keeps_its_larger_degree(gpu, tmp_path):
-    from PAMI.fuzzyPartialPeriodicPatterns.basic.F3PMiner import F3PMiner
-    series = tmp_path / "s.txt"
-    series.write_text("1\t1\t2:a.L\ta.L\tb.L:0.8\t0.6\t0.9\n" "1\t2:a.L\tb.L:0.7\t0.8\n")
-    for miner in (F3PMiner(str(series), 1), gpu("PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner")(str(series), 1)):
-        patterns = {k: round(_support(v), 4) for k, v in _keys(_mine(miner).getPatterns()).items()}
-        assert patterns[frozenset({"(1,a.L)"})] == 1.5
-        assert patterns[frozenset({"(1,a.L)", "(2,b.L)"})] == 1.5
-
-
 def test_f3pminer_reads_time_series_from_a_url(monkeypatch):
     from PAMI.fuzzyPartialPeriodicPatterns.basic import F3PMiner as module
     from PAMI import _databaseIO

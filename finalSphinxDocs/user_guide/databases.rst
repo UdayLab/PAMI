@@ -25,8 +25,38 @@ General rules
   such as ``Point(0 1)`` contain spaces and commas.
 * Items are strings or integers. The transaction identifier (tid) of a transaction is its position in the database,
   that is, its line number, and it is therefore not stored in the file.
+* A text file has no header, except a binary matrix and a table of strings, whose first line names the columns.
+* An item must not contain the separator and, in a utility, fuzzy or uncertain database, no ``:``. Items are compared
+  character by character, so that ``Milk`` and ``milk`` are two items.
 * Quantitative databases (utility, fuzzy and uncertain) add sections separated by ``:``; the *i*-th value of a later
   section belongs to the *i*-th item of the first section.
+
+.. _databases-transactions:
+
+Empty transactions and repeated items
+-------------------------------------
+
+Every miner checks two rules at the start of ``mine()``.
+
+**A transaction without items is not a transaction.** A file may contain empty lines, for example to keep its lines in
+step with time stamps or other data about the transactions. The miners skip these lines, do not count them in the size of
+the database, so that a proportion such as ``minSup=0.1`` refers to the other transactions, and give a
+:class:`PAMI.EmptyTransactionWarning`. A line of a temporal database that holds only a timestamp, a row of a data frame
+without items and a row of zeros of a binary matrix are treated in the same way; such a timestamp has no influence on the
+periodicity of a pattern.
+
+If empty transactions should count, fill each of them with an imaginary item that does not occur in the database, such as
+``nothing``, and remove the patterns with this item from the result:
+
+.. code-block:: text
+
+   bread	milk
+   nothing
+   bread	butter
+
+**An item occurs at most once in a transaction.** Otherwise the miner raises a :class:`PAMI.RepeatedItemError`, which
+shows the numbers and the text of the first five such lines. The rule holds for transactional, temporal, geo-referenced,
+utility, fuzzy and uncertain databases. In a sequence, an item may occur again.
 
 Transactional database
 ----------------------
@@ -42,6 +72,11 @@ A transactional database is a list of transactions, each a set of items.
    bread	milk
    bread	butter	milk
    bread	butter
+
+**Rules**
+
+* The order of the items in a line and the order of the lines do not matter.
+* Quantities are not part of the database; an item that was bought twice is written once.
 
 Temporal database
 -----------------
@@ -67,6 +102,15 @@ rather than absolute dates.
    Some vertical (ECLAT-like) algorithms assume that every transaction has a distinct timestamp; the page of each
    algorithm states its assumptions.
 
+**Rules**
+
+* The first value of every line is an integer. Dates and decimal numbers raise a :class:`ValueError`.
+* The timestamps start at 1, since the first period of a pattern is counted from 0; a database that starts at 1001
+  gives every pattern a first period of at least 1001.
+* The times without a transaction are left out, and the gaps between the timestamps show them.
+* The lines are ordered by their timestamps.
+* The timestamp of a line without items is ignored.
+
 Utility database
 ----------------
 
@@ -84,6 +128,13 @@ utilities, and the utility of each item. A utility temporal database begins each
 
    bread	jam	butter:45:10	20	15
    bat	ball:110:100	10
+
+**Rules**
+
+* A line has as many utilities as items, in the same order, and the utility sum is the sum of these utilities.
+* The utilities are non-negative integers. EFIM, HMiner, HUFIM, SHUFIM and RHUIM raise a :class:`ValueError` for a
+  fraction, so that money is expressed in its smallest unit, such as cents.
+* If a transaction lists an item twice, the item is written once with the sum of its utilities.
 
 Fuzzy database
 --------------
@@ -103,6 +154,12 @@ programs of :doc:`../api/extras` transform quantitative databases into fuzzy dat
    bread.High	jam.Low	butter.High:0.6	0.8	0.8
    bat.Low	ball.High:0.5	0.6
 
+**Rules**
+
+* A line has as many degrees as items, in the same order.
+* A degree lies in [0, 1]. The miners do not check it, and a larger value makes the support of a pattern too large.
+* ``bread.High`` and ``bread.Low`` are different items and may occur in the same transaction.
+
 Uncertain database
 ------------------
 
@@ -120,6 +177,12 @@ item carries its probability in parentheses, as in ``bread(0.9)<sep>jam(0.7)``.
 
    bread	jam	butter:0.9	0.7	0.1
    bat	ball:1.0	0.5
+
+**Rules**
+
+* A line has as many probabilities as items, in the same order; otherwise the miner raises a :class:`ValueError`.
+* A probability lies in [0, 1]. The miners do not check the upper limit, and a larger value makes the expected support of
+  a pattern too large.
 
 Georeferenced database and neighbourhood file
 ---------------------------------------------
@@ -141,6 +204,12 @@ neighbourhood file from the coordinates of the items and a maximum distance.
    Point(0 0)	Point(0 1)	Point(1 0)
    Point(0 1)	Point(0 0)	Point(0 2)
 
+**Rules**
+
+* Two items are neighbours only if each lists the other. A relation that only one of them lists is ignored.
+* An item is written in the same way in both files; ``Point(0 1)`` and ``Point(0.0 1.0)`` are different items.
+* An item does not list itself.
+
 Sequence database
 -----------------
 
@@ -156,6 +225,12 @@ such a ``:`` as an item. The page of each sequential miner gives its format.
    a	b	c	d	-1	a	d	e	-1	a	e	f
    a	b	c	-1	b	d	e	-1	c	d	e
 
+**Rules**
+
+* ``-1`` ends an itemset and is not used as an item.
+* The order of the itemsets matters, whereas the order of the items of an itemset does not.
+* An item may occur in several itemsets of a sequence.
+
 Multiple time series
 --------------------
 
@@ -166,6 +241,38 @@ The first value of a line is the window identifier, followed by ``(item,timestam
 
    1	(a,1)	(a,3)	(b,2)	(b,3)	(c,2)	(c,3)
    2	(a,1)	(b,1)	(b,2)	(b,3)	(c,1)
+
+Graph database
+--------------
+
+A graph database lists graphs in the format of gSpan. A line ``t # 0`` starts graph 0, ``v 0 1`` is vertex 0 with label
+1, and ``e 0 1 5`` is an edge between the vertices 0 and 1 with label 5.
+
+.. code-block:: text
+
+   t # 0
+   v 0 1
+   v 1 2
+   e 0 1 5
+
+**Rules**
+
+* The values are separated by one space, and a label is a number or a word without spaces.
+* The vertices of a graph are numbered 0, 1, 2 and so on, and are listed before its edges.
+* Every edge is listed once, and two vertices share at most one edge.
+
+Weights and minimum item supports
+---------------------------------
+
+The weighted miners read a second file with the weight of every item, and the miners with multiple minimum supports a
+second file with the minimum item support (MIS) of every item.
+
+.. code-block:: text
+
+   bread	0.6
+   milk	0.9
+
+Every item needs a line. An item without one is left out of the patterns, without a message.
 
 .. _databases-columns:
 
@@ -202,9 +309,9 @@ fuzzy temporal      ``TS``, ``Transactions``, ``FuzzyValues``          ``TS``, `
 ==================  =================================================  =================================================
 
 In every DataFrame, items of another type, such as int, are read as str, as in a file, so that the items of a database
-match those of its neighbours, weights or minimum supports, and the DataFrame itself is not changed. An item that occurs
-more than once in a transaction is counted once; in a utility database, its utilities are added, and in an uncertain
-database its probabilities.
+match those of its neighbours, weights or minimum supports, and the DataFrame itself is not changed. A row with
+a repeated item raises :class:`PAMI.RepeatedItemError`, and a row without items is skipped
+(:ref:`databases-transactions`).
 
 The miners differ from the table in the following cases, each of which was measured with this release:
 

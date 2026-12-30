@@ -134,14 +134,6 @@ def test_cfmr1_RSFPGrowth_supports_equal_brute_force():
         assert got == expected, (db, minSup, minRS)
 
 
-def test_cfmr1_RSFPGrowth_counts_a_repeated_item_once(tmp_path):
-    # found while fixing cfmr 1: an item repeated in a line of a file was counted twice
-    path = _writeTransactions(tmp_path / "db.txt", [["a", "a", "b"], ["a", "b"], ["c"]])
-    got = _mined(RSFPGrowth, str(path), 1, 1e-9).getPatterns()
-    assert {_norm(k): v for k, v in got.items()} == {frozenset("a"): "2 : 1.0", frozenset("b"): "2 : 1.0",
-                                                      frozenset("ab"): "2 : 1.0", frozenset("c"): "1 : 1.0"}
-
-
 def test_cfmr2_RSFPGrowth_dataframe_patterns_without_trailing_space():
     frame = _mined(RSFPGrowth, _db(), minSup=2, minRS=0.5).getPatternsAsDataFrame()
     assert all(p == p.strip() for p in frame["Patterns"])
@@ -313,15 +305,6 @@ def test_cfmr12_item_without_MIS_and_float_MIS():
     expected = _misPatterns(EXAMPLE, {"bread": 4, "milk": 4, "butter": 2, "jam": 2})
     for cls in (CFPGrowth, CFPGrowthPlus, MSECLAT):
         assert {_norm(k): v for k, v in _mined(cls, _db(), proportions).getPatterns().items()} == expected
-
-
-def test_cfmr12_CFPGrowth_counts_a_repeated_item_once(tmp_path):
-    # found while fixing cfmr 1 and 12: an item repeated in a line of a file was counted twice
-    path = _writeTransactions(tmp_path / "db.txt", [["a", "a", "b"], ["a", "b"], ["c"]])
-    mis = pd.DataFrame({"items": ["a", "b", "c"], "MIS": [1, 1, 1]})
-    expected = {frozenset("a"): 2, frozenset("b"): 2, frozenset("ab"): 2, frozenset("c"): 1}
-    for cls in (CFPGrowth, CFPGrowthPlus, MSECLAT):
-        assert {_norm(k): v for k, v in _mined(cls, str(path), mis).getPatterns().items()} == expected, cls.__name__
 
 
 # ----------------------------------------------------------------------------------------------------------------

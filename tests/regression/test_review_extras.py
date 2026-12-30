@@ -38,7 +38,7 @@ def write(name, text):
 
 
 @pytest.mark.parametrize("converter", [DF2DB, denseDF2DB])
-def test_missing_cells_and_repeated_labels(converter):
+def testMissingCellsAndRepeatedLabels(converter):
     frame = pd.DataFrame([[5, 1, 2], [3, NAN, 7]], columns=["a", "b", "c"], index=[0, 0])
     converter(frame).convert2UtilityDatabase("u.txt")
     assert read("u.txt") == "a\tb\tc:8:5\t1\t2\na\tc:10:3\t7\n"
@@ -52,7 +52,7 @@ def test_missing_cells_and_repeated_labels(converter):
 
 
 @pytest.mark.parametrize("converter", [DF2DB, denseDF2DB])
-def test_unknown_condition_leaves_the_file(converter):
+def testUnknownConditionLeavesTheFile(converter):
     write("t.txt", "kept")
     for convert in ("convert2TransactionalDatabase", "convert2TemporalDatabase"):
         with pytest.raises(ValueError, match="condition must be one of"):
@@ -60,7 +60,7 @@ def test_unknown_condition_leaves_the_file(converter):
     assert read("t.txt") == "kept"
 
 
-def test_sparse_frame_with_a_missing_value():
+def testSparseFrameWithAMissingValue():
     frame = pd.DataFrame({"tid": [1, 1, 2], "item": ["a", "b", "a"], "value": [5, NAN, 2]})
     sparseDF2DB(frame).convert2UtilityDatabase("u.txt")
     assert read("u.txt") == "a:5:5\na:2:2\n"
@@ -70,7 +70,7 @@ def test_sparse_frame_with_a_missing_value():
 
 @pytest.mark.parametrize("finder", ["Euclidean", "Geodesic"])
 @pytest.mark.parametrize("stamps", [False, True])
-def test_neighbours_with_and_without_time_stamps(finder, stamps):
+def testNeighboursWithAndWithoutTimeStamps(finder, stamps):
     geodesic = finder == "Geodesic"
     if geodesic:
         pytest.importorskip("geopy")
@@ -86,7 +86,7 @@ def test_neighbours_with_and_without_time_stamps(finder, stamps):
                           "Point(0 2)": {"Point(0 1)"}}
 
 
-def test_exact_product_of_beta():
+def testExactProductOfBeta():
     write("db.txt", "x\n" * 100)
     mis = usingBeta("db.txt", 0.07, 1, "\t")
     mis.calculateMIS()
@@ -96,7 +96,7 @@ def test_exact_product_of_beta():
 
 @pytest.mark.parametrize("statistics", [TransactionalDatabase, OtherTransactionalDatabase, GeoreferencedTransactionalDatabase,
                                         UncertainTransactionalDatabase])
-def test_frames_with_string_transactions(statistics):
+def testFramesWithStringTransactions(statistics):
     frame = pd.DataFrame({"tid": [1, 2], "Transactions": ["ab\tcd", "ab"]})
     found = statistics(frame, sep="\t")
     found.run()
@@ -105,7 +105,7 @@ def test_frames_with_string_transactions(statistics):
         statistics(frame.assign(tid=1), sep="\t").run()
 
 
-def test_run_twice():
+def testRunTwice():
     write("u.txt", "a\tb:5:2\t3\na:5:5\n")
     found = UtilityDatabase("u.txt", "\t")
     found.run()
@@ -120,14 +120,14 @@ def test_run_twice():
     assert once == fuzzy.getTotalUtility()
 
 
-def test_minus_one_inside_an_item():
+def testMinusOneInsideAnItem():
     write("s.txt", "a -10 -1 b-1 -1 -2\n")
     found = sequentialDatabase("s.txt", " ")
     found.run()
     assert found.database == {1: [["-10", "a"], ["b-1"]]}
 
 
-def test_empty_fuzzy_transaction():
+def testEmptyFuzzyTransaction():
     write("f.txt", "a.L\tb.L:0.5\t0.5\n:\na.L\tb.L:0.5\t0.5\n")
     miner = FCPGrowth("f.txt", 1, 0.5)
     miner.mine()

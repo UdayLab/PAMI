@@ -370,7 +370,8 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
     ----------
     patterns : dict or str
         ``{items: measures}``, such as ``{("bread", "milk"): [4]}``, or a file of JSON lines
-        ``{"items": [...], "values": [...]}``. The later measures of the family may be left out.
+        ``{"items": [...], "values": [...]}``. The items of a pattern may also be one string that joins them by tabs,
+        as in the result of ``getPatterns()``. The later measures of the family may be left out.
     algorithm : str
         An algorithm of the registry, such as ``"PAMI.frequentPattern.basic.FPGrowth.FPGrowth"``; it names the family
         and the kind of output, and is not run.
@@ -417,7 +418,10 @@ def certifyResult(patterns, algorithm, database, parameters, sep="\t", seconds=N
             raise ExecutionError(f"the file is no result of JSON lines: {type(error).__name__}: {error}") from None
         repeated += check["repeated"]
     given, patterns = patterns, {}
+    ofItems = definitions._key(entry) in definitions.ITEMSETS
     for items, values in given.items():
+        if ofItems and isinstance(items, str) and "\t" in items:   # a key of getPatterns(), such as "bread\tmilk"
+            items = tuple(item for item in items.split("\t") if item)
         items = (items,) if isinstance(items, str) else tuple(map(str, items))
         if items in patterns:                                  # such as ("a",) and "a", or (1,) and ("1",)
             repeated.append(items)

@@ -62,24 +62,6 @@ def ppfBrute(rows, minSup, maxPer, minPR):
 
 # ------------------------------------------------------------------------------- partialPeriodicFrequentPattern
 
-def test_bug01_GPFgrowth_counts_a_repeated_item_once(tmp_path):
-    from PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth import GPFgrowth
-    f = tmp_path / "db.txt"
-    f.write_text("1\ta\ta\tb\n2\ta\tb\n3\tb\n")
-    patterns = mine(GPFgrowth(str(f), 1, 1, 0.1)).getPatterns()
-    assert patterns["a"][0] == 2
-    assert "a\ta" not in patterns and not any(len(k.split("\t")) != len(set(k.split("\t"))) for k in patterns)
-    random.seed(3)
-    for trial in range(30):
-        ts = sorted(random.choices(range(1, 15), k=random.randint(3, 9)))
-        rows = [(s, random.choices("abcd", k=random.randint(1, 4))) for s in ts]
-        f.write_text("".join("\t".join([str(s)] + t) + "\n" for s, t in rows))
-        minSup, maxPer, minPR = random.randint(1, 3), random.randint(1, 4), random.choice([0.3, 0.6])
-        got = {frozenset(k.split("\t")): (v[0], round(v[1], 9))
-               for k, v in mine(GPFgrowth(str(f), minSup, maxPer, minPR)).getPatterns().items()}
-        assert got == ppfBrute(rows, minSup, maxPer, minPR)
-
-
 class _FakeArray(np.ndarray):
     def get(self):
         return np.asarray(self)
@@ -164,7 +146,7 @@ def test_bug02_to_06_cuGPPMiner_mine_thresholds_frame_and_outputs(cuGPPMiner, tm
     random.seed(9)
     for trial in range(40):
         ts = sorted(random.sample(range(0, 70), random.randint(3, 10)))
-        rows = [(s, random.choices("abcd", k=random.randint(1, 4))) for s in ts]
+        rows = [(s, random.sample("abcd", random.randint(1, 4))) for s in ts]
         frame = pd.DataFrame({"TS": [s for s, _ in rows], "Transactions": [t for _, t in rows]})
         minSup, maxPer, minPR = random.randint(1, 3), random.randint(1, 15), random.choice([0.3, 0.6])
         got = {frozenset(k.split("\t")): (v[0], round(v[1], 9))
@@ -266,7 +248,7 @@ def test_bug16_SPPGrowthDump_thresholds_order_items_and_formats(tmp_path):
     assert first == second and len(first) == 5
     reference = {frozenset(k.split()): tuple(v) for k, v in mine(_spp()["SPPGrowth"](DB, 3, 2, 1)).getPatterns().items()}
     shuffled = tmp_path / "db.txt"
-    shuffled.write_text("6\tbread\tbutter\tmilk\tmilk\n1\tbread\tmilk\n3\tbread\tbutter\n2\tbread\tbutter\tmilk\n"
+    shuffled.write_text("6\tbread\tbutter\tmilk\n1\tbread\tmilk\n3\tbread\tbutter\n2\tbread\tbutter\tmilk\n"
                         "5\tbread\tmilk\tjam\n")
     got = {frozenset(k.split()): tuple(v) for k, v in mine(SPPGrowthDump(str(shuffled), 3, 2, 1)).getPatterns().items()}
     assert got == reference

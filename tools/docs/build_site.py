@@ -25,7 +25,7 @@ SHARED = {"img/readme": "images", "img/tutorial": "tutorial/images", "img/docs":
           "img/learn": "finalSphinxDocs/images/learn", "img/patterns": "finalSphinxDocs/images/patterns",
           "files": "tutorial/data"}
 MOVED = {"tutorials": "code/notebooks", "datasets": "data/datasets", "manual": "start/index", "examples": "patterns/index",
-         "exercises": "start/index", "evaluation": "code/index", "createDatabases": "data/index", "useAlgo": "start/python",
+         "exercises": "start/index", "evaluation": "code/index", "createDatabases": "data/rules", "useAlgo": "start/python",
          "codersManual/index": "code/index", "codersManual/algorithmCoding": "code/algorithm", "manuals/aboutPAMI": "about",
          "manuals/installation": "start/install", "manuals/index": "start/index",
          "tutorials/periodicFrequentPattern": "examples/airPollution"}

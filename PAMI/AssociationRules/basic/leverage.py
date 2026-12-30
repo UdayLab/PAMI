@@ -104,8 +104,8 @@ class leverage(_ab._AssociationRules):
         Number of transactions of the database from which the patterns were mined. It converts supports that are
         counts into proportions.
     dbFile : str or None, default=None
-        Name or URL of that database, used only if ``dbLen`` is None: its number of lines is the number of
-        transactions.
+        Name or URL of that database, used only if ``dbLen`` is None: its number of lines that are not empty is
+        the number of transactions.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -173,7 +173,7 @@ class leverage(_ab._AssociationRules):
        items sorted by name, to its support.
     2. *Conversion into proportions.* If a support exceeds 1, or every support is written as an integer, the
        supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None, by the number of lines
-       of ``dbFile``; and if both are None, :meth:`mine` raises :class:`ValueError`, since the number of
+       of ``dbFile`` that are not empty; and if both are None, :meth:`mine` raises :class:`ValueError`, since the number of
        transactions is unknown. The supports stored with the rules are therefore proportions.
     3. *Enumerating the rules.* For every pattern :math:`X` of two or more items, every non-empty proper subset
        :math:`A \subset X` is taken as the antecedent and :math:`C = X \setminus A` as the consequent, which gives
@@ -285,7 +285,7 @@ class leverage(_ab._AssociationRules):
         fh = _dbIO.openUrl(self._dbFile, self._sep) if validators.url(self._dbFile) \
             else _dbIO.openDatabase(self._dbFile, self._sep)
         with fh:
-            return sum(1 for ln in fh)
+            return sum(1 for ln in fh if ln.strip())
 
     def _readPatterns(self):
         """Load frequent patterns into `_frequentPatterns`."""

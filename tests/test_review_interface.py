@@ -37,7 +37,7 @@ def _waiting(monkeypatch):
     monkeypatch.setattr("PAMI.chat._mining._execute.run", run)
 
 
-def test_the_end_of_the_program_stops_its_runs(chat, monkeypatch):  # noqa: F811
+def testTheEndOfTheProgramStopsItsRuns(chat, monkeypatch):  # noqa: F811
     add(chat)
     _waiting(monkeypatch)
     run = _mining.propose(chat, "D1", "Apriori", {"minSup": 2})
@@ -47,7 +47,7 @@ def test_the_end_of_the_program_stops_its_runs(chat, monkeypatch):  # noqa: F811
     assert not thread.is_alive() and run["status"] == "cancelled"
 
 
-def test_the_mcp_server_survives_odd_messages(tmp_path):
+def testTheMcpServerSurvivesOddMessages(tmp_path):
     lines = ['{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":["x"]}}',
              '{"jsonrpc":"2.0","id":"\\ud83d","method":"ping"}', '{"jsonrpc":"2.0","id":2,"method":"\\ud83d"}',
              '{"jsonrpc":"2.0","id":99,"method":"ping"}']
@@ -56,14 +56,14 @@ def test_the_mcp_server_survives_odd_messages(tmp_path):
     assert json.loads(target.getvalue().splitlines()[-1])["id"] == 99 and len(target.getvalue().splitlines()) == 4
 
 
-def test_half_an_emoji(tmp_path):
+def testHalfAnEmoji(tmp_path):
     writeJson(tmp_path / "x.json", {"title": "\ud83d"})
     assert json.loads((tmp_path / "x.json").read_text())["title"] == "\ud83d"
     assert _providers._joined(["a\ud83d", "\ude00"]) == "a\U0001F600"
     assert _rtf(r"{\rtf1 tea \u-10179?\u-8704?}")[0][1].strip().encode() == "tea \U0001F600".encode()
 
 
-def test_the_key_is_not_sent_to_another_host():
+def testTheKeyIsNotSentToAnotherHost():
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -88,7 +88,7 @@ def test_the_key_is_not_sent_to_another_host():
     assert seen == ["/first"]
 
 
-def test_a_dataset_whose_name_ends_in_prepared(chat):  # noqa: F811
+def testADatasetWhoseNameEndsInPrepared(chat):  # noqa: F811
     table = b"order,item\n1,a\n1,b\n2,a\n2,b\n3,a\n"
     dataset = _mining.addDataset(chat, "t.prepared", io.BytesIO(table), len(table), 10 ** 6)
     assert (chat.folder / dataset["file"]).name != f"{dataset['id']}.prepared.tmp"
@@ -99,7 +99,7 @@ def test_a_dataset_whose_name_ends_in_prepared(chat):  # noqa: F811
     assert (chat.folder / dataset["file"]).is_file()
 
 
-def test_a_new_separator_leaves_earlier_runs(chat):  # noqa: F811
+def testANewSeparatorLeavesEarlierRuns(chat):  # noqa: F811
     add(chat, b"a b,c\na b,c\nd,c\n", "s.csv")
     run = finished(chat, "FPGrowth")
     assert run["status"] == "ok" and run["separator"] == ","
@@ -108,14 +108,14 @@ def test_a_new_separator_leaves_earlier_runs(chat):  # noqa: F811
     assert _studies.explain(chat, "R1", 1) == before
 
 
-def test_temporal_without_timestamps(chat):  # noqa: F811
+def testTemporalWithoutTimestamps(chat):  # noqa: F811
     dataset = add(chat, b"x\ty\nx\ty\n")
     dataset["kind"] = "temporal"
     with pytest.raises(MiningError, match="do not begin with a timestamp"):
         _mining._profile(chat, dataset)
 
 
-def test_a_document_is_listed_with_its_text(chat, monkeypatch):  # noqa: F811
+def testADocumentIsListedWithItsText(chat, monkeypatch):  # noqa: F811
     def fail(*arguments):
         raise OSError("the disk is full")
     monkeypatch.setattr(_teaching, "writeJson", fail)
@@ -124,7 +124,7 @@ def test_a_document_is_listed_with_its_text(chat, monkeypatch):  # noqa: F811
     assert not chat.data.get("documents")
 
 
-def test_one_provider_for_simultaneous_requests(store, models, service):  # noqa: F811
+def testOneProviderForSimultaneousRequests(store, models, service):  # noqa: F811
     name, found, opened = next(iter(models._open)) if models._open else next(iter(store.connections())), None, []
     models._open.clear()
     vendor = store.connections()[name]["vendor"]
@@ -150,7 +150,7 @@ def test_one_provider_for_simultaneous_requests(store, models, service):  # noqa
     assert len(opened) == 1
 
 
-def test_a_local_model_is_not_replaced_while_it_answers(monkeypatch):
+def testALocalModelIsNotReplacedWhileItAnswers(monkeypatch):
     class Assistant:
         def _connect(self):
             return self
@@ -176,14 +176,14 @@ def test_a_local_model_is_not_replaced_while_it_answers(monkeypatch):
     assert local._answering == 0                                       # a failed start blocks no later chat
 
 
-def test_values_of_a_wrong_type(server, store):  # noqa: F811
+def testValuesOfAWrongType(server, store):  # noqa: F811
     assert call(server, "POST", "/api/connections", {"vendor": [], "values": {}})[0] == 400
     created = json.loads(call(server, "POST", "/api/chats", {})[1])
     with pytest.raises(MiningError, match="list of names"):
         _teaching.startQuiz(store.load(created["id"]) if hasattr(store, "load") else None, "support", formats=5)
 
 
-def test_a_document_stays_while_another_program_answers(server):  # noqa: F811
+def testADocumentStaysWhileAnotherProgramAnswers(server):  # noqa: F811
     created = json.loads(call(server, "POST", "/api/chats", {})[1])
     base = f"/api/chats/{created['id']}"
     status, _ = call(server, "POST", f"{base}/files?name=notes.txt&as=document", b"a is apple\n")
@@ -194,14 +194,14 @@ def test_a_document_stays_while_another_program_answers(server):  # noqa: F811
             assert call(server, "DELETE", f"{base}/documents/B1")[0] in (400, 409)
 
 
-def test_equal_profiles_from_shared_items(tmp_path):
+def testEqualProfilesFromSharedItems(tmp_path):
     path = tmp_path / "d.txt"
     path.write_text("1\t2\n2\t3\n1\t2\tx\n")
     found = profile(str(path))
     assert found["items"] == 4 and found["transactions"] == 3
 
 
-def test_no_control_characters_from_the_terminal_agent(tmp_path, monkeypatch, capsys):
+def testNoControlCharactersFromTheTerminalAgent(tmp_path, monkeypatch, capsys):
     from PAMI.agent import __main__ as command
 
     monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
@@ -216,7 +216,7 @@ def test_no_control_characters_from_the_terminal_agent(tmp_path, monkeypatch, ca
     assert not any("\x1b" in line and "b: " in line for line in listed)
 
 
-def test_the_manual_names_every_option():
+def testTheManualNamesEveryOption():
     text = (ROOT / "finalSphinxDocs/user_guide/terminal.rst").read_text()
     shown = subprocess.run([sys.executable, "-m", "PAMI.agent", "--help"], capture_output=True, text=True, cwd=ROOT).stdout
     missing = {option for option in re.findall(r"(?<![\w-])--[a-z][a-z-]*", shown) if option not in text}

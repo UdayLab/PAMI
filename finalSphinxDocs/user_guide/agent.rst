@@ -58,11 +58,10 @@ A run consists of the following steps.
    by the number of distinct items, the temporal features and the data-quality problems, such as empty transactions or
    timestamps out of order. A graph database is a file in gSpan's format, for which a transaction is a graph, an item
    a vertex label and the length of a transaction its number of edges, so that the plan counts graphs and the report
-   counts graphs, vertex labels, vertices and edges, without a density. The transactions are counted as PAMI's miners
-   count them: a blank line is an empty transaction of a transactional database, since the transactional miners count
-   it, except for the binary miners of ``frequentPattern.binary``, which skip it as the miners of every other kind of
-   database do; the profile reports the number of blank lines, and the plan and the report state how they were
-   counted.
+   counts graphs, vertex labels, vertices and edges, without a density. A transaction without items, such as a
+   blank line, is not counted, as in PAMI's miners (:ref:`databases-transactions`); the profile, the plan and the
+   report state how many there are. If an item occurs more than once in a transaction, the agent stops and shows the
+   lines.
 #. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
    ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
    the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built

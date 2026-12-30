@@ -185,7 +185,7 @@ class Dataset:
         datasetpath = _dbIO.sectionColumns(datasetpath, 'TKSHUIM', 'utility', _dbIO.UTILITY, optional=('PMUs',),
                                            note=", and may have a column 'PMUs'")
         with _dbIO.openDatabase(datasetpath, sep) as f:
-            lines = _dbIO.utilityLines(f, sep)
+            lines = f
             for line in lines:
                 if not line.strip():
                     continue

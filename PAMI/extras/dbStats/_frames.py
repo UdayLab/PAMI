@@ -12,5 +12,6 @@ def transactionsOfFrame(frame, sep):
     if frame['tid'].duplicated().any():
         raise ValueError("the column 'tid' must hold a different identifier for every transaction")
     cells = frame['Transactions' if 'Transactions' in columns else 'Patterns']
-    return {tid: [item.strip() for item in items.split(sep) if item.strip()] if isinstance(items, str) else list(items)
+    rows = {tid: [item.strip() for item in items.split(sep) if item.strip()] if isinstance(items, str) else list(items)
             for tid, items in zip(frame['tid'], cells)}
+    return {tid: items for tid, items in rows.items() if items}          # a transaction without items is none

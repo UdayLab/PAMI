@@ -146,6 +146,12 @@ def _with_limit_signature(wrapper, original, default, memory_default):
 
 def _timed(method):
     @wraps(method)
+    def checked(self, *args, **kwargs):
+        from PAMI._transactionRules import applied
+        with applied(self):
+            return method(self, *args, **kwargs)
+
+    @wraps(method)
     def timed(self, *args, timeout=_USE_INSTANCE, memoryLimitMB=_USE_INSTANCE, **kwargs):
         # Several legacy entry points delegate to mine(). They share one clock,
         # including when the outer call explicitly disables the instance limit.
@@ -158,10 +164,10 @@ def _timed(method):
         meter = _EnergyMeter().start()
         try:
             if seconds is None and memory is None:
-                return method(self, *args, **kwargs)
+                return checked(self, *args, **kwargs)
             token = object()
             try:
-                return _call_with_limits(seconds, memory, method, (self, *args), kwargs, token)
+                return _call_with_limits(seconds, memory, checked, (self, *args), kwargs, token)
             except _MemoryExceeded as error:
                 if error.args[0] is not token:
                     raise

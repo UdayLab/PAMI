@@ -28,7 +28,7 @@ def database(tmp_path):
     return str(path)
 
 
-def test_a_ratio_at_the_threshold_is_decided(database):
+def testARatioAtTheThresholdIsDecided(database):
     algorithm = "PAMI.correlatedPattern.basic.CoMine.CoMine"
     parameters = {"minSup": 2, "minAllConf": 0.5}
     right = {("a",): [4, 1.0], ("b",): [2, 1.0], ("a", "b"): [2, 0.5]}
@@ -38,7 +38,7 @@ def test_a_ratio_at_the_threshold_is_decided(database):
     assert (check["status"], check["undecided"], check["missing"]) == ("refuted", 0, [("a", "b")])
 
 
-def test_a_pattern_reported_twice(database, tmp_path):
+def testAPatternReportedTwice(database, tmp_path):
     lines = [{"items": list(items), "values": [value]} for items, value in RIGHT.items()]
     path = tmp_path / "result.jsonl"
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
@@ -51,17 +51,17 @@ def test_a_pattern_reported_twice(database, tmp_path):
 
 @pytest.mark.parametrize("parameters", [{"minSup": 2, "minLength": 2}, {"minSupp": 2}, {"minSup": 0}, {"minSup": 1.5},
                                         {"minSup": None}, {"minSup": float("nan")}, {}])
-def test_wrong_parameters_are_refused(database, parameters):
+def testWrongParametersAreRefused(database, parameters):
     with pytest.raises(ExecutionError):
         certify(FPGROWTH, database, parameters, RIGHT)
 
 
-def test_a_value_that_is_no_number(database):
+def testAValueThatIsNoNumber(database):
     assert certify(FPGROWTH, database, {"minSup": 2}, dict(RIGHT, **{}) | {("a",): None})["status"] == "refuted"
 
 
 @pytest.mark.parametrize("item", ["a\x85b", "a\u2028b", "a\x0cb", "\u725b\u4e73"])
-def test_unusual_signs_within_an_item(tmp_path, item):
+def testUnusualSignsWithinAnItem(tmp_path, item):
     path = tmp_path / "d.txt"
     path.write_text(f"{item}\tc\n{item}\tc\n", encoding="utf-8")
     miner = FPGrowth(str(path), 2)
@@ -69,7 +69,7 @@ def test_unusual_signs_within_an_item(tmp_path, item):
     assert certify(FPGROWTH, str(path), {"minSup": 2}, miner.getPatterns())["status"] == "certified"
 
 
-def test_byte_order_mark(tmp_path):
+def testByteOrderMark(tmp_path):
     path = tmp_path / "d.txt"
     path.write_text("a\tb\na\tb\nb\ta\n", encoding="utf-8-sig")
     miner = FPGrowth(str(path), 3)
@@ -79,7 +79,7 @@ def test_byte_order_mark(tmp_path):
     assert "\ufeff" not in str(profile(path))
 
 
-def test_a_very_long_pattern_gives_a_partial_certificate(tmp_path):
+def testAVeryLongPatternGivesAPartialCertificate(tmp_path):
     path = tmp_path / "d.txt"
     path.write_text(("\t".join(f"i{n:04}" for n in range(1200)) + "\n") * 2)
     entry = registry()[FPGROWTH]
@@ -90,14 +90,14 @@ def test_a_very_long_pattern_gives_a_partial_certificate(tmp_path):
     assert not complete
 
 
-def test_two_lines_of_neighbours_for_an_item(tmp_path):
+def testTwoLinesOfNeighboursForAnItem(tmp_path):
     path = tmp_path / "n.txt"
     path.write_text("a\tb\na\tc\nb\ta\nc\ta\n")
     with pytest.raises(_definitions.Unsupported, match="two lines"):
         _definitions._neighboursOfFile(str(path), "\t")
 
 
-def test_the_strongest_patterns():
+def testTheStrongestPatterns():
     entries = registry()
     local = next(entry for entry in entries.values() if entry["family"] == "localPeriodicPattern")
     recurring = next(entry for entry in entries.values() if entry["family"] == "recurringPattern")
@@ -108,7 +108,7 @@ def test_the_strongest_patterns():
     assert _conditions._strength(entries[FPGROWTH], [7]) == 7
 
 
-def test_a_torn_ledger(tmp_path):
+def testATornLedger(tmp_path):
     ledger = Ledger(tmp_path / "ledger.jsonl")
     ledger.record("a", "b")
     with open(ledger.path, "a") as file:
@@ -122,6 +122,6 @@ def test_a_torn_ledger(tmp_path):
     ("Bread and milk occur together in 4 transactions.", "supported"),
     ("By chance, bread and milk would occur together in 5 transactions.", "supported"),
     ("Bread occurs without milk in 3 transactions.", "supported")])
-def test_a_wrong_support_is_not_taken_for_a_difference(text, status):
+def testAWrongSupportIsNotTakenForADifference(text, status):
     facts = Facts([(("bread",), [7]), (("milk",), [7]), (("jam",), [3]), (("bread", "milk"), [4])], 10)
     assert check(text, [facts])["status"] == status

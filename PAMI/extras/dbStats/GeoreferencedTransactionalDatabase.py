@@ -136,7 +136,8 @@ class GeoreferencedTransactionalDatabase:
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self.sep)]
                     temp = [x for x in temp if x]
-                    self.database[numberOfTransaction] = temp
+                    if temp:
+                        self.database[numberOfTransaction] = temp
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
@@ -145,7 +146,8 @@ class GeoreferencedTransactionalDatabase:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self.sep)]
                             temp = [x for x in temp if x]
-                            self.database[numberOfTransaction] = temp
+                            if temp:
+                                self.database[numberOfTransaction] = temp
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         self.lengthList = [len(s) for s in self.database.values()]

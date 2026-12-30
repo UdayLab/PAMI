@@ -151,7 +151,7 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
     tid-lists of the members of an equivalence class. The algorithm has the following steps.
 
     1. *Vertical database.* The transactions are sorted by timestamp and numbered from 0 in that order, and one scan
-       builds the tid-list of every item; repeated items of a line are counted once. Since transaction numbers
+       builds the tid-list of every item. Since transaction numbers
        increase with the timestamps, the timestamps of a tid-list are in increasing order, and the periods and the
        labilities of a pattern are computed from it in one pass.
     2. *Stable periodic-frequent items.* An item is kept if its support is at least minSup and its largest lability
