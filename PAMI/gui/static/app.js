@@ -2,10 +2,16 @@
 // The page of PAMI.gui. Text of a model, a dataset or a file is only ever added as text, never as HTML.
 
 const $ = id => document.getElementById(id);
-const found = new URLSearchParams(location.hash.slice(1)).get("token");
-if (found) sessionStorage.setItem("token", found);
+// What this tab remembers. A browser can forbid it to a page in a notebook, and behind a proxy the path tells two
+// interfaces apart.
+const remembered = {
+  get(name) { try { return sessionStorage.getItem(name + location.pathname); } catch { return null; } },
+  set(name, value) { try { sessionStorage.setItem(name + location.pathname, value); } catch { /* not remembered */ } },
+};
+const opened = new URLSearchParams(location.hash.slice(1));
 history.replaceState(null, "", location.pathname);
-const token = sessionStorage.getItem("token") || "";
+let token = opened.get("token") || remembered.get("token") || "";
+if (token) remembered.set("token", token);
 
 let state = null, chat = null, busy = false, poll = null;
 const modelsOf = {}, tables = {}, drafts = {};
@@ -24,10 +30,10 @@ function el(tag, properties = {}, ...children) {
 async function request(method, path, body, raw) {
   let response;
   try {
-    response = await fetch("/api/" + path, {method, headers: {"X-PAMI-Token": token},
+    response = await fetch("api/" + path, {method, headers: {"X-PAMI-Token": token},
       body: raw ? body : body === undefined ? undefined : JSON.stringify(body)});
   } catch {
-    throw new Error("PAMI.gui does not answer. Is it still running in the terminal?");
+    throw new Error("PAMI.gui does not answer. Is it still running in the terminal or the notebook?");
   }
   if (!response.ok) {
     const answer = await response.json().catch(() => ({}));
@@ -149,7 +155,7 @@ async function loadState() {
 async function openChat(id) {
   if (busy) return;
   chat = await api("GET", `chats/${id}`);
-  sessionStorage.setItem("chat", id);
+  remembered.set("chat", id);
   render();
   await loadState();
   $("log").scrollTop = $("log").scrollHeight;
@@ -1154,8 +1160,12 @@ document.ondrop = event => {
 
 guard(async () => {
   if (narrow()) $("sidebar").classList.add("closed");
+  if (opened.get("key")) {                                     // from a notebook; a used key is no loss after a reload
+    const answer = await api("POST", "key", {key: opened.get("key")}).catch(error => { if (!token) throw error; });
+    if (answer) remembered.set("token", token = answer.token);
+  }
   state = await api("GET", "state");
-  const last = state.chats.find(item => item.id === sessionStorage.getItem("chat")) || state.chats[0];
+  const last = state.chats.find(item => item.id === remembered.get("chat")) || state.chats[0];
   await (last ? openChat(last.id) : newChat());
   if (state.terms) {
     const answer = accept => guard(async () => { await api("POST", "terms", {accept}); banner(); });
