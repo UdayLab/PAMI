@@ -615,6 +615,8 @@ class PAMIAgent:
             """Why a specification does not fit the database, for the model that has chosen it."""
             needs, kind = FAMILIES[found["family"]][1], profileOf.get("kind")
             why = []
+            if _understand._reading(found) in experiment.rejected:
+                why.append(_intent.refusal(found, self.policy.backends))
             if kind != "raw table" and needs in _READABLE and kind not in _READABLE[needs]:
                 why.append(f"{found['family']} reads {needs} databases, but the kind of this database is {kind}: "
                            "choose the family whose definition and whose kind of database fit")
@@ -671,6 +673,8 @@ class PAMIAgent:
         experiment.intent = _intent.record(found, rows, request)
         experiment.ledger.record("orchestrator", "intent", {"matched": rows is not None}, experiment.intent)
         corrected = self._confirmed(experiment, found, request, database) if spec is None else None
+        if corrected:
+            experiment.rejected.append(_understand._reading(found))     # it is not accepted a second time
         if corrected and corrections < _intent.CORRECTIONS:
             objective = f"{objective} {corrected}" if mark else objective + _intent.CORRECTION + corrected
             return self._specification(experiment, objective, None, profileOf, overrides, kept, database, corrections + 1)
@@ -785,6 +789,9 @@ class PAMIAgent:
         if spec is None or wrong or open_:
             return answer                               # the reason is reported, or the user is asked
         for rival in _deliberate.rivals(spec, request, self.policy.backends) if database else ():
+            if problemsOf(dict(answer, family=rival["family"], parameters=[
+                    {"name": name, "value": value} for name, value in rival["parameters"].items()]))[1]:
+                continue                                # such as a reading that the user has rejected
             results = [tried(one) for one in (spec, rival)]
             if not all(isinstance(result, dict) for result in results) or \
                     results[0]["patterns"].keys() == results[1]["patterns"].keys():

@@ -141,6 +141,17 @@ def test_after_two_corrections_the_agent_stops_and_does_not_guess(tmp_path, data
     assert result.state == "REQUIRES_USER_INPUT" and len(asked) == 3 and "after 2 corrections" in result.reason
 
 
+def test_a_reading_that_the_user_has_corrected_is_not_accepted_again(tmp_path, database):  # noqa: F811
+    # the model repeats the rejected reading once, is told what it means, and then changes it
+    closed = spec("frequentPattern", "closed", minSup=3)
+    script = Script([MAXIMAL, MAXIMAL, MAXIMAL, closed, closed], [step("submit", MAXIMAL), step("submit", MAXIMAL),
+                                                                 step("submit", closed)])
+    result, asked = ask(tmp_path, database, script, ["Leave out a group only if a larger one is in as many receipts", True])
+    assert result.state == "COMPLETED" and result.spec["output"] == "closed" and len(asked) == 2
+    told = [text for text in script.asked if "the user has read this specification" in text]
+    assert told and all("exactly as many lines" in text for text in told)
+
+
 @pytest.mark.parametrize("autonomy, policy", [("full", {}), ("semi", {"confirm": False})])
 def test_nobody_is_asked_without_a_user(tmp_path, database, autonomy, policy):  # noqa: F811
     result, asked = ask(tmp_path, database, Script([FREQUENT], [step("submit", FREQUENT)]), [], autonomy, **policy)

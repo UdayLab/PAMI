@@ -205,6 +205,18 @@ def summary(spec):
     return text
 
 
+def refusal(spec, backends=("cpu",)):
+    """Why a reading that the user has corrected is not accepted again, for the model: in everyday words, since a model that
+    confuses two terms does so again if it reads only the terms."""
+    needs = _understand.thresholdsOf(spec["family"], spec["output"], backends)
+    others = [f'"output" {output}: {_OUTPUT.get(output, "Every such group is shown, also if it is a part of a larger one.")}'
+              for output in ("all", "closed", "maximal") if output != spec["output"]
+              and _understand.thresholdsOf(spec["family"], output, backends) == needs]
+    return ("the user has read this specification in everyday words and has corrected it, so that it is wrong. It means: "
+            + summary(spec) + " Change what the correction is about" + (
+                ". If it is about which groups are left out, the other choices are: " + " ".join(others) if others else ""))
+
+
 # ---- 2. the nearest other meanings, with patterns of the database
 
 def neighbours(spec, request, backends=("cpu",)):

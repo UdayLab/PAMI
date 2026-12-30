@@ -184,6 +184,7 @@ class Experiment:
         self.id = self.folder.name
         self.ledger = Ledger(self.folder / "ledger.jsonl")
         self.messages = []
+        self.rejected = []                                              # the readings that the user has corrected
         self.intent, self.traces, self.results = [], {}, {}                 # how a request was read (PAMI.agent._intent)
         stateFile = self.folder / "state.json"
         if stateFile.exists():
