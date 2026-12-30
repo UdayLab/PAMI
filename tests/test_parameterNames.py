@@ -430,7 +430,7 @@ def test_constraints_accept_an_old_name_and_say_so():
         warnings.simplefilter("always")
         assert constraints.check("PPPGrowth", minPS=2, period=3) == {"minPS": 2, "maxPer": 3}
         assert constraints.rule("PPPGrowth", "period") == constraints.rule("PPPGrowth", "maxPer")
-        assert constraints.durationBase("WFRIMiner", "regularity") == "transactions"
+        assert constraints.durationBase("WFRIMiner", "regularity") == "timestamp"
         assert constraints.describe("PPPGrowth", parameters=["period"]).startswith("- ``maxPer``:")
         assert constraints.check("Muse", mine={"minsup": 0.5}) == {}
         assert constraints.rule("FFIMiner", "k") == constraints.rule("FFIMiner", "numRegions")

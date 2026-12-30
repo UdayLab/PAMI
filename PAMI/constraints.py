@@ -24,10 +24,8 @@ deprecated name that the algorithm still accepts, such as ``period`` of PPPGrowt
 canonical name and say so with a :class:`DeprecationWarning`, and :func:`check` returns the arguments under their
 canonical names, so that they can be passed to the constructor.
 
-A duration given as a float is a proportion of a size of the database that differs between the algorithms: most
-periodic-frequent and partial periodic miners, such as PFPGrowth, multiply it by the largest timestamp, whereas
-others, such as GPFgrowth, multiply it by the number of transactions. The rule of every duration states its base,
-and :func:`durationBase` returns it.
+A duration, such as ``maxPer``, given as a float is a proportion of the largest timestamp of the database, in every
+algorithm. A support given as a float is a proportion of the number of transactions.
 
 This module is the single source of the constraints: the *Validity constraints* section of every algorithm's
 docstring, and the Sphinx page that lists them, are generated from it (``python tools/docs/constraints.py``).
@@ -104,9 +102,7 @@ class Rule:
     whereas fileOrUrl excludes the DataFrame and localFile excludes the URL as well, for the algorithms that read
     only those. ``low`` and ``high`` bound a range; ``lowOpen`` and ``highOpen`` say whether a bound is
     excluded, and ``choices`` lists the values of a choice. ``unit`` names what a count or a
-    duration counts. ``base`` applies to a duration only and names the quantity of which a float duration is a
-    proportion, since the algorithms differ in it: ``"timestamp"``, the largest timestamp :math:`ts_{max}` of the
-    database, or ``"transactions"``, the number :math:`|TDB|` of its transactions; :func:`durationBase` returns it.
+    duration counts. A float duration is a proportion of the largest timestamp :math:`ts_{max}` of the database.
     """
 
     kind: str
@@ -116,7 +112,6 @@ class Rule:
     lowOpen: bool = False
     highOpen: bool = False
     note: str = ""
-    base: str = "timestamp"
     choices: tuple = ()
 
     def text(self):
@@ -127,7 +122,7 @@ class Rule:
             words = f"an int of at least 1 ({count}) or a float in (0, 1] (a proportion); a str is read as a number"
         elif self.kind == "duration":
             words = (f"an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of "
-                     f"{self._baseWords()}{unit}); a str is read as a number")
+                     f"the largest timestamp{unit}); a str is read as a number")
         elif self.kind == "proportion":
             words = f"a number in {self._interval()}"
         elif self.kind == "positiveInt":
@@ -167,9 +162,6 @@ class Rule:
         else:
             words = "see Parameters"
         return words + (f"; {self.note}" if self.note else "") if self.kind != "free" or not self.note else self.note
-
-    def _baseWords(self):
-        return "the number of transactions" if self.base == "transactions" else "the largest timestamp"
 
     def _interval(self):
         low = "-inf" if self.low is None else f"{self.low:g}"
@@ -216,7 +208,7 @@ class Rule:
             return "it is not a number"
         if kind in ("countOrFraction", "duration"):
             whole = "a count" if kind == "countOrFraction" else "a duration in the unit of the timestamps"
-            part = "a proportion" if kind == "countOrFraction" else f"a proportion of {self._baseWords()}"
+            part = "a proportion" if kind == "countOrFraction" else "a proportion of the largest timestamp"
             valid = number >= 1 if isinstance(number, int) else 0 < number <= 1
             return None if valid else f"it must be an int of at least 1 ({whole}) or a float in (0, 1] ({part})"
         if kind in ("positiveInt", "nonNegativeInt", "optionalPositiveInt", "optionalNonNegativeInt"):
@@ -245,7 +237,7 @@ _PROPORTION = Rule("proportion", low=0, high=1, lowOpen=True)    # as the constr
 _FILE = Rule("file")
 
 #: The rule of every parameter name, for every algorithm that has a parameter of that name; :data:`OVERRIDES`
-#: holds the exceptions. A float duration is a proportion of the largest timestamp unless an override says otherwise.
+#: holds the exceptions. A float duration is a proportion of the largest timestamp.
 RULES = {
     "iFile": _FILE, "nFile": _FILE, "wFile": _FILE, "MIS": _FILE,
     "sep": Rule("separator"),
@@ -287,27 +279,9 @@ RULES = {
     "ratio": Rule("proportion", low=0, high=1, lowOpen=True, note="a fraction, unlike the percentage minUR of RHUIM"),
 }
 
-_BY_TRANSACTIONS = Rule("duration", base="transactions")
-
 #: The rule of a parameter of one algorithm, by (algorithm name, parameter name), where the algorithm reads the
-#: parameter differently from the others: the algorithms that multiply a float duration by the number of
-#: transactions instead of the largest timestamp, and a few others.
+#: parameter differently from the others.
 OVERRIDES = {
-    # a float duration is a proportion of the number of transactions |TDB| (measured with timestamps 2, 4, ..., 20)
-    **{(algorithm, parameter): _BY_TRANSACTIONS for algorithm, parameters in {
-        "FGPFPMiner": ("maxPer",), "cuFGPFPMiner": ("maxPer",), "FPFPMiner": ("maxPer",),
-        "cuFPFPMiner": ("maxPer",), "GPFPMiner": ("maxPer",), "STEclat": ("maxPer",),
-        "LPPGrowth": ("maxPer", "maxSoPer", "minDur"), "LPPMBreadth": ("maxPer", "maxSoPer", "minDur"),
-        "LPPMDepth": ("maxPer", "maxSoPer", "minDur"), "GPFgrowth": ("maxPer",), "GPPF_DFS": ("maxPer",),
-        "PPF_DFS": ("maxPer",), "partialPeriodicFrequentPattern.cuGPPMiner": ("maxPer",),
-        "PPGrowth": ("maxPer",), "EPCPGrowth": ("maxPer",),
-        "RPGrowth": ("maxPer",), "SPPEclat": ("maxPer", "maxLa"), "SPPGrowth": ("maxPer", "maxLa"),
-        "TSPIN": ("maxPer", "maxLa"), "WFRIMiner": ("maxPer",)}.items() for parameter in parameters},
-    # an absolute duration: a float is a number of time units, not a proportion
-    ("FPPFPMiner", "maxPer"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
-                                                    "proportion"),
-    ("FPPFPTwoPhase", "maxPer"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
-                                                       "proportion"),
     ("cuFGPFPMiner", "numRegions"): Rule("optionalNonNegativeInt", unit="fuzzy regions kept per item; None or 0, the "
                                                                         "default, keeps every region"),
     ("GTCP", "minSup"): Rule("countOrFraction", unit="graphs"), ("GTCP", "iFile"): Rule("localFile"),
@@ -490,8 +464,8 @@ def rule(algorithm, parameter):
     --------
     >>> from PAMI import constraints
     >>> from PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth import GPFgrowth
-    >>> constraints.rule(GPFgrowth, "maxPer").base, constraints.rule("PFPGrowth", "maxPer").base
-    ('transactions', 'timestamp')
+    >>> constraints.rule(GPFgrowth, "maxPer").kind, constraints.rule("PFPGrowth", "minSup").kind
+    ('duration', 'countOrFraction')
 
     A deprecated name that the algorithm still accepts gives the rule of its canonical name, with a
     DeprecationWarning:
@@ -510,10 +484,8 @@ def durationBase(algorithm, name):
     r"""The quantity of which an algorithm reads a float value of a duration parameter as a proportion.
 
     A duration (``maxPer``, ``maxSoPer``, ``maxLa``, ...) given as an int is used in the unit of the timestamps,
-    whereas a float :math:`f \in (0, 1]` is multiplied by a size of the database, which is not the same for every
-    algorithm: PFPGrowth, for example, multiplies it by the largest timestamp :math:`ts_{max}`, whereas GPFgrowth
-    multiplies it by the number of transactions :math:`|TDB|`. The two differ whenever the timestamps are not the
-    line numbers.
+    whereas a float :math:`f \in (0, 1]` is multiplied by the largest timestamp :math:`ts_{max}`, in every algorithm.
+    Before this rule, some algorithms multiplied it by the number of transactions.
 
     Parameters
     ----------
@@ -525,8 +497,7 @@ def durationBase(algorithm, name):
     Returns
     -------
     str or None
-        ``"timestamp"`` if a float is a proportion of the largest timestamp, ``"transactions"`` if it is a
-        proportion of the number of transactions, and None if the algorithm has no parameter ``name`` or that
+        ``"timestamp"``, the largest timestamp, and None if the algorithm has no parameter ``name`` or that
         parameter is not a duration.
 
     Raises
@@ -538,7 +509,7 @@ def durationBase(algorithm, name):
     --------
     >>> from PAMI import constraints
     >>> constraints.durationBase("PFPGrowth", "maxPer"), constraints.durationBase("GPFgrowth", "maxPer")
-    ('timestamp', 'transactions')
+    ('timestamp', 'timestamp')
     >>> print(constraints.durationBase("FPGrowth", "minSup"), constraints.durationBase("FPGrowth", "maxPer"))
     None None
     """
@@ -547,7 +518,7 @@ def durationBase(algorithm, name):
     if name not in parameters:
         return None
     current = _rule(algorithm, name, family)
-    return current.base if current.kind == "duration" else None
+    return "timestamp" if current.kind == "duration" else None
 
 
 def constraints(algorithm):

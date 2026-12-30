@@ -56,7 +56,7 @@ $ python -m PAMI.recurringPattern.basic.RPGrowth temporal.txt patterns.txt 1 2 2
 
 ## Thresholds
 
-- `maxPer`: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- `maxPer`: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - `minPS`: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - `minRec`: a number in [1, inf) (periodic-intervals; it is not a proportion).
 

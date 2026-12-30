@@ -323,8 +323,7 @@ the same source.
    - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
    - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
-whereas the same call for GPFgrowth, the class of the partial periodic-frequent pattern miner GPF-growth, states
-that a ``float`` maxPer is a proportion of the number of transactions, since GPF-growth multiplies it by :math:`|TDB|` rather than by the largest timestamp (Definition 5 of :doc:`model`).
+A ``float`` maxPer is a proportion of the largest timestamp in every algorithm (Definition 5 of :doc:`model`).
 
 In addition, ``python -m PAMI.assistant`` answers questions on pattern mining and on PAMI with a local language model
 whose answers are grounded in these docstrings, as :doc:`agent` describes.

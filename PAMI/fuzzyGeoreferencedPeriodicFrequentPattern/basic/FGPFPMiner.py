@@ -150,8 +150,8 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         point and as an int otherwise.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is, and a float is
-        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
-        point and as an int otherwise.
+        multiplied by the largest timestamp of the database. A str is read as a float (and multiplied) if it
+        contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
     numRegions : int, default=1
@@ -194,7 +194,7 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -405,7 +405,7 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         else:
             return compare
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
@@ -417,10 +417,10 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, self._dbLen)
+            value = _proportion(value, self._dbLen if size is None else size)
         if type(value) is str:
             if '.' in value:
-                value = _proportion(float(value), self._dbLen)
+                value = _proportion(float(value), self._dbLen if size is None else size)
             else:
                 value = int(value)
         return value
@@ -598,7 +598,7 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         listOfFFList = []
         mapItemsToFFLIST = {}
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
+        self._maxPer = self._convert(self._maxPerInput, self._lastTS)
         # the resting values are sums of the degrees of a transaction
         width = max(map(len, self._transactionsDB), default=0)
         minSup = _fuzzy._ExactMinSup(self._minSupInput, self._minSup, self._dbLen, width)

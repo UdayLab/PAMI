@@ -541,8 +541,7 @@ class Model:
             if kind == "countOrFraction":
                 return proportion(value, self.size)
             if kind == "duration":
-                return proportion(value, self.size if constraints.durationBase(self.entry["id"], name) ==
-                                  "transactions" else self.last)
+                return proportion(value, self.last)
         return value
 
     def canonical(self, pattern):

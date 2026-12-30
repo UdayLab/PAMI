@@ -38,12 +38,12 @@ class _stablePeriodicFrequentPatterns(_TabularPatternMiner):
         iFile : str
             Input file name or path of the input file
         maxPer : int or float or str
-            The user can specify maxPer either in count or proportion of database size.
+            The user can specify maxPer either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
         maxLa : int or float or str
-            The user can specify maxLa either in count or proportion of database size.
+            The user can specify maxLa either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxLa is integer, then it treats maxLa is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxLa=10 will be treated as integer, while maxLa=10.0 will be treated as float
@@ -90,12 +90,12 @@ class _stablePeriodicFrequentPatterns(_TabularPatternMiner):
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
-        :param maxPer: The user can specify maxPer either in count or proportion of database size.
+        :param maxPer: The user can specify maxPer either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
         :type maxPer: int or float or str
-        :param maxLa: The user can specify maxLa either in count or proportion of database size.
+        :param maxLa: The user can specify maxLa either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of maxLa is integer, then it treats maxLa is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxLa=10 will be treated as integer, while maxLa=10.0 will be treated as float

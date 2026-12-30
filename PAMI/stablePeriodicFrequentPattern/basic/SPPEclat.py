@@ -52,12 +52,12 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     maxLa : int, float or str
         Maximum lability (maxLa), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -93,9 +93,9 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -275,7 +275,7 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         to convert the type of user specified minSup value
 
@@ -285,11 +285,11 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -378,8 +378,9 @@ class SPPEclat(_ab._stablePeriodicFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemsets()
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
-        self._maxLa = self._convert(self._maxLaInput)
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._maxPer = self._convert(self._maxPerInput, largestTimestamp)
+        self._maxLa = self._convert(self._maxLaInput, largestTimestamp)
         self._unit, self._scaledMaxPer, maxLa = _commonUnit(self._maxPer, self._maxLa)
         self._maxLa = maxLa / self._unit
         self._finalPatterns = {}

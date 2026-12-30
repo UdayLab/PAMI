@@ -43,7 +43,7 @@ class partialPeriodicPatterns(_TabularPatternMiner):
             Otherwise, it will be treated as float.
             Example: minPS=10 will be treated as integer, while minPS=10.0 will be treated as float
         maxPer: int or float or str
-            The user can specify period either in count or proportion of database size.
+            The user can specify period either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of period is integer, then it treats period is expressed in count.
             Otherwise, it will be treated as float.
             Example: period=10 will be treated as integer, while period=10.0 will be treated as float
@@ -91,7 +91,7 @@ class partialPeriodicPatterns(_TabularPatternMiner):
             Otherwise, it will be treated as float.
             Example: k=10 will be treated as integer, while minPS=10.0 will be treated as float
         :type k: int or float or str
-        :param maxPer: The user can specify period either in count or proportion of database size.
+        :param maxPer: The user can specify period either as a duration or as a proportion of the largest timestamp.
             If the program detects the data type of period is integer, then it treats period is expressed in count.
             Otherwise, it will be treated as float.
             Example: period=10 will be treated as integer, while period=10.0 will be treated as float

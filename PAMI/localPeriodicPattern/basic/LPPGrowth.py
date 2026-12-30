@@ -191,16 +191,16 @@ class LPPGrowth(_ab._localPeriodicPatterns):
         is detected from its extension; any other extension is read as text.
     maxPer : int, float or str
         Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
-        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
-        if it contains a decimal point and as an int otherwise.
+        the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
     maxSoPer : int, float or str
         Maximum spillover period (maxSoPer), in units of the timestamps. An int is used as it is, and a float is
-        multiplied by the number of transactions (lines) of the database, not by the largest timestamp. A str is
-        read as a float if it contains a decimal point and as an int otherwise.
+        multiplied by the largest timestamp of the database. A str is read as a float if it contains a decimal point
+        and as an int otherwise.
     minDur : int, float or str
         Minimum duration of a periodic time-interval (minDur), in units of the timestamps. An int is used as it is,
-        and a float is multiplied by the number of transactions (lines) of the database, not by the largest
-        timestamp. A str is read as a float if it contains a decimal point and as an int otherwise.
+        and a float is multiplied by the largest timestamp of the database. A str is read as a float if it contains
+        a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -235,11 +235,11 @@ class LPPGrowth(_ab._localPeriodicPatterns):
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -409,8 +409,8 @@ class LPPGrowth(_ab._localPeriodicPatterns):
 
     def __convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
-        Converts a user-specified threshold: an int is a count (of time units), a float a fraction of the number of
-        transactions in the database.
+        Converts a user-specified threshold: an int is a count (of time units), a float a proportion of the largest
+        timestamp of the database.
 
         :param value: user specified threshold
         :type value: int or float or str
@@ -420,7 +420,7 @@ class LPPGrowth(_ab._localPeriodicPatterns):
         if type(value) is str:
             value = float(value) if '.' in value else int(value)
         if type(value) is float:
-            value = _proportion(value, len(self.__times))
+            value = _proportion(value, self.__tsMax)
         return value
 
     def __createTimeline(self) -> Dict[str, List[int]]:

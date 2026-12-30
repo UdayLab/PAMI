@@ -59,8 +59,8 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         point and as an int otherwise.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is, and a float is
-        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
-        point and as an int otherwise.
+        multiplied by the largest timestamp of the database. A str is read as a float (and multiplied) if it
+        contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
     numRegions : int or None, default=0
@@ -104,7 +104,7 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``numRegions``: None or an int of at least 0 (fuzzy regions kept per item; None or 0, the default, keeps
          every region).
@@ -412,7 +412,7 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
 
         To convert the user specified maxPer value
@@ -427,11 +427,11 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, self._dbLen)
+            value = _proportion(value, self._dbLen if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, self._dbLen)
+                value = _proportion(value, self._dbLen if size is None else size)
             else:
                 value = int(value)
         return value
@@ -448,7 +448,7 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         # the exact minSup, for the supports that are too close to minSup for a comparison of doubles
         self._minSupExact = _fs.exactThreshold(self._minSup, minSup, self._dbLen)
         if maxPer is None:
-            maxPer = self._convert(self._maxPer)
+            maxPer = self._convert(self._maxPer, max(map(int, self._ts), default=0))
         ArraysAndItems = {}
         labelSupport = {}
 
@@ -551,7 +551,7 @@ class cuFGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
         self._dbLen = len(self._transactions)
         self._finalPatterns = {}
         minSup = self._convert(self._minSup)
-        maxPer = self._convert(self._maxPer)
+        maxPer = self._convert(self._maxPer, max(map(int, self._ts), default=0))
 
         ArraysAndItems = self.arraysAndItems(minSup, maxPer)
 

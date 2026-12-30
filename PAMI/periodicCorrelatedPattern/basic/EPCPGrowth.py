@@ -353,8 +353,8 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
         Minimum all-confidence (minAllConf), in [0, 1]; it is converted with ``float``.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied
-        by the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a
-        float if it contains a decimal point and as an int otherwise.
+        by the largest timestamp of the database. A str is read as a float if it contains a decimal point and as an
+        int otherwise.
     maxPerAllConf : float or str
         Maximum periodic-all-confidence (maxPerAllConf), at least 1; it is converted with ``float``.
     sep : str, default='\t'
@@ -393,7 +393,7 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``minAllConf``: a number in (0, 1].
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``maxPerAllConf``: a number in [1, inf).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -660,7 +660,7 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
             t1 = t1 + self._rankedUp[i] + "\t"
         return t1
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
@@ -670,11 +670,11 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = _proportion(value, len(self._Database))
+            value = _proportion(value, len(self._Database) if size is None else size)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = _proportion(value, len(self._Database))
+                value = _proportion(value, len(self._Database) if size is None else size)
             else:
                 value = int(value)
         return value
@@ -703,7 +703,8 @@ class EPCPGrowth(_ab._periodicCorrelatedPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._minAllConf = float(self._minAllConf)
-        self._maxPer = self._convert(self._maxPerInput)
+        largestTimestamp = max((int(line[0]) for line in self._Database if line), default=0)
+        self._maxPer = self._convert(self._maxPerInput, largestTimestamp)
         self._maxPerAllConf = float(self._maxPerAllConf)
         # _lno is the last (largest) timestamp of the database, where the last period of every pattern ends
         self._lno = int(self._Database[-1][0]) if self._Database else 0

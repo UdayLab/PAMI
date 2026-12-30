@@ -146,7 +146,8 @@ class _fuzzyPartialPeriodicFrequentPatterns(_TabularPatternMiner):
     :param minSup: minimum fuzzy support. An int, or a str without '.', is a sum of membership degrees; a float, or a
                    str with '.', is a fraction of the number of transactions.
     :type minSup: int or float or str
-    :param maxPer: maximum inter-arrival time, in the unit of the timestamps (always an absolute duration)
+    :param maxPer: maximum inter-arrival time, in the unit of the timestamps. A float, or a str with '.', is a
+                   fraction of the largest timestamp.
     :type maxPer: int or float or str
     :param minPS: minimum periodic-support. An int, or a str without '.', is a number of inter-arrival times; a
                   float, or a str with '.', is a fraction of (number of transactions - 1).
@@ -283,8 +284,7 @@ class _fuzzyPartialPeriodicFrequentPatterns(_TabularPatternMiner):
         n = len(rows)
         self._dbSize = n
         self._minSup = self._convert(self._minSupInput, n)
-        maxIAT = self._maxIATInput                       # a duration in the unit of the timestamps, never a fraction
-        self._maxIAT = self._number(maxIAT) if isinstance(maxIAT, str) else maxIAT
+        self._maxIAT = self._convert(self._maxIATInput, rows[-1][0] if rows else 0)
         self._minPS = self._convert(self._minPSInput, max(n - 1, 0))
         maxIAT = self._maxIAT
 

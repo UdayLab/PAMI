@@ -1,11 +1,9 @@
 """The base of a float duration: every CPU algorithm with a duration parameter (maxPer, maxSoPer, maxLa, ...) must
-multiply a float by the size of the database that PAMI.constraints documents for it, the largest timestamp or the
-number of transactions, so that the documentation and the code cannot diverge.
+multiply a float by the largest timestamp of the database, and not by its number of transactions.
 
 The database has the timestamps 2, 4, ..., 20, so that its largest timestamp (20) differs from its number of
-transactions (10): a float duration of 0.3 must give the same patterns as the int 6 if the documented base is the
-largest timestamp, and as the int 3 if it is the number of transactions, and the database is chosen so that the two
-ints give different patterns.
+transactions (10): a float duration of 0.3 must give the same patterns as the int 6, and the database is chosen so that
+the int 3, the same proportion of the transactions, gives different patterns.
 """
 
 import contextlib
@@ -89,31 +87,33 @@ CASES = _cases()
 
 
 def test_every_duration_has_a_base():
-    # the 34 CPU classes with a duration parameter: 16 multiply a float by the largest timestamp, 18 by the number
-    # of transactions
-    assert len(CASES) == 34
+    assert len(CASES) == 36                                    # the CPU classes with a duration parameter
     bases = {constraints.durationBase(case.values[0]["id"], name) for case in CASES for name in case.values[1]}
-    assert bases == {"timestamp", "transactions"}
+    assert bases == {"timestamp"}
 
 
+@pytest.mark.parametrize("asText", [False, True], ids=["float", "str"])
 @pytest.mark.parametrize("entry, names", CASES)
-def test_float_duration_uses_the_documented_base(entry, names):
-    documented = {name: constraints.durationBase(entry["id"], name) for name in names}
-    found = _patterns(entry, {name: FRACTION for name in names})
-    expected = _patterns(entry, {name: SIZES[documented[name]] for name in names})
-    other = _patterns(entry, {name: SIZES["transactions" if documented[name] == "timestamp" else "timestamp"]
-                              for name in names})
-    assert expected != other, "the database does not distinguish the two bases for this algorithm"
-    assert found == expected, f"{entry['name']}: a float {names} is not a proportion of {set(documented.values())}"
+def test_float_duration_is_a_proportion_of_the_largest_timestamp(entry, names, asText):
+    found = _patterns(entry, {name: str(FRACTION) if asText else FRACTION for name in names})
+    expected = _patterns(entry, {name: SIZES["timestamp"] for name in names})
+    other = _patterns(entry, {name: SIZES["transactions"] for name in names})
+    assert expected != other, "the database does not distinguish the two sizes for this algorithm"
+    assert found == expected, f"{entry['name']}: a float {names} is not a proportion of the largest timestamp"
 
 
-def test_absolute_maxPer_of_the_fuzzy_partial_periodic_miners():
-    # FPPFPMiner and FPPFPTwoPhase read every maxPer (formerly maxIAT) as a duration in the unit of the timestamps,
-    # a float included
-    for name in ("FPPFPMiner", "FPPFPTwoPhase"):
-        assert constraints.durationBase(name, "maxPer") is None
-        assert constraints.check(name, maxPer=0.5) == {"maxPer": 0.5}
-        assert constraints.check(name, maxPer=2.5) == {"maxPer": 2.5}
+def test_the_order_of_the_lines_does_not_change_a_proportion():
+    for name in ("RPGrowth", "GPFgrowth", "SPPEclat", "STEclat"):
+        entry, names = next(case.values for case in CASES if case.values[0]["name"] == name)
+        arguments = _arguments(entry, {duration: FRACTION for duration in names})
+        module, algorithm = entry["id"].rsplit(".", 1)
+        results = []
+        for frame in (arguments["iFile"], arguments["iFile"].iloc[::-1].reset_index(drop=True)):
+            miner = getattr(importlib.import_module(module), algorithm)(**{**arguments, "iFile": frame})
+            with contextlib.redirect_stdout(io.StringIO()):
+                miner.mine()
+            results.append({frozenset(str(key).split()): value for key, value in miner.getPatterns().items()})
+        assert results[0] == results[1], name
 
 
 def test_durationBase_is_None_for_a_parameter_the_algorithm_does_not_have():
@@ -127,6 +127,6 @@ def test_durationBase_is_None_for_a_parameter_the_algorithm_does_not_have():
     assert constraints.durationBase("PFPGrowth", "maxPer") == "timestamp"
     assert constraints.durationBase(PFPGrowth, "maxPer") == "timestamp"
     assert constraints.durationBase("PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth", "maxPer") == "timestamp"
-    assert constraints.durationBase("GPFgrowth", "maxPer") == "transactions"
+    assert constraints.durationBase("GPFgrowth", "maxPer") == "timestamp"
     with pytest.raises(constraints.InvalidParameterError):
         constraints.durationBase("NoSuchMiner", "maxPer")
