@@ -440,6 +440,7 @@ class parallelApriori(_ab._frequentPatterns):
             else:
                 database = sc.textFile(self._iFile, self._numPartitions).map(
                     lambda x: {y for y in map(str.rstrip, x.split(sep)) if y})
+            database = database.filter(len)                       # an empty transaction is none
             self._lno = database.count()
             # Calculating minSup as a percentage, from the value given by the user (a second run must not convert the
             # converted value again)
