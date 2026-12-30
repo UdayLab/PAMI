@@ -171,7 +171,7 @@ def test_count_GThreePGrowth():
     count, miner = _groupBCounts(lambda k: GThreePGrowth(_groupBTemporal([1, 2, 3, 4, 6]), minPS=2, maxPer=2,
                                                          relativePS=0.5, keepCandidates=k))
     assert count == 5
-    _groupBCovered(miner, ' ')
+    _groupBCovered(miner, '\t')
 
 
 def test_count_Max3PGrowth():
