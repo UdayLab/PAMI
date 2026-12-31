@@ -12,6 +12,7 @@ it is. From any other, the miner is given a temporary copy without them.
 
 import contextlib
 import os
+import sys
 import tempfile
 import warnings
 
@@ -82,12 +83,18 @@ class RepeatedItemError(ValueError):
         self.lines = list(lines)
 
 
+def _moduleOf(cls):
+    """The module of a class; in ``python -m PAMI...`` the module of the miner is called ``__main__``."""
+    spec = getattr(sys.modules.get("__main__"), "__spec__", None) if cls.__module__ == "__main__" else None
+    return spec.name if spec is not None else cls.__module__
+
+
 def layoutOf(miner):
     """``(layout, temporal)`` of the database of a miner; the layout is None if the rules do not apply to it."""
     if type(miner).__name__ in _BIT_VECTOR_MINERS and "_iFile" in miner.__dict__ and miner._isBitVectorFile():
         return None, False
     for cls in type(miner).__mro__:
-        parts = cls.__module__.split(".")
+        parts = _moduleOf(cls).split(".")
         if parts[0] == "PAMI" and len(parts) > 2 and parts[1] in _LAYOUTS:
             layout = _LAYOUTS[parts[1]]
             if parts[1:3] == ["frequentPattern", "binary"]:
@@ -99,7 +106,7 @@ def layoutOf(miner):
 
 
 def _usesSpark(miner):
-    return any(".pyspark." in cls.__module__ or cls.__name__ in _SPARK_MINERS for cls in type(miner).__mro__)
+    return any(".pyspark." in _moduleOf(cls) or cls.__name__ in _SPARK_MINERS for cls in type(miner).__mro__)
 
 
 def _fields(text, sep):

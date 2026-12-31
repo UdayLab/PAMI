@@ -60,6 +60,8 @@ class Verdict:
         """Require ``value >= bound``; with ``prune``, no larger pattern can satisfy it if this one does not. A
         ``tie`` (the last value of a top-k result) makes equality a border case."""
         ratio = isinstance(value, Fraction)              # of two counts: exact, against the decimal number of the user
+        if ratio and not isinstance(bound, Fraction) and float(value) == bound:
+            bound = value                                # a threshold computed as 2 / 3 stands for this ratio
         if ratio and not isinstance(bound, Fraction):
             bound = Fraction(repr(float(bound))) if math.isfinite(bound) else math.copysign(10 ** 9, bound)
         margin = value - bound
@@ -67,7 +69,7 @@ class Verdict:
             self._border = self._border or tie and not margin
             if margin < 0:
                 self.reject(prune)
-        elif abs(margin) <= EPSILON * abs(bound):
+        elif abs(margin) <= EPSILON * (abs(bound) or 1e-3):                     # a leverage of 0 is computed as -1e-17
             self._border = True
         elif margin < 0:
             self.reject(prune)
@@ -678,7 +680,7 @@ class ItemModel(Model):
         best = {}
         for label, column in self.columns.items():
             total = math.fsum(column.values())
-            periodic = periodicSupport(self.stampsOf(column), self.parameters["maxPer"]) \
+            periodic = periodicSupport(self.stampsOf(column), self.absolute("maxPer", self.parameters["maxPer"])) \
                 if self.condition is _fuzzyPartial else 0
             best.setdefault(base(label), []).append((total, periodic, label))
         kept = set()
@@ -699,6 +701,9 @@ class ItemModel(Model):
         if self.condition is _fuzzyPartial and name == "minPS" and \
                 (isinstance(value, float) or isinstance(value, str) and "." in value):
             return float(value) * (self.size - 1)                          # a proportion of the number of periods
+        if self.entry["family"] == "weightedFrequentNeighbourhoodPattern" and name == "minWS" and \
+                (isinstance(value, float) or isinstance(value, str) and "." in value):
+            return proportion(float(value), self.size)                     # documented: times the number of transactions
         return super().absolute(name, value)
 
     def support(self, item):
@@ -726,8 +731,9 @@ class ItemModel(Model):
         if self.condition is _coverage:
             self.t.setdefault("fuzzy", self.entry["name"] == "FuzzyCMine")
             if not hasattr(self, "rank"):
-                order = sorted(self.columns, key=lambda item: -sum(self.columns[item].values()))   # stable: ties by
-                self.rank = {item: position for position, item in enumerate(order)}      # their first transaction
+                # stable: ties, up to rounding errors, by their first transaction
+                order = sorted(self.columns, key=lambda item: -round(math.fsum(self.columns[item].values()), 9))
+                self.rank = {item: position for position, item in enumerate(order)}
 
     def evaluate(self, pattern):
         self._prepare()

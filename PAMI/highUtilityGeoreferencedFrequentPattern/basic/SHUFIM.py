@@ -969,12 +969,13 @@ class SHUFIM(_ab._utilityPatterns):
                     self._utilityBinArrayLU[item] = pmu
 
 if __name__ == '__main__':
+    from PAMI._thresholds import argumentNumber as _number
     _ap = str()
     if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
         if len(_ab._sys.argv) == 7:
-            _ap = SHUFIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]), _ab._sys.argv[5], _ab._sys.argv[6])
+            _ap = SHUFIM(_ab._sys.argv[1], _ab._sys.argv[3], _number(_ab._sys.argv[4]), _ab._sys.argv[5], _ab._sys.argv[6])
         if len(_ab._sys.argv) == 6:
-            _ap = SHUFIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = SHUFIM(_ab._sys.argv[1], _ab._sys.argv[3], _number(_ab._sys.argv[4]), _ab._sys.argv[5])
         _ap.mine()
         print("Total number of Spatial High Utility Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

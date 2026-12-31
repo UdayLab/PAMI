@@ -3,6 +3,7 @@
 The algorithm is implemented by the class :class:`PositionMining`.
 """
 
+import os
 import pandas as pd
 #import numpy as np
 #import math
@@ -206,6 +207,9 @@ class PositionMining(_TabularPatternMiner):
     def readData(self):
         """Read the input table into ``_data``, one row per sequence."""
         # a sequence is text: 001 and NA must not become a number or a missing value
+        if not isinstance(self._dataPath, (str, os.PathLike)):
+            raise TypeError("PositionMining: iFile must be a file name or a URL, but a "
+                            f"{type(self._dataPath).__name__} was given.")
         text = _dbIO.isTextFile(self._dataPath)
         df=_dbIO.readDataFrame(self._dataPath, **({'dtype': str, 'keep_default_na': False} if text else {}))
         if df.shape[1] < 2:

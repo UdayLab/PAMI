@@ -63,6 +63,14 @@ def _peekHeader(path, sep):
     return False
 
 
+def _loadMatrix(path, delimiter, skiprows=0):
+    """The numbers of a matrix file; numpy.loadtxt itself accepts only a separator of one character."""
+    if delimiter is None or len(delimiter) == 1:
+        return _np.loadtxt(path, delimiter=delimiter, skiprows=skiprows, ndmin=2)
+    with _dbIO.openDatabase(path, delimiter) as f:
+        return _np.loadtxt([line.replace(delimiter, '\t') for line in f], delimiter='\t', skiprows=skiprows, ndmin=2)
+
+
 def readTransactions(iFile, sep='\t'):
     """
     To read a binary transactional database as a list of transactions of item names.
@@ -108,7 +116,7 @@ def readTransactions(iFile, sep='\t'):
         if _peekHeader(iFile, sep):
             with _dbIO.openDatabase(iFile, sep) as f:
                 header = f.readline().strip()
-            matrix = _np.loadtxt(iFile, delimiter=delimiter, skiprows=1, ndmin=2)
+            matrix = _loadMatrix(iFile, delimiter, 1)
             # the name of an item may hold a space if the names are separated by tabs
             names = header.split('\t' if delimiter is None and '\t' in header else delimiter)
             names = [name.strip() for name in names if name.strip()]
@@ -117,7 +125,7 @@ def readTransactions(iFile, sep='\t'):
             if matrix.size and len(names) != matrix.shape[1]:
                 raise ValueError(f"the header names {len(names)} items, but the matrix has {matrix.shape[1]} columns")
         else:
-            matrix = _np.loadtxt(iFile, delimiter=delimiter, ndmin=2)
+            matrix = _loadMatrix(iFile, delimiter)
             names = ['item' + str(j + 1) for j in range(matrix.shape[1])]
     else:
         raise TypeError("iFile must be a numpy.ndarray, a pandas.DataFrame or a path to a binary matrix file")

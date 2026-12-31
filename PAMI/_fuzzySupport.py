@@ -22,6 +22,8 @@ import math as _math
 
 import numpy as _np
 
+from PAMI._thresholds import exactProportion as _exactProportion
+
 #: CUDA C source of the fuzzy-support kernel: ``supports[p] = sum_t min(matrix[pairsA[p], t], matrix[pairsB[p], t])``
 #: in double precision, one block of (up to) 256 threads per pair.
 SUPPORT_KERNEL = r'''
@@ -76,9 +78,7 @@ def exactThreshold(userValue, convertedValue, numberOfTransactions):
     """
     if isinstance(convertedValue, int) and not isinstance(convertedValue, bool):
         return _Fraction(convertedValue)
-    if isinstance(userValue, str):
-        return _Fraction(userValue.strip()) * numberOfTransactions
-    return decimal(userValue) * numberOfTransactions
+    return _exactProportion(userValue, numberOfTransactions)
 
 
 def exactSupport(degrees):

@@ -40,7 +40,9 @@ import ast, contextlib, importlib, io, json, re, sys, time, warnings
 warnings.simplefilter("ignore")
 spec = json.loads(sys.argv[1])
 module, name = spec["algorithm"].rsplit(".", 1)
-POINT = re.compile(r"Point\([^)]*\)")
+# a point, with what is written directly before and after it: the region of a fuzzy item, Point(0 1).Low, or the time of
+# an event, (3,Point(0 1).Low)
+POINT = re.compile(r"(?:[^\s(),]|\((?:[^()]|\([^()]*\))*\))+")
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 def items(key):
@@ -51,13 +53,22 @@ def items(key):
     if isinstance(key, (tuple, list, frozenset, set)):
         out = []
         for x in key:
-            out += POINT.findall(str(x)) or [str(x).strip()]
+            out += points(str(x)) or [str(x).strip()]
         return sorted(out)
     text = str(key)
-    return sorted(POINT.findall(text) or [x for part in re.split(spec["split"], text) if part.strip()
+    return sorted(points(text) or [x for part in re.split(spec["split"], text) if part.strip()
                                           for x in words(part.strip())])
 
 known = set()
+
+def points(text):
+    return POINT.findall(text) if "Point(" in text else []
+
+def inDatabase(text):
+    # an item, also as an event with its time, (3,whole milk.Low), or with the region that the miner has computed
+    event = re.fullmatch(r"\([-+\d]+,(.*)\)", text)
+    text = event.group(1) if event else text
+    return text in known or re.sub(r"\.[LMH]$", "", text) in known
 
 def words(part):
     # most miners join the items of a pattern by a tab and some by a space, which an item may contain as well: the
@@ -68,12 +79,13 @@ def words(part):
         with open(spec["database"], encoding="utf-8-sig", errors="replace") as file:
             for line in file:
                 known.update(x.strip() for x in re.split(spec["split"] + "|:", line))
+        known.update([re.sub(r"\([^()]*\)$", "", x) for x in known])                    # item(probability)
         known.add("")
-    if part in known:
+    if inDatabase(part):
         return [part]
     left, out = part.split(), []
     while left:
-        size = next((n for n in range(len(left), 0, -1) if " ".join(left[:n]) in known), 1)
+        size = next((n for n in range(len(left), 0, -1) if inDatabase(" ".join(left[:n]))), 1)
         out.append(" ".join(left[:size]))
         left = left[size:]
     return out

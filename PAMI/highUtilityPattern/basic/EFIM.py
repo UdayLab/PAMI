@@ -855,12 +855,13 @@ class EFIM(_ab._utilityPatterns):
 
 
 if __name__ == '__main__':
+    from PAMI._thresholds import argumentNumber as _number
     _ap = str()
     if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
         if len(_ab._sys.argv) == 5:    #includes separator
-            _ap = EFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), _ab._sys.argv[4])
+            _ap = EFIM(_ab._sys.argv[1], _number(_ab._sys.argv[3]), _ab._sys.argv[4])
         if len(_ab._sys.argv) == 4:    #takes "\t" as a separator
-            _ap = EFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]))
+            _ap = EFIM(_ab._sys.argv[1], _number(_ab._sys.argv[3]))
         _ap.mine()
         print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
