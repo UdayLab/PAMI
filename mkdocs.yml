@@ -120,6 +120,7 @@ nav:
             - Weighted frequent patterns: examples/weightedUncertainFrequentPatterns.md
   - For coders:
       - code/index.md
+      - How Agent-AI is built: code/agent.md
       - Your first algorithm: code/algorithm.md
       - Contribute: code/contribute.md
       - Notebooks of the algorithms: code/notebooks.md

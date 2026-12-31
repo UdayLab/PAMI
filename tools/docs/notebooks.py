@@ -10,8 +10,8 @@ algorithm, the references, and the example, which the tests of PAMI run too. The
 on the computer that wrote it. A notebook that cannot run there, because it needs a GPU, has no outputs and says so; the
 expected result of the docstring is then shown as text. An output that differs between two runs is left out.
 
-The menus are ``notebooks/README.md``, ``docs/code/notebooks.md`` and the part of ``README.md`` between the two comments
-``notebooks:start`` and ``notebooks:end``. Edit the docstrings and the texts below, never the notebooks.
+The menus are ``notebooks/README.md`` and ``docs/code/notebooks.md``; ``README.md`` links to the first, and holds a menu of its own only if it
+has the two comments ``notebooks:start`` and ``notebooks:end``. Edit the docstrings and the texts below, never the notebooks.
 """
 import ast
 import contextlib

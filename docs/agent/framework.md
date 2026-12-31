@@ -6,7 +6,28 @@
 
 There is nothing to install or to switch on: every run of `PAMI.agent` with a request in words follows this order.
 
-## 1. Your request is read twice
+## Three parts work together
+
+![Agent-AI in the architecture of PAMI](../img/readme/pamiArchitecture.jpg)
+
+| Part | Its question | What it does |
+|---|---|---|
+| **Intent handling** | What do you want? | It reads the kind of your message and what the answer must contain, and looks the facts up. A request to mine data is read twice |
+| **ReAct** (*reason and act*) | What is missing for the answer? | The language model reasons, calls a tool, reads what the tool returns, and goes on until it can answer |
+| **Agentic mining** | Is the result right? | It prepares the data, plans the run, waits for your approval, mines, certifies and explains |
+
+### Which program does what
+
+| | The chats (`PAMI.chat`, `PAMI.gui`) | The agent (`PAMI.agent`) |
+|---|---|---|
+| You bring | any question or request | a request to mine one dataset |
+| Intent | the needs of the message are read before the answer. The draft is compared with them and corrected once | the request is read twice, and patterns of your data decide between the readings |
+| ReAct | up to 12 rounds with tools, such as the search in the documentation, exact calculation and the proposal of a run | up to 8 steps, for the second reading only |
+| After a run | the result is checked, and you see the outcome | the result is checked. If it is refuted, the agent tries up to two other algorithms |
+
+The sections below follow a request through the agent.
+
+## Your request is read twice
 
 Everyday words are vague. *"Every hour"* may mean *never a longer pause than an hour*, or *often again within an hour*. PAMI has a kind of pattern for each. The agent therefore lets the language model read your request in two ways:
 
@@ -46,21 +67,21 @@ The reading that remains is examined once more:
 
 The agent asks instead of guessing if the two answers contradict each other and nothing else decides, if a number of your request has no place in the form, if a threshold is missing that it may not choose, or if you ask for something that it cannot do.
 
-## 2. Preparation and plan
+## Preparation and plan
 
 From here on, no language model is involved until the explanation. A raw table is turned into a database in steps that you approve. The agent then tries the suitable algorithms on small parts of your data and shows you a plan. **Read it before you approve:** this is the moment to notice a misunderstanding.
 
-## 3. Mining
+## Mining
 
 An algorithm of PAMI counts the patterns on your computer, with limits of time and memory.
 
-## 4. The certificate
+## The certificate
 
 A small checker that shares no mining code with the algorithms examines the result on the full data. *Certified* means that no pattern is missing, none is wrong and every number is right, for the kind of pattern and the thresholds in the plan. If the check fails, the agent tries up to two other algorithms.
 
 This exact check exists for 34 of the 47 kinds of patterns. [Privacy, cost and trust](trust.md) says how the others are examined.
 
-## 5. The explanation
+## The explanation
 
 If you ask for an explanation, every number in it is compared with the result.
 

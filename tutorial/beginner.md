@@ -73,7 +73,7 @@ The result is a new dataset. Your file is not changed.
 
 ## Step 7 (optional): talk to PAMI
 
-With a language model you can write "What do my customers buy together?" instead of choosing everything yourself. Click **Language models** to add one. A local model is free but needs much disk space and memory; services such as Claude, OpenAI or Gemini need an account and may cost money. PAMI asks you before it sends anything to a service, and never sends the lines of your file. The [main page](../README.md#chat-with-your-data) lists the choices.
+With a language model you can write "What do my customers buy together?" instead of choosing everything yourself. Click **Language models** to add one. A local model is free but needs much disk space and memory; services such as Claude, OpenAI or Gemini need an account and may cost money. PAMI asks you before it sends anything to a service, and never sends the lines of your file. The [main page](../README.md#ask-in-your-own-words) lists the choices.
 
 ## Check yourself
 
