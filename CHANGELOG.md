@@ -3,6 +3,12 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **Miners and checker, after an audit of all algorithms.**
+    - HMiner and HDSHUIM lost patterns that hold two items with the same number, such as `2` and `02`.
+    - VBFTMine, WFIM and ADFPGrowth read a proportion that was computed from a support, such as `7/30`, as this support.
+    - `python -m` works for BinaryApriori, BinaryECLAT and BinaryFPGrowth, which refused ordinary files of 0 and 1, for FuzzyCMine and for parallelPFPGrowth. The utility miners accept a fractional `minUtil` there.
+    - The binary miners read separators of several characters. SHUIM, PositionMining and Muse say what is wrong with an input that they cannot read.
+    - The checker of the agent reported correct results as wrong if items hold spaces or are fuzzy points, and at some thresholds, such as `maxOR=2/3`, `minLev=0` and a proportional `minWS`.
   - **Clearer graphs, with correct labels.** All graphs of `PAMI.extras` share one style, with colours that colour-blind readers can tell apart, and different markers. `oFile=` saves a graph as png, svg or pdf, and `show=False` returns it. Nine classes of statistics had the names of the two axes exchanged. Lines are drawn in the order of their x values, the heat map shows proportions instead of 0, and maps open where the points are.
   - **The meaning of the items in every answer.** The chat gives the model what your files say about the items that a message names, instead of leaving it to the model to look them up. The model is told whether `minSup` is a number of transactions or a proportion.
   - **Sections, search and editing in the chats.** `PAMI.gui` groups chats in sections, which can be made, renamed and deleted. A chat is moved into one by dragging or from its menu, and can be pinned. *Search chats* looks in titles, messages and names of files. A section holds a description of its data and files of domain knowledge, and every chat in it uses them. A message can be copied, changed and sent again. In the terminal: `/section` and `/chats WORDS`.
