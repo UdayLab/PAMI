@@ -51,6 +51,7 @@ def collect():
     for name in GUIDES:
         path = ROOT / name
         text = re.sub(r"\A---\n.*?\n---\n", "", path.read_text(encoding="utf-8"), flags=re.S)
+        text = re.sub(r"<!-- video: .*?<!-- /video -->\n?", "", text, flags=re.S)                # the players
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)(\{[^}]*\})?|<[^>\n]{1,80} (?:class|id|markdown)[^>\n]*>|</div>", "", text)
         for heading, body in sections(text, path.suffix == ".rst"):
             found += [{"source": f"guide:{path.stem}", "section": heading or path.stem, "text": piece}
