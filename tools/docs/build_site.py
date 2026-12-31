@@ -18,6 +18,9 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import videos  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "build/website"
 SITE = SOURCE / "site"
@@ -88,6 +91,8 @@ def main():
     prepare()
     shutil.rmtree(SITE, ignore_errors=True)
     subprocess.run([sys.executable, "-m", "zensical", "build", "--clean"], cwd=SOURCE, check=True)
+    videos.fetch()
+    shutil.copytree(ROOT / "multimedia/videos", SITE / "videos", dirs_exist_ok=True)
     redirects()
     wrong = problems()
     if wrong or not (SITE / "index.html").exists():

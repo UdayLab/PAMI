@@ -23,7 +23,7 @@ from fractions import Fraction
 
 from PAMI import constraints
 from PAMI._thresholds import commonUnit, proportion
-from PAMI.agent._execute import canonicalParameters
+from PAMI.agent._execute import canonicalParameters, separatorOf
 
 EPSILON = 1e-9
 WHOLE = 2 ** 53                                    # sums of whole numbers below it are exact in floating point
@@ -862,7 +862,8 @@ class SequenceModel(Model):
         self.items = sorted(self.counts)
         self.neighbours = None
         if "nFile" in self.parameters:
-            self.neighbours, _ = _neighboursOfFile(self.parameters["nFile"], self.sep)
+            self.neighbours, _ = _neighboursOfFile(self.parameters["nFile"],
+                                                   separatorOf(self.entry, self.parameters, self.sep))
 
     @staticmethod
     def _contains(row, pattern):

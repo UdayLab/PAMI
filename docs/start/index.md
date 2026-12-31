@@ -1,5 +1,12 @@
 # Your first ten minutes
 
+<!-- video: whatIsPAMI -->
+??? example "Watch the video: What is PAMI? (0:49)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/001_whatIsPAMI.jpg" aria-label="Video: What is PAMI?"><source src="../videos/001_whatIsPAMI.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/001_whatIsPAMI.vtt" default></video>
+
+<!-- /video -->
+
 You need a computer and no previous knowledge. At the end of this page you will have found out what the customers of a small shop buy together.
 
 ## 1. The idea

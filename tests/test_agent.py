@@ -1153,3 +1153,47 @@ def test_graph_family_on_a_transactional_database_requires_user_input(tmp_path, 
     result = agent.run(database=database, spec={"family": "subgraphMining", "parameters": {"minSup": 2}})
     assert result.state == "REQUIRES_USER_INPUT", result.reason
     assert "subgraphMining reads graph databases" in result.reason and "has no graphs" in result.reason
+
+
+@pytest.mark.parametrize("text", ["a b:c:d\na:c:d\na b:c\nb:c:d\n",
+                                  "a b -1 c -1 d -1 -2\na -1 c -1 d -1 -2\na b -1 c -1 -2\nb -1 c -1 d -1 -2\n"])
+def test_both_formats_of_sequences(tmp_path, text):
+    """Only PrefixSpan reads itemsets separated by a colon; the others would return 2 wrong patterns instead of 13."""
+    from PAMI.agent import _execute
+    from PAMI.agent._registry import registry
+    path, counts = tmp_path / "sequences.txt", {}
+    path.write_text(text)
+    for entry in registry().values():
+        if entry["family"] == "sequentialPattern":
+            try:
+                _execute.arguments(entry, path, {"minSup": 2}, " ")
+            except _execute.ExecutionError as error:
+                assert "colon" in str(error)
+                continue
+            found = _execute.run(entry["id"], path, {"minSup": 2}, tmp_path / "out.jsonl", " ")
+            counts[entry["name"]] = found["patterns"]
+    assert set(counts.values()) == {13} and len(counts) == (1 if ":" in text else 7)
+
+
+def test_neighbours_of_sequences_with_another_separator(tmp_path, monkeypatch):
+    """The checker reads the neighbours with their own separator, as the miner does; the right result was refused."""
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    (tmp_path / "db.txt").write_text("a -1 b c -1 d -1 -2\na b -1 c -1 -2\na -1 c -1 d -1 -2\nb -1 a c -1 d -1 -2\n")
+    (tmp_path / "near.txt").write_text("a\tb\tc\td\nb\ta\tc\nc\ta\tb\td\nd\ta\tc\n")
+    for family in ("georeferencedFrequentSequencePattern", "sequentialSpatialPattern"):
+        result = PAMIAgent(policy=Policy(autonomy="full"), folder=tmp_path).run(
+            database=tmp_path / "db.txt", kind="sequence", spec={"family": family, "output": "all", "parameters": {
+                "minSup": 2, "nFile": str(tmp_path / "near.txt")}})
+        assert result.state == "COMPLETED", result.reason
+        assert result.validation["status"] == "validated"
+
+
+def test_fuzzy_coverage(tmp_path, monkeypatch):
+    """FuzzyCMine reads membership values, although its family reads plain transactions; CMine must not get them."""
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    (tmp_path / "db.txt").write_text("bread\tmilk:0.9\t0.8\nbread\tbutter:1.0\t0.5\nmilk\tjam:0.6\t1.0\nbread\tmilk\tjam:0.5\t1.0\t1.0\n")
+    result = PAMIAgent(policy=Policy(autonomy="full"), folder=tmp_path).run(
+        database=tmp_path / "db.txt", kind="fuzzy", spec={"family": "coveragePattern", "output": "all", "parameters": {
+            "minRF": 0.2, "minCS": 0.8, "maxOR": 0.5}})
+    assert result.state == "COMPLETED", result.reason
+    assert "FuzzyCMine" in json.dumps(result.summary(), default=str)

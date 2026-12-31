@@ -1,0 +1,44 @@
+<!DOCTYPE html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}body{width:1280px;height:720px;overflow:hidden;background:#1b1838;font-family:Lato,"DejaVu Sans",sans-serif}
+#desk{position:absolute;inset:0;background:linear-gradient(130deg,#1d1a52,#4a1a8c 65%,#7a22c2)}
+.win{position:absolute;left:22px;right:22px;top:18px;bottom:18px;border-radius:12px;overflow:hidden;box-shadow:0 14px 50px #0007;background:#1e1e2e;display:none}
+.bar{height:34px;display:flex;align-items:center;padding:0 14px;background:#2b2b40;color:#b9b9d6;font-size:14px}.bar i{width:12px;height:12px;border-radius:50%;margin-right:8px;background:#ff5f57}.bar i+i{background:#febc2e}.bar i+i+i{background:#28c840}.bar b{flex:1;text-align:center;font-weight:400;margin-right:60px}
+#tabs{height:36px;background:#252537;display:flex}#tabs span{padding:9px 20px;font-size:14px;color:#8d8db0;border-right:1px solid #1e1e2e}#tabs .on{background:#1e1e2e;color:#fff;border-top:2px solid #a66bff}
+pre{font-family:"DejaVu Sans Mono",monospace;white-space:pre-wrap;word-break:break-word}
+#code{position:absolute;left:0;right:0;top:70px;overflow:hidden;color:#e6e6f5;font-size:22px;line-height:32px;padding:10px 0}#code div{display:flex;min-height:32px}#code u{width:58px;flex:none;text-align:right;padding-right:18px;color:#56567a;text-decoration:none}#code pre{flex:1;padding-right:20px}#code .hl{background:#3a3170}
+#picture{position:absolute;left:0;right:0;top:70px;bottom:0;background:#fff;display:none;align-items:center;justify-content:center;padding:14px}#picture img{max-width:100%;max-height:100%}
+#term{position:absolute;left:0;right:0;bottom:0;background:#13131f;border-top:1px solid #3b3b58;color:#dcdcef;overflow:hidden}#term h6{font:600 12px Lato,sans-serif;color:#9c9cc4;letter-spacing:1px;padding:8px 18px 4px}#term div{position:absolute;left:18px;right:18px;top:28px;bottom:8px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start}#term div.full{justify-content:flex-end}#term pre{font-size:18.5px;line-height:26px}#term .p{color:#7fd88f}
+.k{color:#c792ea}.s{color:#a5e075}.c{color:#8b8fb8;font-style:italic}.n{color:#f7a35c}.f{color:#82aaff}
+.cur{display:inline-block;width:2px;height:1.15em;background:#fff;vertical-align:text-bottom;margin-right:-2px}
+#web{background:#fff}#web .bar{background:#e4e4ef;color:#55557a}#web .bar b{background:#fff;border-radius:14px;padding:4px 16px;text-align:left;margin:0 60px 0 14px}#shot{position:absolute;left:0;top:34px;width:1236px;height:650px}
+#mouse{position:absolute;width:26px;height:26px;display:none;z-index:9}#ring{position:absolute;border-radius:50%;border:3px solid #a033ff;display:none;z-index:8}
+#title{position:absolute;inset:0;display:none;color:#fff;padding:215px 90px;background:linear-gradient(120deg,#17145e,#4a1a8c 70%,#7a22c2)}#title b{display:block;font-size:72px;font-weight:900;line-height:1.08;word-break:break-word}#title span{display:block;font-size:32px;margin-top:20px;color:#dcd0ff}#title em{position:absolute;left:92px;top:70px;font-style:normal;font-weight:900;font-size:24px}
+</style><div id="desk"></div>
+<div class="win" id="ide"><div class="bar"><i></i><i></i><i></i><b id="name"></b></div><div id="tabs"></div><div id="code"></div><div id="picture"><img></div><div id="term"><h6>TERMINAL</h6><div><pre></pre></div></div></div>
+<div class="win" id="web"><div class="bar"><i></i><i></i><i></i><b>127.0.0.1</b></div><img id="shot"></div>
+<div id="title"><em>PAMI Agent-AI</em><b></b><span></span></div>
+<svg id="mouse" viewBox="0 0 24 24"><path d="M4 2l15 12-7 1 4 7-3 1.500-4-7-5 4.500z" fill="#fff" stroke="#111" stroke-width="1.500"/></svg><div id="ring"></div>
+<script>
+const $=q=>document.querySelector(q),esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;'),CUR='<span class="cur"></span>',IMG={};
+function colour(l,kind){                                          // one line of a file
+  if(kind!=='py')return kind==='md'&&/^#/.test(l)?`<span class=f>${esc(l)}</span>`:esc(l);
+  if(/^\s*#/.test(l))return `<span class=c>${esc(l)}</span>`;
+  return l.split(/("[^"]*"?)/).map((x,i)=>i%2?`<span class=s>${esc(x)}</span>`:esc(x).replace(/\b(from|import|print|as)\b/g,'<span class=k>$1</span>').replace(/\b(\d+\.?\d*)\b/g,'<span class=n>$1</span>').replace(/\.(\w+)(?=\()/g,'.<span class=f>$1</span>')).join('');
+}
+function draw(s){
+  $('#title').style.display=s.title?'block':'none';if(s.title){$('#title b').textContent=s.title[0];$('#title span').textContent=s.title[1]}
+  $('#ide').style.display=s.win==='ide'?'block':'none';$('#web').style.display=s.win==='web'?'block':'none';
+  if(s.win==='ide'){
+    const h=s.term;$('#name').textContent=s.folder;$('#tabs').innerHTML=s.tabs.map(t=>`<span class="${t===s.tab?'on':''}">${esc(t)}</span>`).join('');
+    const pic=!!s.picture;$('#picture').style.display=pic?'flex':'none';if(pic){$('#picture').style.bottom=h+'px';const i=$('#picture img');if(i.dataset.n!==s.picture){i.src=IMG[s.picture];i.dataset.n=s.picture}}
+    const L=s.text.split('\n'),room=Math.floor((684-70-h-20)/32);$('#code').style.height=(684-70-h)+'px';$('#code').style.display=pic?'none':'block';
+    const [row,col]=s.at||[-1,0],first=Math.max(0,Math.min(s.first||0,L.length-1));
+    $('#code').innerHTML=L.slice(first).map((l,j)=>{const i=j+first;let x;if(i===row&&s.blink&&s.focus==='code'){x=colour(l.slice(0,col),s.kind)+CUR+colour(l.slice(col),s.kind);if(s.kind!=='py'||col>=l.length)x=colour(l,s.kind).length&&col>=l.length?colour(l,s.kind)+CUR:x}else x=colour(l,s.kind);return `<div class="${(s.marked||[]).includes(i)?'hl':''}"><u>${i+1}</u><pre>${x}</pre></div>`}).join('');
+    $('#term').style.display=h?'block':'none';$('#term').style.height=h+'px';
+    if(h){const e=$('#term pre');e.innerHTML=s.out.split('\n').map(l=>{const m=l.match(s.prompt==='win'?/^((?:\([\w-]+\) )?C:\\[^>]*>)(.*)$/:/^((?:\([\w-]+\) )?~\/tutorial\$|you&gt;|you>)(.*)$/);return m?`<span class=p>${esc(m[1])}</span>${esc(m[2])}`:esc(l)}).join('\n')+(s.focus==='term'&&s.blink?CUR:'');const d=$('#term div');d.className='';if(e.scrollHeight>d.clientHeight)d.className='full'}
+  }else if(s.win==='web'){const i=$('#shot');if(i.dataset.n!==s.shot){i.src=IMG[s.shot];i.dataset.n=s.shot}}
+  const m=$('#mouse');m.style.display=s.mouse?'block':'none';if(s.mouse){m.style.left=s.mouse[0]-5+'px';m.style.top=s.mouse[1]-2+'px'}
+  const r=$('#ring');r.style.display=s.ring?'block':'none';if(s.ring){const z=s.ring;r.style.width=r.style.height=2*z+'px';r.style.left=s.mouse[0]-z+'px';r.style.top=s.mouse[1]-z+'px';r.style.opacity=1-z/34}
+  return Promise.all([...document.images].filter(i=>i.src&&!i.complete).map(i=>i.decode().catch(()=>0)));
+}
+</script>

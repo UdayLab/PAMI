@@ -45,9 +45,10 @@ ROOT = Path(PAMI.__file__).resolve().parent
 OUTPUT = {"basic": "all", "cuda": "all", "pyspark": "all", "parallel": "all", "closed": "closed",
           "maximal": "maximal", "topk": "topk", "topK": "topk", "muse": "all"}
 # the algorithms whose output or input differs from that of their folder: TUFP returns the minSup most frequent
-# patterns, and VBFTMine reads transactions without probabilities
+# patterns, VBFTMine reads transactions without probabilities, and FuzzyCMine reads fuzzy transactions
 _EXCEPTIONS = {"TUFP": {"output": "topk"},
-               "VBFTMine": {"database": "transactional"}}
+               "VBFTMine": {"database": "transactional"},
+               "FuzzyCMine": {"database": "fuzzy"}}
 # the binary variant (frequentPattern/binary) reads 0/1 matrices; its output stays "binary" so that it is chosen only
 # when a binary database is given explicitly
 _BACKEND_IMPORTS = (("spark", re.compile(r"^\s*(?:import|from)\s+pyspark\b", re.M)),

@@ -4,6 +4,7 @@ A study is a plan of runs that the user approves once. PAMI then executes them o
 and writes a report. Every number of this module is computed from the results and the database, none by a language model.
 """
 
+import contextlib
 import json
 import math
 import re
@@ -514,14 +515,17 @@ def _code(chat, run):
     """A run as a Python program."""
     entry, dataset = _mining.resolve(run["algorithm"]), chat.find("datasets", run["dataset"])
     values = {name: _mining._number(value) for name, value in run["parameters"].items()}
-    for name in _mining._FILES:
-        if name in values:
-            values[name] = (chat.find("datasets", values[name]) or {"name": values[name]})["name"]
+    sep = run.get("separator") or (dataset or {}).get("profile", {}).get("separator") or "\t"
+    files = {name: chat.find("datasets", values[name]) for name in _mining._FILES if name in values}
+    with contextlib.suppress(_execute.ExecutionError):
+        sep = _execute.separatorOf(entry, {name: chat.folder / item["file"] for name, item in files.items() if item}, sep)
+    values.update({name: item["name"] for name, item in files.items() if item})
+    values.update(_mining.outputFile(entry))
     ofMine = _execute.mineArguments(entry, values)
     known = {item["name"] for item in entry["parameters"]}
     given = {"iFile": dataset["name"] if dataset else run["dataset"], **{k: v for k, v in values.items() if k not in ofMine}}
     if "sep" in known and dataset:
-        given["sep"] = run.get("separator") or dataset["profile"].get("separator") or "\t"
+        given["sep"] = sep
     module, name = run["algorithm"].rsplit(".", 1)
 
     def listed(arguments):

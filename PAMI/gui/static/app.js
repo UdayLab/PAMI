@@ -880,7 +880,11 @@ async function manualRun() {
   const showFamilies = () => {
     const kind = chat.datasets.find(item => item.id === dataset.value).profile.kind;
     const names = Object.keys(families), fitting = names.filter(name => families[name].database === kind);
-    family.replaceChildren(...(fitting.length ? fitting : names).map(name => option(name, families[name].title)));
+    // the others follow, since a pattern of places reads the same file together with a file of neighbours
+    const others = names.filter(name => !fitting.includes(name));
+    const group = (label, members) => members.length ? [el("optgroup", {label},
+      ...members.map(name => option(name, families[name].title)))] : [];
+    family.replaceChildren(...group("For this dataset", fitting), ...group("Other patterns", others));
     showAlgorithms();
   };
   dataset.onchange = showFamilies;

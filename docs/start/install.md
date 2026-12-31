@@ -1,5 +1,16 @@
 # Install PAMI
 
+<!-- video: installWindows installMacLinux -->
+??? example "Watch the video: Install PAMI on Windows (0:49)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/002_installWindows.jpg" aria-label="Video: Install PAMI on Windows"><source src="../videos/002_installWindows.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/002_installWindows.vtt" default></video>
+
+??? example "Watch the video: Install PAMI on macOS and Linux (0:48)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/003_installMacLinux.jpg" aria-label="Video: Install PAMI on macOS and Linux"><source src="../videos/003_installMacLinux.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/003_installMacLinux.vtt" default></video>
+
+<!-- /video -->
+
 ![Four steps: install Python, open a terminal, install PAMI, start PAMI](../img/tutorial/setupSteps.jpg)
 
 You do this once, on Windows, macOS or Linux.
@@ -87,6 +98,13 @@ To stop PAMI, return to the terminal and press Ctrl and C.
 **Next time**, open a terminal, type only the line with `activate`, and start PAMI.
 
 ## Later
+
+<!-- video: options -->
+??? example "Watch the video: Options, updates and Google Colab (0:50)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/004_options.jpg" aria-label="Video: Options, updates and Google Colab"><source src="../videos/004_options.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/004_options.vtt" default></video>
+
+<!-- /video -->
 
 | You want to | Type |
 |---|---|

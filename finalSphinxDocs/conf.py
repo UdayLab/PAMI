@@ -58,6 +58,9 @@ napoleon_preprocess_types = True
 napoleon_custom_sections = ['Validity constraints', 'How it works']
 
 autosummary_generate = True
+sys.path.insert(0, os.path.abspath('../tools/docs'))
+import videos as _videos                                                         # the player of every algorithm's video
+autosummary_context = {'videos': {name: _videos.player(item) for name, item in _videos.byAlgorithm().items()}}
 autosummary_imported_members = False
 autodoc_typehints = 'none'
 autodoc_member_order = 'groupwise'

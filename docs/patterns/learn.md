@@ -1,5 +1,12 @@
 # Learn in pictures
 
+<!-- video: choosePattern -->
+??? example "Watch the video: Which pattern do I need? (0:45)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/007_choosePattern.jpg" aria-label="Video: Which pattern do I need?"><source src="../videos/007_choosePattern.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/007_choosePattern.vtt" default></video>
+
+<!-- /video -->
+
 Each animation explains one idea. All numbers in them were computed by PAMI.
 
 ## The search

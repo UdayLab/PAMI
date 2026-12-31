@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import videos as _videos  # noqa: E402
 from families import DATABASES, FAMILIES, VARIANTS, algorithms, modules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -304,8 +305,9 @@ def cells(entry, entries):
     install, note = NEEDS.get(entry.needs, ("pami", ""))
     runs = entry.needs not in ("cudf", "cupy", "pycuda")
     source = f"{GITHUB}/{entry.module.replace('.', '/')}.py"
+    film = _videos.byAlgorithm().get(f"{entry.module}.{entry.cls}")
     links = [f"[Documentation]({API}/generated/{entry.module}" + (f".{entry.cls}" if entry.family else "") + ".html)",
-             f"[Source code]({source})", f"[All notebooks]({GITHUB}/notebooks/README.md)", f"[PAMI]({SITE}/)"]
+             *([f"[Video]({_videos.address(film)}.mp4)"] if film else []), f"[Source code]({source})", f"[All notebooks]({GITHUB}/notebooks/README.md)", f"[PAMI]({SITE}/)"]
     head = (f'<a href="{COLAB}/{relative}" target="_parent"><img src="{BADGE}" alt="Open In Colab"/></a>\n\n# {entry.name}\n\n'
             f"**{entry.summary}**\n\n{introduction(entry.doc)}\n\n{' · '.join(links)}")
     result = [("markdown", head)]

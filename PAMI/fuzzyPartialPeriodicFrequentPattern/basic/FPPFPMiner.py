@@ -210,7 +210,7 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
     ...                     [0.4, 0.6, 1.0],
     ...                     [0.4, 0.6, 1.0, 0.8, 0.2]]})
     >>> from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPMiner import FPPFPMiner
-    >>> miner = FPPFPMiner(db, minSup=1, maxIAT=1, minPS=2)
+    >>> miner = FPPFPMiner(db, minSup=1, maxPer=1, minPS=2)
     >>> miner.mine()
     >>> for pattern, (support, periodicSupport) in sorted(miner.getPatterns().items()):
     ...     print(pattern.split("\t"), round(support, 2), periodicSupport)

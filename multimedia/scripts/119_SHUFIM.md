@@ -1,0 +1,29 @@
+# SHUFIM: high-utility georeferenced frequent patterns
+
+358 words. The left column is spoken; the right column is typed at the same time.
+
+| Spoken | On the screen |
+|---|---|
+| Hello, and welcome. Today I show you S H U F I M. |  |
+| It is an algorithm of the Python library PAMI, and it finds high-utility geo-referenced frequent patterns. | `# SHUFIM: high-utility georeferenced frequent patterns` |
+| What are high-utility geo-referenced frequent patterns? These are sets of neighbouring places that have a high total value, and that are active together often enough. This finds areas where high values are the rule, and not the result of a single extreme day. |  |
+| So how does it work? This algorithm joins three conditions in one search. The places must be neighbours, their total value must be high, and they must be active together often enough. | `#` <br> `# How it works`<br>`# - This algorithm joins three conditions in one search.`<br>`# - The places must be neighbours, their total value must be high, and they must` <br> `#   be active together often enough.` |
+| This is my example file. Each line is one transaction. It holds the items. |  |
+| This second file says which items are neighbours. |  |
+| First, I install PAMI. | `pip install -q pami` |
+| Now I write the program. I import the class. | `from PAMI.highUtilityGeoreferencedFrequentPattern.basic.SHUFIM import SHUFIM` |
+| Then I create the miner, and give it my file, a file of neighbours, the minimum utility and the minimum support. | `miner = SHUFIM("database.txt"`<br>`,` <br> `               nFile="neighbours.txt"`<br>`,` <br> `               minUtil=20`<br>`,` <br> `               minSup=2)` |
+| I call mine, and PAMI does the work. | `miner.mine()` |
+| At the end, I print the patterns, and save them in a file. | `print(miner.getPatternsAsDataFrame())`<br>`miner.save("patterns.txt")` |
+| Let us run it. It works, and PAMI finds 2 patterns. | `python tutorial.py` |
+| And this is the file that I have saved. | `head -5 patterns.txt` |
+| I can do this without a program, too. I start PAMI in my browser. | `python -m PAMI.gui` |
+| I click Add file, and choose my file. Then I add the second file. |  |
+| PAMI must know the kind of my data, so I click the file, choose the kind, and click Apply. |  |
+| Now I click Run an algorithm. I choose the patterns, and S H U F I M. |  |
+| I type the values, and click Run. |  |
+| After a moment, I see all 2 patterns. PAMI has also checked them. I can search or save them. |  |
+| There is also an agent. It chooses the algorithm for me. I give it my file, the kind of pattern, and the values. | `python -m PAMI.agent --database database.txt --family highUtilityGeoreferencedFrequentPattern --kind utility --nFile neighbours.txt --minUtil 20 --minSup 2` |
+| It shows me its plan. I read it, and I agree. | `y` |
+| It has mined the patterns, and checked them. Nothing is wrong, and nothing is missing. |  |
+| That is all. The documentation explains every parameter, and has a notebook to try. Thank you for watching. | `# Documentation: pami-1.readthedocs.io`<br>`# Notebooks: github.com/UdayLab/PAMI` |

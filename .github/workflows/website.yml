@@ -12,6 +12,8 @@ on:
       - 'tutorial/**'
       - 'finalSphinxDocs/images/**'
       - 'tools/docs/build_site.py'
+      - 'tools/docs/videos.py'
+      - 'multimedia/**'
       - '.github/workflows/website.yml'
   pull_request:
     paths:
@@ -21,6 +23,8 @@ on:
       - 'tutorial/**'
       - 'finalSphinxDocs/images/**'
       - 'tools/docs/build_site.py'
+      - 'tools/docs/videos.py'
+      - 'multimedia/**'
       - '.github/workflows/website.yml'
   workflow_dispatch:
 
@@ -34,7 +38,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -1,5 +1,12 @@
 # Your data
 
+<!-- video: prepareData -->
+??? example "Watch the video: Prepare your data (0:44)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/006_prepareData.jpg" aria-label="Video: Prepare your data"><source src="../videos/006_prepareData.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/006_prepareData.vtt" default></video>
+
+<!-- /video -->
+
 ![Eight kinds of data with one line of each](../img/docs/databases.jpg)
 
 ## Which form does PAMI read?

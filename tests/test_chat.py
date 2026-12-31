@@ -206,6 +206,46 @@ def test_file_parameter_names_a_dataset(chat):
     assert run["parameters"]["nFile"] == "D2"
 
 
+def test_minimum_supports_are_a_dataset_of_the_chat(chat):
+    add(chat, b"a\tb\na\tb\na\tc\n")
+    add(chat, b"a\t2\nb\t2\nc\t1\n", "supports.txt")
+    run = finished(chat, "CFPGrowth", {"MIS": "D2"})
+    assert run["status"] == "ok" and run["parameters"]["MIS"] == "D2", run
+    with pytest.raises(_mining.MiningError, match="dataset of this chat"):
+        _mining.propose(chat, "D1", "CFPGrowth", {"MIS": "/etc/passwd"})
+
+
+@pytest.mark.parametrize("algorithm", ["HUPMS", "SHUGrowth"])
+def test_miner_with_an_output_file(chat, tmp_path, algorithm):
+    """The user need not name the output file, which only save() writes, and cannot choose where it is."""
+    add(chat, b"a\tb:5:2\t3\nb\tc:7:3\t4\na\tb:5:2\t3\n")
+    values = {"minUtil": 4, "windowSize": 2, "paneSize": 1}
+    run = finished(chat, algorithm, values)
+    assert run["status"] == "ok" and run["patterns"] and "outFile" not in run["parameters"], run
+    with pytest.raises(_mining.MiningError, match="cannot be set"):
+        _mining.propose(chat, "D1", algorithm, dict(values, outFile="/tmp/x"))
+    from PAMI.chat import _studies
+    assert "outFile='patterns.txt'" in _studies._code(chat, run)
+
+
+def test_neighbours_with_another_separator(chat):
+    """The items of a sequence are separated by spaces, those of the neighbours by tabs: no pattern may be missed."""
+    from PAMI.chat import _studies
+    add(chat, b"a -1 b c -1 d -1 -2\na b -1 c -1 -2\na -1 c -1 d -1 -2\nb -1 a c -1 d -1 -2\n")
+    add(chat, b"a\tb\tc\td\nb\ta\tc\nc\ta\tb\td\nd\ta\tc\n", "neighbours.txt")
+    for algorithm in ("GFSP_Miner", "GFSPminer", "spatialPrefixSpan"):
+        run = finished(chat, algorithm, {"minSup": 2, "nFile": "D2"})
+        assert run["status"] == "ok" and run["patterns"] == 9, run
+        assert "sep='\\t'" in _studies._code(chat, run)
+
+
+def test_files_with_different_separators_are_refused(chat):
+    add(chat, b"a,b\nb,c\na,b,c\n")
+    add(chat, b"a\tb\nb\ta\tc\nc\tb\n", "neighbours.txt")
+    with pytest.raises(_mining.MiningError, match="same separator"):
+        _mining.propose(chat, "D1", "SpatialECLAT", {"minSup": 1, "nFile": "D2"})
+
+
 def test_cancel_and_time_limit(chat, monkeypatch):
     real = _mining._execute.run
     monkeypatch.setattr(_mining._execute, "run", lambda *a, **k: real(*a, **dict(k, cancelled=lambda: True)))

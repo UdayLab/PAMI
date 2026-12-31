@@ -1,7 +1,11 @@
 {{ objname | escape | underline }}
 
 .. currentmodule:: {{ module }}
+{% if fullname in videos %}
+.. raw:: html
 
+   {{ videos[fullname] }}
+{% endif %}
 .. autoclass:: {{ objname }}
    :members:
    :inherited-members:
