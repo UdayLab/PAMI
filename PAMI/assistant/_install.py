@@ -25,8 +25,8 @@ _UNPACKED = 4                                                          # size of
 FRONTIER = ("Frontier models such as Claude, GPT and Gemini cannot be downloaded. They run at their provider and are "
             "used through an API with your own account and key; the provider bills you for the use. Open-weight "
             "models are free and run on this computer.")
-REMOTE_DATA = ("A model on another computer receives your messages and saved notes, the names, columns and statistics "
-               "of your datasets, the outcomes of your runs, and the patterns that it asks for, with the names of "
+REMOTE_DATA = ("A model on another computer receives your messages, saved notes and the description of the section of a chat, "
+               "the names, columns and statistics of your datasets, the outcomes of your runs, and the patterns that it asks for, with the names of "
                "their items. The rows of your datasets are not sent, and PAMI asks you once before it sends any of "
                "this.")
 OTHER_PROGRAMS = ("PAMI does not install system-wide programs. Ollama (https://ollama.com/download) and LM Studio "

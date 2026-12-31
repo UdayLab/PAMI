@@ -175,7 +175,12 @@ def documentNames(chat):
     return names + ["removed documents that the messages quote"] * removed
 
 
-def removeDocument(chat, name):
+def removeDocument(chat, name, ofSection=False):
+    """Remove a document; one of the section of the chat only if ``ofSection`` says that the section has lost it."""
+    from PAMI.chat import _sections
+
+    if not ofSection:
+        _sections.requireOwn(chat, name)
     item = find(chat, "documents", name)
     with chat.lock:
         items(chat, "documents").remove(item)

@@ -176,10 +176,12 @@ class Chat:
     def id(self):
         return self.data["id"]
 
-    def save(self):
+    def save(self, touch=True):
+        """Write the chat; ``touch=False`` keeps its place in the list, which is ordered by the time of the last change."""
         with self.lock:
             if self.folder.is_dir():                                   # the chat may have been deleted meanwhile
-                self.data["updated"] = now()
+                if touch:
+                    self.data["updated"] = now()
                 writeJson(self.folder / "chat.json", self.data)
                 self._stamp = self._modified()
 
@@ -210,8 +212,8 @@ class Store:
 
     # ---- chats
 
-    def create(self, system, tools):
-        """A new chat. The instructions and tools are kept with it, since Claude accepts its own earlier reasoning
+    def create(self, system, tools, section=None):
+        """A new chat, in the section with this id if one is given. The instructions and tools are kept with it, since Claude accepts its own earlier reasoning
         only in an unchanged conversation."""
         name = newId()
         folder = root() / "chats" / name
@@ -220,6 +222,14 @@ class Store:
                              "system": system, "tools": tools, "messages": [], "notes": [], "datasets": [],
                              "runs": [], "counters": {"datasets": 0, "runs": 0}})
         chat.save()
+        if section:
+            from PAMI.chat import _sections
+
+            try:
+                _sections.move(chat, section)
+            except KeyError:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise
         with self._lock:
             self._chats[name] = chat
         return chat
@@ -255,7 +265,7 @@ class Store:
         return chat
 
     def chats(self):
-        """The id, title and time of every chat, the newest first."""
+        """The id, title, time, section and pin of every chat, the newest first."""
         found = []
         for folder in (root() / "chats").iterdir():
             if _ID.fullmatch(folder.name):
@@ -263,7 +273,8 @@ class Store:
                     data = self.chat(folder.name).data
                 except (KeyError, TypeError):
                     continue
-                found.append({key: data[key] for key in ("id", "title", "created", "updated")})
+                found.append({key: data[key] for key in ("id", "title", "created", "updated")}
+                             | {"section": data.get("section"), "pinned": bool(data.get("pinned"))})
         return sorted(found, key=lambda chat: chat["updated"], reverse=True)
 
     def delete(self, chat):

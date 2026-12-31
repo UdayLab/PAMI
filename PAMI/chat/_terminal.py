@@ -11,7 +11,7 @@ from PAMI.agent.teaching import _learner
 from PAMI.agent.teaching._documents import MissingPackage
 from PAMI.agent.teaching._questions import KINDS, answerText, asked
 from PAMI.assistant._install import installPackage
-from PAMI.chat import _knowledge, _mining, _record, _request, _studies, _teaching, _tools
+from PAMI.chat import _knowledge, _mining, _record, _request, _sections, _studies, _teaching, _tools
 from PAMI.chat._choose import ModelChooser, clean
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError
@@ -49,7 +49,9 @@ HELP = """Write what you want to know, or a command:
                           /export Q1 FILE solutions saves the solutions
   /models                 choose a language model: one found on this computer, a download, an API or a plugin
   /memory, /forget N      show or delete the notes that are kept for later chats; /remember TEXT adds one
-  /new, /chats, /open N   start, list and open chats
+  /new, /chats, /open N   start, list and open chats; /chats WORDS lists those that hold these words
+  /section [NAME]         list the sections, or move this chat into one (a new name makes a new section);
+                          /section none takes it out
   /delete                 delete this chat with its datasets and results
   /quit                   leave; the chat is kept
 Ctrl-C stops an answer or a run."""
@@ -160,8 +162,8 @@ class Terminal:
                 events = answer(self._chat, self._models, text)
                 break
             except PermissionNeeded as needed:
-                self._write(f"\nThis model is not on your computer. Your messages and saved notes, the names, columns "
-                            f"and statistics of your datasets, and the patterns that the model asks for, with the "
+                self._write(f"\nThis model is not on your computer. Your messages, saved notes and the description of the "
+                            f"section, the names, columns and statistics of your datasets, and the patterns that the model asks for, with the "
                             f"names of their items, will be sent to {clean(needed.address)}. The rows of your datasets "
                             f"are not sent. The terms and the privacy policy of that service apply."
                             + (f"\nPassages of your documents ({clean(', '.join(needed.documents))}) that fit your "
@@ -478,7 +480,7 @@ class Terminal:
                     "/models": (0, 0, self._chooseModel), "/new": (0, 0, self._new),
                     "/memory": (0, 0, self._memory), "/forget": (1, 1, self._forget),
                     "/remember": (1, 999, self._remember),
-                    "/chats": (0, 0, self._chats),
+                    "/chats": (0, 99, self._chats), "/section": (0, 99, self._section),
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
@@ -805,11 +807,36 @@ class Terminal:
             self._chat.save()
             self._write(f"New chat with {clean(previous['model'])}.")
 
-    def _chats(self):
-        self._listed = [chat["id"] for chat in self._store.chats()]
-        for number, chat in enumerate(self._store.chats(), 1):
-            self._write(f"{number:>3}  {clean(chat['title'])}" + ("  (this chat)" if chat["id"] == self._chat.id
-                                                                    else ""))
+    def _chats(self, *words):
+        found = _sections.search(self._store, " ".join(words)) if words else self._store.chats()
+        names = {item["id"]: item["name"] for item in _sections.listed()}
+        self._listed = [chat["id"] for chat in found]
+        if not found:
+            self._write("No chat holds these words.")
+        for number, chat in enumerate(found, 1):
+            self._write(f"{number:>3}  {clean(chat['title'])}"
+                        + (f"  [{clean(names[chat['section']])}]" if chat["section"] in names else "")
+                        + ("  (this chat)" if chat["id"] == self._chat.id else "")
+                        + (f"\n     {chat['place']}: {clean(chat['snippet'])}" if words else ""))
+
+    def _section(self, *words):
+        name, known = " ".join(words), _sections.listed()
+        if not name:
+            here = self._chat.data.get("section")
+            for item in known:
+                self._write(f"{clean(item['name'])}, {len(item['documents'])} documents"
+                            + ("  (this chat)" if item["id"] == here else ""))
+            if not known:
+                self._write("There are no sections. /section NAME makes one for this chat.")
+            return
+        if name.casefold() == "none":
+            _sections.move(self._chat, None)
+            self._write("This chat is in no section now.")
+            return
+        found = next((item for item in known if item["name"].casefold() == name.casefold()), None)
+        key = found["id"] if found else _sections.create(name).id
+        _sections.move(self._chat, key)
+        self._write(f"This chat is in the section {clean(found['name'] if found else name)} now.")
 
     def _openListed(self, number):
         if not self._listed:

@@ -26,8 +26,8 @@ from PAMI.assistant._discover import findModels
 from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
                                      plan, plans)
 from PAMI.assistant.find import machineLines, modelLine
-from PAMI.chat import _knowledge, _mining, _record, _studies, _teaching, _terminal, _tools
-from PAMI.chat._conversation import Models, PermissionNeeded, answer
+from PAMI.chat import _knowledge, _mining, _record, _sections, _studies, _teaching, _terminal, _tools
+from PAMI.chat._conversation import Models, PermissionNeeded, answer, rewind
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import Store, addNote, deleteNote, notes
 
@@ -297,17 +297,20 @@ class _Handler(BaseHTTPRequestHandler):
             return {}
         if kind == "connections":
             return self._connections(rest, method)
+        if kind == "sections":
+            return self._sections(rest, method, query)
+        if kind == "search" and not rest and method == "GET":
+            return _sections.search(store, query.get("text"))
         if kind == "chats":
             if not rest and method == "POST":
-                self._body()
-                return self._view(store.create(_tools.SYSTEM_PROMPT, _tools.TOOLS))
+                return self._view(store.create(_tools.SYSTEM_PROMPT, _tools.TOOLS, self._body().get("section")))
             if rest:
                 return self._chat(store.chat(rest[0]), rest[1:], method, query)
         raise KeyError(self.path)
 
     def _state(self):
         found, failures = vendors()
-        return {"chats": self.server.store.chats(), "connections": self.server.models.listed(), "vendors": [
+        return {"chats": self.server.store.chats(), "sections": _sections.listed(), "connections": self.server.models.listed(), "vendors": [
             {"vendor": name, "displayName": provider.displayName, "description": provider.description,
              "plugin": plugin, "package": provider._package if provider._package and missingPackage(
                  provider._package) else None, "settings": [vars(setting) for setting in provider.settings]}
@@ -319,6 +322,53 @@ class _Handler(BaseHTTPRequestHandler):
                                           "algorithms": list(topic["algorithms"])}
                                     for key, topic in _teaching.TOPICS.items()}, "levels": _teaching.LEVELS,
                          "formats": {key: title for key, (title, _) in KINDS.items()}}}
+
+    def _sections(self, rest, method, query):
+        """Create, change and delete sections, and add documents to them; the answer lists all sections."""
+        if not rest and method == "POST":
+            body = self._body()
+            section = _sections.create(body.get("name"), body.get("about"))
+            return {"section": section.id, "sections": _sections.listed()}
+        if not rest:
+            raise KeyError(self.path)
+        section = _sections.find(rest[0])
+        if rest[1:] == [] and method == "PATCH":
+            body = self._body()
+            _sections.change(section, body.get("name"), body.get("about"))
+        elif rest[1:] == [] and method == "DELETE":
+            _sections.delete(self.server.store, section, query.get("chats") == "delete")
+        elif rest[1:] == ["files"] and method == "POST":
+            self._received(lambda size: _knowledge.addUpload(section, query.get("name", ""), self.rfile, size,
+                                                             self.server.maxUpload))
+        elif rest[1:] == ["knowledge"] and method == "POST":
+            self._link(section)
+        elif rest[1:2] == ["documents"] and len(rest) == 3 and method == "DELETE":
+            _teaching.removeDocument(section, rest[2])
+        else:
+            raise KeyError(self.path)
+        return {"section": section.id, "sections": _sections.listed()}
+
+    def _received(self, keep):
+        """Read the file of an upload with ``keep(size)``."""
+        size, self._unread = self._unread, 0
+        try:
+            self.rfile.left = size
+            keep(size)
+        except _documents.MissingPackage as error:                     # the whole file has been read
+            raise _Refused(409, str(error), package=error.package) from None
+        except BaseException:
+            self.close_connection = True                               # a part of the file may still be on its way
+            raise
+
+    def _link(self, chat):
+        """Read a link as knowledge for a chat or a section; files come as uploads."""
+        source = self._body().get("source")
+        if not isinstance(source, str) or not _domain.isAddress(source):
+            raise ValueError("the address must begin with http:// or https://")
+        try:
+            _knowledge.addAddress(chat, source.strip())
+        except _documents.MissingPackage as error:
+            raise _Refused(409, str(error), package=error.package) from None
 
     def _find(self):
         found = findModels()
@@ -387,9 +437,11 @@ class _Handler(BaseHTTPRequestHandler):
                 if message["role"] == "tool":
                     item.update(name=message["name"], error=message["error"])
                 else:
-                    item.update(text=message.get("shown", message["content"]), check=message.get("check"))
+                    item.update(text=message.get("shown", message["content"]), check=message.get("check"),
+                                changeable="told" in message)
                 messages.append(item)
             view = {key: data[key] for key in ("id", "title", "created", "updated", "model", "datasets", "runs")}
+            view.update(section=data.get("section"), pinned=bool(data.get("pinned")))
             view.update({kind: _teaching.items(chat, kind) for kind in ("documents", "lessons", "studies", "lookups")},
                         topic=_teaching.topicOfChat(chat), quizzes=[_teaching.publicQuiz(item) for item in _teaching.items(chat, "quizzes")])
             return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))
@@ -406,7 +458,14 @@ class _Handler(BaseHTTPRequestHandler):
                 return {}
             elif method != "GET":
                 raise KeyError(self.path)
+            elif not chat.answering.locked():
+                _sections.sync(chat)
             return self._view(chat)
+        if rest == ["rewind"] and method == "POST":
+            if chat.answering.locked():
+                raise _Refused(409, "the model is still answering")
+            text = rewind(chat, self._body().get("message"))
+            return {"text": text, "chat": self._view(chat)}
         if rest == ["messages"] and method == "POST":
             return self._answer(chat, self._body())
         if rest == ["stop"] and method == "POST":
@@ -417,14 +476,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._view(chat)
         if rest == ["files"] and method == "POST":
             return self._upload(chat, query)
-        if rest == ["knowledge"] and method == "POST":                 # a link; files come as uploads
-            source = self._body().get("source")
-            if not isinstance(source, str) or not _domain.isAddress(source):
-                raise ValueError("the address must begin with http:// or https://")
-            try:
-                _knowledge.addAddress(chat, source.strip())
-            except _documents.MissingPackage as error:
-                raise _Refused(409, str(error), package=error.package) from None
+        if rest == ["knowledge"] and method == "POST":
+            self._link(chat)
             return self._view(chat)
         if rest[0] == "lookups" and len(rest) == 3 and method == "POST":
             lookup, body = _knowledge.findLookup(chat, rest[1]), self._body()
@@ -454,20 +507,17 @@ class _Handler(BaseHTTPRequestHandler):
             choice = body.get("model")
             if isinstance(choice, dict) and all(isinstance(choice.get(k), str) for k in ("connection", "model")):
                 chat.data["model"] = {"connection": choice["connection"], "model": choice["model"]}
-            chat.save()
+            if isinstance(body.get("pinned"), bool):
+                chat.data["pinned"] = body["pinned"]
+            chat.save(touch=False)
+        if "section" in body:
+            _sections.move(chat, body["section"])
 
     def _upload(self, chat, query):
         """A file that is either a dataset or a document; ``as`` says which, if the user has."""
-        size, self._unread = self._unread, 0
         wanted = {"document": True, "knowledge": True, "dataset": False}.get(query.get("as"))
-        try:
-            self.rfile.left = size
-            _teaching.addFile(chat, query.get("name", ""), self.rfile, size, self.server.maxUpload, wanted)
-        except _documents.MissingPackage as error:                     # the whole file has been read
-            raise _Refused(409, str(error), package=error.package) from None
-        except BaseException:
-            self.close_connection = True                               # a part of the file may still be on its way
-            raise
+        self._received(lambda size: _teaching.addFile(chat, query.get("name", ""), self.rfile, size,
+                                                      self.server.maxUpload, wanted))
         return self._view(chat)
 
     def _teaching(self, chat, kind, rest, method, query):

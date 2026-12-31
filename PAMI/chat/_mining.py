@@ -659,16 +659,28 @@ def stability(chat, run):
     return outcome
 
 
+def supportMeans(parameters):
+    """How minSup is to be read, for the language model: 10 is a number of transactions and not 10 %."""
+    try:
+        value = _number(parameters.get("minSup"))
+    except (ValueError, TypeError):
+        return ""
+    if type(value) is int and value >= 1:
+        return f"minSup {value} is an absolute number, not a percentage"
+    return f"minSup {value} is a proportion, {100 * value:g} %" if type(value) is float and 0 < value < 1 else ""
+
+
 def summary(run, forUser=False):
     """One line on the state of a run. The message of an error may quote the data (``invalid literal: 'x'``), so that
     only the user sees it, and the language model learns the type of the error."""
     text = f"{run['id']} ({run['name']} on {run['dataset']} with {json.dumps(run['parameters'])}) "
     if run["status"] == "ok":
+        means = "" if forUser else supportMeans(run["parameters"])
         checked = run.get("check") or {}
         text += f"ended with {run['patterns']} patterns in {run.get('runtime')} s"
         asked = run.get("fulfilled")
         text += f"; {asked['kept']} of them satisfy the user's conditions {json.dumps(asked['conditions'], ensure_ascii=False)}" if asked else ""
-        return text + (f"; check against the definition: {checked['status']}." if checked else ".") + _advice(run)
+        return text + (f"; check against the definition: {checked['status']}." if checked else ".") + (f" {means}." if means else "") + _advice(run)
     if run["status"] == "proposed":
         return text + "waits for the approval of the user."
     text += f"has the status {run['status']}"

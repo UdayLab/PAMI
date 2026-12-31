@@ -69,6 +69,55 @@ function ask(title, text, yes) {
   });
 }
 
+// ---- small menus and the clipboard
+
+function menu(anchor, ...items) {
+  const box = $("menu"), place = anchor.getBoundingClientRect();
+  const hide = focus => { box.hidden = true; document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", keys, true); if (focus) anchor.focus(); };
+  const outside = event => { if (!box.contains(event.target)) hide(); };
+  const buttons = items.filter(Boolean).map(([text, action, kind]) => action === null ? el("div", {className: "note", textContent: text})
+    : el("button", {role: "menuitem", textContent: text, className: kind || "", onclick: () => { hide(); action(); }}));
+  const keys = event => {
+    const usable = buttons.filter(node => node.tagName === "BUTTON"), at = usable.indexOf(document.activeElement);
+    if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); hide(true); }
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      usable.at((at + (event.key === "ArrowDown" ? 1 : -1)) % usable.length).focus();
+    }
+  };
+  box.replaceChildren(...buttons);
+  box.hidden = false;
+  box.style.left = `${Math.max(8, Math.min(place.left, innerWidth - box.offsetWidth - 8))}px`;
+  box.style.top = `${Math.max(8, place.bottom + box.offsetHeight + 8 > innerHeight ? place.top - box.offsetHeight - 4 : place.bottom + 4)}px`;
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keydown", keys, true);
+  const first = buttons.find(node => node.tagName === "BUTTON");
+  if (first) first.focus();
+}
+
+function copyButton(text) {
+  const button = el("button", {type: "button", className: "act", textContent: "Copy", onclick: async () => {
+    try { await navigator.clipboard.writeText(text); }                 // forbidden to a page inside a notebook
+    catch {
+      const area = el("textarea", {value: text, className: "away"});
+      document.body.append(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = "Copy"; }, 1500);
+  }});
+  return button;
+}
+
+function save(blob, name) {
+  const link = el("a", {href: URL.createObjectURL(blob), download: name});
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
 // ---- Markdown, as far as language models use it
 
 function inline(text) {
@@ -102,7 +151,7 @@ function blocks(text) {
       const code = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
       i++;
-      nodes.push(el("pre", {}, el("code", {textContent: code.join("\n")})));
+      nodes.push(el("div", {className: "code"}, copyButton(code.join("\n")), el("pre", {}, el("code", {textContent: code.join("\n")}))));
     } else if ((match = line.match(/^(#+)\s+(.*)/))) {
       nodes.push(el(match[1].length < 3 ? "h3" : "h4", {}, ...inline(match[2])));
       i++;
@@ -146,10 +195,175 @@ const toolLine = (name, error) => el("div", {className: "note",
 
 async function loadState() {
   state = await api("GET", "state");
-  $("chats").replaceChildren(...state.chats.map(item => el("button", {textContent: item.title,
-    className: chat && item.id === chat.id ? "current" : "", title: new Date(item.updated).toLocaleString(),
-    onclick: guard(async () => { await openChat(item.id); if (narrow()) $("sidebar").classList.add("closed"); })})));
+  await showChats();
   await showModels();
+}
+
+// ---- the list of the chats: pinned ones, sections, and the others by their day
+
+const folded = new Set((remembered.get("folded") || "").split(" ").filter(Boolean));
+const sectionOf = id => state.sections.find(item => item.id === id);
+let looking = 0;
+
+async function showChats() {
+  const text = $("find").value.trim(), turn = ++looking;
+  if (text) {
+    const found = await api("GET", `search?text=${encodeURIComponent(text)}`);
+    if (turn !== looking) return;                                      // the user has typed on
+    $("chats").replaceChildren(el("div", {className: "group"}, `${found.length} chat${found.length === 1 ? "" : "s"} found`),
+      ...found.map(item => chatRow(item, `${sectionOf(item.section) ? sectionOf(item.section).name + ", " : ""}${item.place}: ${item.snippet}`)));
+    return;
+  }
+  const free = state.chats.filter(item => !item.pinned && !sectionOf(item.section)), pinned = state.chats.filter(item => item.pinned);
+  const day = item => {
+    const begin = new Date(), days = (begin.setHours(0, 0, 0, 0) - new Date(item.updated)) / 864e5;
+    return days <= 0 ? "Today" : days <= 1 ? "Yesterday" : days <= 7 ? "Last 7 days" : "Older";
+  };
+  const others = ["Today", "Yesterday", "Last 7 days", "Older"].map(name => [name, free.filter(item => day(item) === name)]);
+  const nodes = [];
+  if (pinned.length) nodes.push(el("div", {className: "group"}, "Pinned"), ...pinned.map(item => chatRow(item)));
+  nodes.push(el("div", {className: "group"}, "Sections", el("span", {className: "space"}), el("button", {className: "act",
+    textContent: "+ New", "aria-label": "New section", onclick: () => sectionDialog()})));
+  if (!state.sections.length) nodes.push(el("div", {className: "note hint",
+    textContent: "A section keeps the chats of one project together, with its files."}));
+  nodes.push(...state.sections.map(sectionRow));
+  const rest = el("div", {}, ...others.filter(([, items]) => items.length).flatMap(([name, items]) =>
+    [el("div", {className: "group"}, name), ...items.map(item => chatRow(item))]));
+  if (!free.length && state.chats.length) rest.append(el("div", {className: "group"}, "Without a section"));
+  nodes.push(dropZone(rest, null));
+  $("chats").replaceChildren(...nodes);
+}
+
+function chatRow(item, about) {
+  const open = guard(async () => { await openChat(item.id); if (narrow()) $("sidebar").classList.add("closed"); });
+  const more = el("button", {className: "more", textContent: "\u22ef", "aria-label": `Rename, move, pin or delete ${item.title}`,
+    "aria-haspopup": "menu", onclick: event => chatMenu(event.currentTarget, item)});
+  const row = el("div", {className: "chat" + (chat && item.id === chat.id ? " current" : ""), draggable: true,
+    ondragstart: event => { event.dataTransfer.setData("text/pami-chat", item.id); event.dataTransfer.effectAllowed = "move"; }},
+  el("button", {className: "name", title: about ? "" : `${item.title}\n${new Date(item.updated).toLocaleString()}`, onclick: open},
+    item.title, about ? el("div", {className: "note", textContent: about}) : null), more);
+  row.addEventListener("contextmenu", event => { event.preventDefault(); chatMenu(more, item); });
+  return row;
+}
+
+// a chat that is dropped on the node goes into the section, or out of its section
+function dropZone(node, section) {
+  const holds = event => event.dataTransfer.types.includes("text/pami-chat");
+  node.addEventListener("dragover", event => { if (holds(event)) { event.preventDefault(); node.classList.add("over"); } });
+  node.addEventListener("dragleave", event => { if (!node.contains(event.relatedTarget)) node.classList.remove("over"); });
+  node.addEventListener("drop", event => {
+    if (!holds(event)) return;
+    event.preventDefault();
+    node.classList.remove("over");
+    guard(changeChat)(event.dataTransfer.getData("text/pami-chat"), {section});
+  });
+  return node;
+}
+
+function sectionRow(section) {
+  const members = state.chats.filter(item => item.section === section.id && !item.pinned), shut = folded.has(section.id);
+  const fold = () => {
+    shut ? folded.delete(section.id) : folded.add(section.id);
+    remembered.set("folded", [...folded].join(" "));
+    guard(showChats)();
+  };
+  const files = section.documents.length;
+  return dropZone(el("div", {className: "section"}, el("div", {className: "chat"},
+    el("button", {className: "name", "aria-expanded": String(!shut), title: section.about, onclick: fold},
+      `${shut ? "\u25b8" : "\u25be"} ${section.name}`, el("span", {className: "note", textContent: `  ${members.length}`})),
+    el("button", {className: "more", textContent: "\u22ef", "aria-label": `New chat in ${section.name}, edit or delete it`,
+      "aria-haspopup": "menu", onclick: event => menu(event.currentTarget, ["New chat in this section", guard(() => newChat(section.id))],
+        [`Edit, and domain knowledge (${files} file${files === 1 ? "" : "s"})`, () => sectionDialog(section)],
+        ["Delete the section", guard(() => deleteSection(section)), "danger"])})),
+  ...(shut ? [] : members.map(item => chatRow(item)))), section.id);
+}
+
+function chatMenu(anchor, item) {
+  const now = state.chats.find(one => one.id === item.id) || item;
+  menu(anchor, ["Rename", () => renameChat(now)], [now.pinned ? "Unpin" : "Pin", guard(() => changeChat(now.id, {pinned: !now.pinned}))],
+    ["Move to a section ...", () => menu(anchor, ["Move to", null],
+      ...state.sections.filter(one => one.id !== now.section).map(one => [one.name, guard(() => changeChat(now.id, {section: one.id}))]),
+      ["New section ...", () => sectionDialog(null, now.id)],
+      sectionOf(now.section) ? ["No section", guard(() => changeChat(now.id, {section: null}))] : null)],
+    ["Delete", guard(() => deleteChat(now)), "danger"]);
+}
+
+async function changeChat(id, change) {
+  const changed = await api("PATCH", `chats/${id}`, change);
+  if (chat && chat.id === id && !busy) { chat = changed; render(); }
+  await loadState();
+}
+
+function renameChat(item) {
+  const name = el("input", {value: item.title, maxLength: 120, "aria-label": "Title"});
+  dialog("Rename the chat", el("form", {onsubmit: guard(async event => {
+    event.preventDefault(); close(); await changeChat(item.id, {title: name.value}); })}, name,
+  el("div", {className: "row"}, el("button", {textContent: "Rename", className: "primary"}),
+    el("button", {type: "button", textContent: "Cancel", onclick: close}))));
+  name.select();
+}
+
+async function deleteChat(item) {
+  if (busy || !await ask(`Delete "${item.title}"?`, "Its messages, datasets and results are deleted from this computer. " +
+    "Your original files are not touched.", "Delete")) return;
+  await api("DELETE", `chats/${item.id}`);
+  await afterDeletion();
+}
+
+async function afterDeletion() {
+  state = await api("GET", "state");
+  if (chat && state.chats.some(item => item.id === chat.id)) { await openChat(chat.id); return; }
+  chat = null;
+  await (state.chats.length ? openChat(state.chats[0].id) : newChat());
+}
+
+async function deleteSection(section) {
+  const members = state.chats.filter(item => item.section === section.id).length;
+  const both = el("input", {type: "checkbox"});
+  let answer = false;
+  dialog(`Delete the section "${section.name}"?`, el("div", {className: "stack"},
+    el("p", {textContent: `Its description and its ${section.documents.length} files are deleted from PAMI. Your original files are not touched.` +
+      (members ? ` Its ${members} chat${members === 1 ? " is" : "s are"} kept without a section.` : "")}),
+    members ? el("label", {className: "check"}, both, `Delete its ${members} chat${members === 1 ? "" : "s"} as well, with datasets and results`) : null,
+    el("div", {className: "row"}, el("button", {textContent: "Delete", className: "primary", onclick: () => { answer = true; close(); }}),
+      el("button", {textContent: "Cancel", onclick: close}))));
+  await new Promise(resolve => $("dialog").addEventListener("close", resolve, {once: true}));
+  if (!answer || busy) return;
+  await api("DELETE", `sections/${section.id}?chats=${both.checked ? "delete" : "keep"}`);
+  await afterDeletion();
+}
+
+// make or change a section; the chat with the id `move` goes into a new one
+function sectionDialog(section, move) {
+  const name = el("input", {value: section ? section.name : "", maxLength: 80, required: true, placeholder: "For example: bakery receipts"});
+  const about = el("textarea", {value: section ? section.about : "", rows: 4, maxLength: 2000,
+    placeholder: "What are the data about? For example: each transaction is one receipt of a bakery; item codes that begin with B are breads."});
+  const problem = el("p", {className: "error"});
+  const keep = guard(async event => {
+    event.preventDefault();
+    try {
+      const made = await api(section ? "PATCH" : "POST", section ? `sections/${section.id}` : "sections", {name: name.value, about: about.value});
+      close();
+      if (move) await changeChat(move, {section: made.section});
+      else await afterSection();
+      if (!section && !move) sectionDialog(sectionOf(made.section));   // now files can be added
+    } catch (error) { problem.textContent = error.message; }
+  });
+  dialog(section ? `Section "${section.name}"` : "New section", el("form", {onsubmit: keep}, el("label", {}, "Name", name),
+    el("label", {}, "About the data (the language model reads it in every chat of this section)", about), problem,
+    el("div", {className: "row"}, el("button", {textContent: section ? "Save" : "Make the section", className: "primary"}),
+      el("button", {type: "button", textContent: "Cancel", onclick: close}))),
+  section ? el("div", {className: "stack"}, el("h2", {textContent: "Domain knowledge of this section"}),
+    el("p", {className: "note", textContent: "Every chat of the section uses these files to explain its patterns, and cites them."}),
+    ...section.documents.map(item => el("div", {className: "row"}, el("div", {textContent: item.name}), el("span", {className: "space"}),
+      el("button", {textContent: "Remove", onclick: guard(async () => {
+        await api("DELETE", `sections/${section.id}/documents/${item.id}`); await afterSection(); sectionDialog(sectionOf(section.id)); })}))),
+    ...sources(section, () => sectionDialog(sectionOf(section.id)))) : null);
+}
+
+async function afterSection() {
+  if (chat && chat.section && !busy) { chat = await api("GET", chatPath()); render(); }
+  await loadState();
 }
 
 async function openChat(id) {
@@ -161,10 +375,10 @@ async function openChat(id) {
   $("log").scrollTop = $("log").scrollHeight;
 }
 
-async function newChat() {
+async function newChat(section = null) {
   if (busy) return;
   const model = chat && chat.model;
-  chat = await api("POST", "chats", {});
+  chat = await api("POST", "chats", {section});
   if (model) chat = await api("PATCH", chatPath(), {model});
   await openChat(chat.id);
   $("text").focus();
@@ -182,6 +396,9 @@ const redraw = () => busy ? showDatasets() : render();
 
 function render() {
   $("title").textContent = document.title = chat.title;
+  const section = state && sectionOf(chat.section);
+  $("where").hidden = !section;
+  $("where").textContent = section ? `${section.name} /` : "";
   showDatasets();
   const nodes = [], studies = Object.fromEntries(chat.studies.map(item => [item.id, item]));
   // the runs of a study follow its card as soon as they have begun
@@ -192,14 +409,18 @@ function render() {
   const at = fits => cards.filter(([item]) => fits(item.position)).map(([item, make]) => make(item));
   chat.messages.forEach((message, index) => {
     nodes.push(...at(position => position === index));
-    if (message.role === "user") nodes.push(el("div", {className: "user", textContent: message.text}));
+    if (message.role === "user") nodes.push(el("div", {className: "user", textContent: message.text}),
+      el("div", {className: "actions right"}, copyButton(message.text), message.changeable && !busy ? el("button", {className: "act",
+        textContent: "Edit", onclick: () => editMessage(index)}) : null));
     else if (message.role === "tool" && (message.error || !["propose_run", "propose_study", "propose_lookup", "teach", "make_quiz", "write_quiz"].includes(
       message.name)))
       nodes.push(toolLine(message.name, message.error));
     else if (message.role === "assistant" && message.text) nodes.push(el("div",
       {className: "assistant"}, ...markdown(message.text), message.check ? el("p", {
         className: message.check.status === "supported" ? "note good" : "note error",
-        textContent: message.check.text}) : null));
+        textContent: message.check.text}) : null), el("div", {className: "actions"}, copyButton(message.text),
+      index === chat.messages.length - 1 && !busy && asked(index) >= 0 ? el("button", {className: "act", textContent: "Try again",
+        title: "Ask the same question again; the new answer replaces this one", onclick: guard(() => again(asked(index)))}) : null));
   });
   nodes.push(...at(position => position >= chat.messages.length));
   nodes.push(...chat.datasets.filter(item => item.preparation).map(preparationCard));
@@ -209,6 +430,34 @@ function render() {
   clearTimeout(poll);
   // the slow repetition shows what another window or the terminal does in this chat
   if (!busy) poll = setTimeout(guard(refresh), chat.answering || working() ? 700 : 4000);
+}
+
+// the last message of the user before a place, or -1 if it cannot be sent again
+function asked(place) {
+  const index = chat.messages.findLastIndex((message, at) => at <= place && message.role === "user");
+  return index >= 0 && chat.messages[index].changeable ? index : -1;
+}
+
+async function again(index, text) {
+  if (busy) return;
+  if (!chat.model) { await manageModels(); return; }
+  const answer = await api("POST", chatPath("rewind"), {message: index});
+  chat = answer.chat;
+  await send(text ?? answer.text);
+}
+
+function editMessage(index) {
+  const text = el("textarea", {value: chat.messages[index].text, rows: 6, "aria-label": "Message"});
+  const later = chat.messages.slice(index + 1).some(message => message.role === "user");
+  dialog("Edit your message", el("form", {onsubmit: guard(async event => {
+    event.preventDefault();
+    if (!text.value.trim()) return;
+    close();
+    await again(index, text.value); })}, text, el("p", {className: "note", textContent: (later ? "All messages after this one " +
+    "are removed. " : "The answer is replaced. ") + "Datasets, documents and finished runs stay."}),
+  el("div", {className: "row"}, el("button", {textContent: "Send", className: "primary"}),
+    el("button", {type: "button", textContent: "Cancel", onclick: close}))));
+  text.focus();
 }
 
 const active = run => run.status === "running" || run.status === "checking";
@@ -228,9 +477,12 @@ function welcome() {
   return el("div", {className: "assistant"}, el("h3", {textContent: "Find patterns in your data, or learn how it works"}),
     el("p", {textContent: "Add a dataset and say what you want to learn from it. The language model advises you, " +
       "PAMI computes the patterns on this computer, and you can save them to a file."}),
+    el("p", {textContent: "Do you know the application behind the data? Add your files, a folder or a zip file as domain " +
+      "knowledge. The explanations then say what the items mean, and where that is written."}),
     el("p", {textContent: "New to pattern mining, or teaching it? Open a lesson, take a quiz, or add a PDF or Word file " +
       "and ask for questions on it. Lessons and quizzes on the five topics need no language model."}),
     el("div", {className: "row"}, el("button", {textContent: "Add file", onclick: () => $("file").click()}),
+      el("button", {textContent: "Domain knowledge", onclick: knowledgeDialog}),
       el("button", {textContent: "Learn", onclick: guard(learnDialog)}),
       el("button", {textContent: "Try an example dataset", onclick: guard(async () => {
         chat = await api("POST", chatPath("example"), {}); render(); })}),
@@ -286,7 +538,7 @@ async function send(text) {
     if (!$("text").value) $("text").value = text;
     if (!problem.permission) throw problem;
     if (await ask("Send this chat to another computer?", `This model does not run on your computer. Your messages ` +
-      `and saved notes, the names, columns and statistics of your datasets, and the patterns that the model asks ` +
+      `and saved notes, the description of the section of this chat, the names, columns and statistics of your datasets, and the patterns that the model asks ` +
       `for, with the names of their items, will be sent to ${problem.permission}. The rows of your datasets are not ` +
       `sent. The terms and the privacy policy of that service apply.` + (problem.documents.length ? "\n\nPassages of " +
       `your documents (${problem.documents.join(", ")}) that fit your questions are sent as well. Allow this only if ` +
@@ -318,27 +570,45 @@ async function withPackage(send) {
 }
 
 // What the user knows about the data: files, a folder, a zip file or a link. PAMI cannot know the application.
-function knowledgeDialog() {
-  const link = el("input", {type: "url", placeholder: "https://", "aria-label": "Address of a page"});
-  const problem = el("p", {className: "error"}), run = chat.runs.filter(item => item.status === "ok" && item.patterns).at(-1);
+let knowledgeFor = null;                                               // the section that receives the files, or null
+
+// The buttons and the field with which files or a link are added to a chat, or to a section.
+function sources(section, done) {
+  const link = el("input", {type: "url", placeholder: "https://", "aria-label": "Address of a page"}), problem = el("p", {className: "error"});
+  const choose = id => () => { knowledgeFor = section; close(); $(id).click(); };
   const add = async event => {
     event.preventDefault();
     problem.textContent = "Reading ...";
     try {
-      chat = await withPackage(() => api("POST", chatPath("knowledge"), {source: link.value.trim()}));
-      close(); redraw();
+      const answer = await withPackage(() => api("POST", section ? `sections/${section.id}/knowledge` : chatPath("knowledge"),
+        {source: link.value.trim()}));
+      if (section) await afterSection(); else { chat = answer; redraw(); }
+      done();
     } catch (error) { problem.textContent = error.message; }
   };
-  dialog("What do the items mean?", el("div", {className: "stack"},
+  return [el("div", {className: "row"}, el("button", {type: "button", textContent: "Files or a zip file", className: "primary",
+    onclick: choose("knowledge")}), el("button", {type: "button", textContent: "A folder", onclick: choose("folder")})),
+  el("form", {className: "row", onsubmit: add}, link, el("button", {textContent: "Add the link"})), problem];
+}
+
+function knowledgeDialog() {
+  const section = sectionOf(chat.section);
+  const problem = el("p", {className: "error"}), run = chat.runs.filter(item => item.status === "ok" && item.patterns).at(-1);
+  dialog("Domain knowledge: what do the items mean?", el("div", {className: "stack"},
     el("p", {textContent: "PAMI finds the patterns, but it cannot know what your data are about. Give it a source, and the " +
       "explanations will say what the items mean and where that is written."}),
     el("ul", {}, el("li", {textContent: "a table with one row per item, such as a price list or a code book (csv, xlsx, json);"}),
       el("li", {textContent: "documents about your application (PDF, Word, PowerPoint, web pages, text), subtitles of a video, " +
         "or pictures with text;"}), el("li", {textContent: "a folder or a zip file with any of these, or a link."})),
-    el("div", {className: "row"}, el("button", {textContent: "Files or a zip file", className: "primary",
-      onclick: () => { close(); $("knowledge").click(); }}),
-      el("button", {textContent: "A folder", onclick: () => { close(); $("folder").click(); }})),
-    el("form", {className: "row", onsubmit: add}, link, el("button", {textContent: "Add the link"})), problem,
+    ...sources(null, close),
+    section ? el("p", {}, `These files are for this chat. Files for all chats of "${section.name}" belong to the section. `,
+      el("button", {textContent: "Add to the section", onclick: () => sectionDialog(section)}))
+      : el("p", {className: "note", textContent: "Do several chats need the same files? Make a section, and add the files there."}),
+    chat.documents.length ? el("div", {className: "stack"}, el("h2", {textContent: "Already known in this chat"}), ...chat.documents.map(item =>
+      el("div", {className: "row"}, el("div", {}, `${item.id} ${item.name}`, el("div", {className: "note", textContent:
+        item.origin ? "from the section" : "in this chat only"})), el("span", {className: "space"}),
+      el("button", {textContent: "Show", onclick: () => showDocument(item)})))) : null,
+    problem,
     run ? el("div", {className: "stack"}, el("p", {className: "note", textContent: "No source? PAMI can look the items up in " +
       "Wikipedia. You see the search terms before anything is sent."}), el("div", {className: "row"},
       el("button", {textContent: `Look up the items of ${run.id}`, onclick: async () => {
@@ -385,8 +655,9 @@ function showDocument(item) {
     el("div", {className: "row"},
       el("button", {textContent: "Make questions from it", className: "primary", onclick: () => { close(); $("text").value =
         `Make 5 questions of different kinds from ${item.name}.`; $("text").focus(); }}),
-      el("button", {textContent: "Remove", onclick: guard(async () => {
-        chat = await api("DELETE", chatPath(`documents/${item.id}`)); close(); redraw(); })}),
+      item.origin ? el("button", {textContent: "Open its section", onclick: () => sectionDialog(sectionOf(chat.section))})
+        : el("button", {textContent: "Remove", onclick: guard(async () => {
+          chat = await api("DELETE", chatPath(`documents/${item.id}`)); close(); redraw(); })}),
       el("button", {textContent: "Close", onclick: close}))));
 }
 
@@ -574,14 +845,17 @@ async function showProgress(found) {
 
 // ---- datasets
 
-const upload = guard(async (files, as = "") => {
+const upload = guard(async (files, as = "", section = null) => {
   const skipped = [];
   for (const file of files) {
     if (file.size > state.maxUpload) throw new Error(`${file.name} is larger than the limit of ` +
       `${state.maxUpload / 2 ** 20} MB; start PAMI.gui with a larger --max-upload.`);
     banner(`Reading ${file.name} ...`);
     const known = chat.documents.length;
-    try { chat = await addFile(file, as); } catch (error) {
+    try {
+      if (section) await withPackage(() => api("POST", `sections/${section.id}/files?name=${encodeURIComponent(file.name)}`, file, true));
+      else chat = await addFile(file, as);
+    } catch (error) {
       if (!as || files.length === 1) throw error;                      // one unreadable file of a folder stops nothing
       skipped.push(`${file.name}: ${error.message}`);
     }
@@ -589,6 +863,7 @@ const upload = guard(async (files, as = "") => {
       `${file.name} was read as a description of the items of your data, not as a dataset.`);
   }
   banner(skipped.slice(0, 5).join(" "), ...(skipped.length ? [el("button", {textContent: "Close", onclick: () => banner()})] : []));
+  if (section) { await afterSection(); sectionDialog(sectionOf(section.id)); }
   redraw();
 });
 
@@ -779,13 +1054,44 @@ function studyCard(study) {
         [["docx", "Word report"], ["html", "Web page, to print"], ["ipynb", "Notebook"], ["md", "Markdown"]]) : null));
 }
 
+const SEARCHES = [["bread, milk", "with bread and with milk"], ["bread | butter", "with bread, or butter, or both"],
+  ["bread, -beer", "with bread and without beer"], ["choc*", "an item that begins with choc"], ["*milk*", "an item with milk anywhere in its name"],
+  ["P0?", "? stands for one sign: P01, P02 ..."], ["only: bread, milk", "no other items than these"], ["=bread, milk", "exactly these items"],
+  ["bread => milk", "rules from bread to milk, or sequences in this order"], ['"salt, fine"', "a name with a comma, or with * or ? in it"]];
+
+// A bar chart as a picture of its own: the colours are attributes, so that the saved file looks the same.
+function barChart(title, measure, rows) {
+  const make = (tag, properties, text) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(properties)) node.setAttribute(name, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const short = text => text.length > 56 ? text.slice(0, 55) + "\u2026" : text;
+  const shown = value => Number.isInteger(value) ? value.toLocaleString("en") : String(Number(value.toPrecision(4)));
+  const names = rows.map(([, items]) => short(items.join(" + "))), left = Math.min(410, 20 + 7.1 * Math.max(...names.map(name => name.length)));
+  const width = 760, top = 58, step = 26, most = Math.max(...rows.map(([, , value]) => value)), height = top + step * rows.length + 14;
+  const chart = make("svg", {xmlns: "http://www.w3.org/2000/svg", viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-label": `${measure} of ${rows.length} patterns`, "font-family": "system-ui, sans-serif", "font-size": 13});
+  chart.append(make("rect", {width, height, fill: "#ffffff"}), make("text", {x: 14, y: 24, "font-size": 15, "font-weight": 600, fill: "#1d2329"}, title),
+    make("text", {x: 14, y: 43, fill: "#5a6570"}, `${measure}, the ${rows.length} largest values`));
+  rows.forEach(([number, items, value], index) => {
+    const y = top + index * step, length = most > 0 ? Math.max(1, (width - left - 90) * Math.max(0, value) / most) : 1;
+    const bar = make("rect", {x: left, y: y + 3, width: length, height: step - 8, rx: 3, fill: "#0b6e69"});
+    bar.append(make("title", {}, `No. ${number}: ${items.join(" + ")}\n${measure}: ${value}`));
+    chart.append(make("text", {x: left - 8, y: y + 17, "text-anchor": "end", fill: "#1d2329"}, names[index]), bar,
+      make("text", {x: left + length + 6, y: y + 17, fill: "#1d2329"}, shown(value)));
+  });
+  return chart;
+}
+
 function patternTable(run) {
   const path = chatPath(`runs/${run.id}`), selected = new Set();
   let sort = "", descending = true, offset = 0, waiting = null;
   const names = el("datalist", {id: `items-${run.id}`}), notes = el("div", {className: "note"});
   const search = el("input", {type: "search", placeholder: "bread, milk", "aria-label": "Search patterns", size: 34,
     title: "bread, milk: both items\nbread | milk: one of them\nbread, -beer: without beer\nonly: bread, milk: no other items\n" +
-      "=bread, milk: exactly these\nchoc*: the beginning of a name\nbread => milk: rules, and sequences in this order"});
+      "=bread, milk: exactly these\nchoc*, *milk*: a part of a name\nP0?: one sign\nbread => milk: rules, and sequences in this order"});
   search.setAttribute("list", names.id);
   let items = null;
   // the browser compares a suggestion with the whole field, so that each one repeats what stands before the last comma
@@ -797,6 +1103,11 @@ function patternTable(run) {
   });
   search.addEventListener("focus", suggest);
   search.addEventListener("input", suggest);
+  const examples = el("button", {type: "button", textContent: "How to search", onclick: () => dialog("Search the patterns by their items",
+    el("div", {className: "stack"}, el("table", {}, el("tbody", {}, ...SEARCHES.map(([text, about]) => el("tr", {}, el("td", {},
+      el("code", {textContent: text})), el("td", {textContent: about}))))), el("p", {className: "note", textContent: "Capitals do not " +
+      "matter. If you have added domain knowledge, the meaning of an item is searched as well as its name."}),
+    el("div", {className: "row"}, el("button", {textContent: "Close", onclick: close}))))});
   const least = el("input", {type: "number", min: 1, value: 1, "aria-label": "Least number of items"});
   const body = el("div", {className: "scroll"}), pages = el("div", {className: "row"});
   const format = el("select", {"aria-label": "File format"}, ...state.formats.map(name =>
@@ -816,12 +1127,30 @@ function patternTable(run) {
         chat = await api("POST", `${path}/significance`, {});
         render();
       } finally { test.disabled = false; test.textContent = "Test significance"; }})}) : null;
-  const query = () => new URLSearchParams({search: search.value, minLength: least.value || 1, sort, descending,
-    significant: Boolean(only && only.checked)});
+  const query = change => new URLSearchParams({search: search.value, minLength: least.value || 1, sort, descending,
+    significant: Boolean(only && only.checked), ...change});
+  let measures = [];
+  const draw = guard(async event => {
+    const measure = event && event.measure || (measures.includes(sort) ? sort : measures[0]);
+    const page = await api("GET", `${path}/patterns?${query({sort: measure, descending: true})}&offset=0`), at = page.measures.indexOf(measure);
+    const rows = page.rows.map(([number, items, values]) => [number, items.map(item => (page.meanings[item] || item).split(",")[0]),
+      values[at]]).filter(([, , value]) => typeof value === "number").slice(0, 20);
+    const choose = choices(measures.map(name => [name, name]), measure);
+    choose.onchange = () => draw({measure: choose.value});
+    const chart = rows.length ? barChart(`${run.name} in ${run.dataset}${search.value.trim() ? `: ${search.value.trim()}` : ""}`, measure, rows) : null;
+    dialog(`Chart of ${run.id}`, el("div", {className: "stack"}, measures.length > 1 ? el("label", {}, "Measure", choose) : null,
+      chart ? el("div", {className: "chart"}, chart) : el("p", {textContent: "No pattern of this search has a value to draw."}),
+      el("div", {className: "row"}, chart ? el("button", {textContent: "Save as SVG", className: "primary", onclick: () => save(new Blob(
+        [new XMLSerializer().serializeToString(chart)], {type: "image/svg+xml"}), `${run.name}_${run.id}_${measure}.svg`)}) : null,
+      el("button", {textContent: "Close", onclick: close}))));
+  });
+  const chart = el("button", {textContent: "Chart", title: "The strongest patterns of this search as bars", onclick: () => draw()});
   const load = guard(async () => {
     const page = await api("GET", `${path}/patterns?${query()}&offset=${offset}`);
+    measures = page.measures;
+    chart.hidden = !measures.length;
     notes.replaceChildren(...page.notes.map(text => el("div", {textContent: text})));
-    if (search.value && !page.matching && !/[|*:]|=>|(^|,)\s*-/.test(search.value)) notes.append(el("button", {
+    if (search.value && !page.matching && !/[|*?:]|=>|(^|,)\s*-/.test(search.value)) notes.append(el("button", {
       textContent: "Why was it not found?", onclick: guard(async () => showText("Why was it not found?",
         await api("GET", `${path}/why?items=${encodeURIComponent(search.value)}`)))}));
     const named = item => page.meanings[item] ? el("span", {className: "note", textContent: ` (${page.meanings[item]})`}) : "";
@@ -856,8 +1185,8 @@ function patternTable(run) {
   load();
   const inquiry = chat.documents.length ? null : el("p", {className: "note"}, "PAMI does not know what these items mean in " +
     "your application. ", el("button", {textContent: "Tell PAMI what they mean", onclick: knowledgeDialog}));
-  return el("div", {}, el("div", {className: "fields"}, el("label", {}, "Patterns with the items", search),
-    el("label", {}, "Items at least", least)), names, notes, inquiry, tested ? el("label", {className: "check"}, only,
+  return el("div", {}, el("div", {className: "fields"}, el("label", {className: "wide"}, "Patterns with the items", search),
+    el("label", {}, "Items at least", least)), el("div", {className: "row"}, examples, chart), names, notes, inquiry, tested ? el("label", {className: "check"}, only,
     `Only the ${tested.significant} significant of ${tested.tested} tested patterns (at ${tested.alpha}, corrected ` +
     `for multiple testing)` + (tested.untested ? `; ${tested.untested} were not tested` : "")) : null,
   body, pages, el("div", {className: "row"}, explain, why, test,
@@ -1128,7 +1457,11 @@ $("text").onkeydown = event => {
     if (!busy) $("composer").requestSubmit();
   }
 };
-$("newChat").onclick = guard(newChat);
+$("newChat").onclick = guard(() => newChat());
+$("find").oninput = () => { clearTimeout($("find").waiting); $("find").waiting = setTimeout(guard(showChats), 200); };
+$("find").onkeydown = event => { if (event.key === "Escape") { $("find").value = ""; guard(showChats)(); } };
+$("chatMenu").onclick = event => { if (chat) chatMenu(event.currentTarget, chat); };
+$("where").onclick = () => sectionDialog(sectionOf(chat.section));
 $("attach").onclick = () => $("file").click();
 $("file").onchange = async () => { const files = [...$("file").files]; $("file").value = ""; await upload(files); };
 $("about").onclick = knowledgeDialog;
@@ -1136,7 +1469,7 @@ for (const id of ["knowledge", "folder"]) $(id).onchange = async () => {
   const files = [...$(id).files].filter(file => !(file.webkitRelativePath || file.name).split("/").some(part =>
     part.startsWith(".") || part.startsWith("~$")));
   $(id).value = "";
-  await upload(files, "knowledge");
+  await upload(files, "knowledge", knowledgeFor);
 };
 $("manual").onclick = guard(manualRun);
 $("memory").onclick = guard(showMemory);
@@ -1158,23 +1491,18 @@ $("model").onchange = guard(async () => {
   const [connection, model] = JSON.parse(value);
   chat = await api("PATCH", chatPath(), {model: {connection, model}});
 });
-$("rename").onclick = () => {
-  const name = el("input", {value: chat.title, "aria-label": "Title"});
-  dialog("Rename", el("form", {onsubmit: guard(async event => {
-    event.preventDefault(); close(); chat = await api("PATCH", chatPath(), {title: name.value});
-    render(); await loadState(); })}, name, el("button", {textContent: "Rename", className: "primary"})));
-};
-$("deleteChat").onclick = guard(async () => {
-  if (busy || !await ask("Delete this chat?", "Its messages, datasets and results are deleted from this computer. " +
-    "Your original files are not touched.", "Delete")) return;
-  await api("DELETE", chatPath());
-  state = await api("GET", "state");
-  chat = null;
-  await (state.chats.length ? openChat(state.chats[0].id) : newChat());
+document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !$("dialog").open) {
+    event.preventDefault();
+    $("sidebar").classList.remove("closed");
+    $("find").focus();
+  }
 });
-document.ondragover = event => { event.preventDefault(); document.body.classList.add("drop"); };
+const files = event => event.dataTransfer.types.includes("Files");
+document.ondragover = event => { if (files(event)) { event.preventDefault(); document.body.classList.add("drop"); } };
 document.ondragleave = event => { if (!event.relatedTarget) document.body.classList.remove("drop"); };
 document.ondrop = event => {
+  if (!files(event)) return;
   event.preventDefault();
   document.body.classList.remove("drop");
   if (chat) upload([...event.dataTransfer.files]);

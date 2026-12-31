@@ -67,7 +67,25 @@ More questions to try:
 
 ## Step 7: save
 
-Choose `csv` or `xlsx` beside **Save** and click it. The conversation is kept as well: you find it at the left when you start PAMI again.
+Choose `csv` or `xlsx` beside **Save** and click it. **Chart** draws the strongest patterns as bars, and saves the picture. The conversation is kept as well: you find it at the left when you start PAMI again.
+
+## Keep your chats in order
+
+![The list of the chats with two sections. The open chat belongs to the section Bakery](images/sections.jpg)
+
+| You want to | Do this |
+|---|---|
+| find a chat | write a word into **Search chats** (Ctrl K). It looks in titles, messages and names of files; `*` stands for any letters |
+| collect the chats of one project | click **+ New** beside *Sections*, and give the section a name |
+| move a chat into a section | drag it onto the section, or click **⋯** and then *Move to a section* |
+| rename, pin or delete a chat | click **⋯** beside it |
+| change or delete a section | click **⋯** beside its name. PAMI keeps the chats of a deleted section, unless you tick that they go, too |
+
+A section has two more uses. Describe your data once, and the language model knows it in every chat of the section. Add your files to the section, and [every chat can explain its patterns with them](meaning.md#tell-pami-what-your-items-mean).
+
+## Ask again
+
+Below each message, **Copy** copies its text. **Edit** below your own message changes it and sends it again: the answer is replaced, and later messages are removed. **Try again** asks the last question once more. Your datasets and finished runs stay in any case.
 
 !!! info "It also works without a language model"
 

@@ -15,6 +15,8 @@ Write the items into **Patterns with the items** above a result. PAMI suggests n
 | `only: bread, milk` | of no other items |
 | `=bread, milk` | of **exactly** these items |
 | `choc*` | with an item that begins with *choc* |
+| `*milk*` | with an item that has *milk* anywhere in its name |
+| `P0?` | `?` stands for exactly one sign: P01, P02 and so on |
 | `bread => milk` | rules from bread to milk, or sequences with bread before milk |
 
 The item `12` finds only the item 12, not 112. If no item has the name that you wrote, PAMI looks for a part of a name and tells you how it understood you.
@@ -23,7 +25,7 @@ If nothing is found, click **Why was it not found?** PAMI counts the combination
 
 ## Tell PAMI what your items mean
 
-Your data come from your own application. PAMI cannot know that `P01` is a sourdough bread, and it never guesses. Click **What the items mean** and give it a source:
+Your data come from your own application. PAMI cannot know that `P01` is a sourdough bread, and it never guesses. Click **Domain knowledge** and give it a source:
 
 | Source | Examples |
 |---|---|
@@ -34,6 +36,10 @@ Your data come from your own application. PAMI cannot know that `P01` is a sourd
 | A link | the address of a web page or of a file on the web |
 
 PAMI finds out by itself which column of a table holds your items.
+
+The files belong to this chat. If several chats need them, make a [section](browser.md#keep-your-chats-in-order) and add the files there: every chat of the section then uses them.
+
+The language model is not trained with your files. PAMI looks up the passages about the items of a pattern, and the model reads and cites them. If your model runs on another computer, PAMI asks you before any passage is sent.
 
 ![The patterns with a bakery product and a dairy product, with the names from a price list](images/meaning.jpg)
 
@@ -59,7 +65,7 @@ Ask *Explain the most interesting patterns*. A good answer keeps three things ap
 
 ## In the terminal and in Python
 
-In the chat of the terminal, `/patterns R1 bread, -beer` searches, `/why R1 bread, caviar` says why a combination is missing, `/knowledge SOURCE` adds a file, a folder, a zip file or a link, and `/lookup R1` looks the items up after your yes.
+In the chat of the terminal, `/patterns R1 bread, -beer` searches, `/why R1 bread, caviar` says why a combination is missing, `/knowledge SOURCE` adds a file, a folder, a zip file or a link, `/section NAME` moves the chat into a section, and `/lookup R1` looks the items up after your yes.
 
 One command does everything:
 
