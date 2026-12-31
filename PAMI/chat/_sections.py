@@ -63,7 +63,10 @@ def _requireFreeName(name, but=None):
 
 def find(key):
     """The section with this id; raises KeyError if there is none."""
-    folder = _folder() / key if isinstance(key, str) and _ID.fullmatch(key) else None
+    if not isinstance(key, str) or not _ID.fullmatch(key):
+        raise KeyError(key)
+    # one of the folders that exist, so that no path is made from what a request says
+    folder = next((path for path in _folder().iterdir() if path.name == key), None)
     if folder is None or not (folder / "chat.json").exists():
         raise KeyError(key)
     with _lock:                                                        # one object, so that two requests share its lock

@@ -207,3 +207,10 @@ def test_the_meaning_of_the_items_of_a_message_is_given_to_the_model(chat, model
 def test_the_model_is_told_how_minSup_is_to_be_read():
     assert "not a percentage" in _mining.supportMeans({"minSup": "10"}) and "10 %" in _mining.supportMeans({"minSup": 0.1})
     assert _mining.supportMeans({}) == _mining.supportMeans({"minSup": "x"}) == ""
+
+
+@pytest.mark.parametrize("key", ["", ".", "..", "../chats", "/etc", "a" * 32, None, 5, ["x"], "x\n"])
+def test_an_id_that_is_no_section_is_not_found(key, store):  # noqa: F811
+    _sections.create("Shop")
+    with pytest.raises(KeyError):
+        _sections.find(key)
