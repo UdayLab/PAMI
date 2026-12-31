@@ -25,8 +25,7 @@ import pandas as pd
 import validators
 import numpy as np
 from urllib.request import urlopen
-import sys
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import plotStatistics, runProgram
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 
@@ -102,7 +101,7 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.dbStats.MultipleTimeSeriesFuzzyDatabaseStats inputFile
+       $ python -m PAMI.extras.dbStats.MultipleTimeSeriesFuzzyDatabaseStats inputFile [sep]
     """
 
     def __init__(self, inputFile: str, sep: str='\t'):
@@ -383,30 +382,33 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         print(f'Standard Deviation Transaction Size : {self.getStandardDeviationTransactionLength()}')
         print(f'Variance in Transaction Sizes : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
-  
-    def plotGraphs(self, *, interactive=False) -> None:
+
+    def plotGraphs(self, *, interactive: bool = False, oFile: str = None) -> None:
         """Plot the fuzzy item frequencies and the line-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
 
         Parameters
         ----------
         interactive : bool, default=False
             If True, draw notebook graphs with hover and zoom through
             :class:`PAMI.extras.graph.plotLineGraphFromDictionary.plotLineGraphFromDictionary`.
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf; interactive graphs need the extension ``.html``.
 
         Returns
         -------
         None
         """
-        transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(self.getSortedListOfItemFrequencies(), 100, 0,
-                                        'Frequency', 'No of items', 'frequency', interactive=interactive)
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency', interactive=interactive)
+        plotStatistics([
+            (self.getSortedListOfItemFrequencies(), ("frequency", "Fuzzy item frequencies", "Fuzzy item rank",
+                                                     "Fuzzy frequency (sum of the memberships)")),
+            (self.getTransanctionalLengthDistribution(), ("length", "Line length distribution",
+                                                          "Line length (number of fuzzy items)", "Number of lines")),
+        ], oFile, interactive)
 
 
 if __name__ == '__main__':
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-    import pandas as pd
-    obj = MultipleTimeSeriesFuzzyDatabaseStats(sys.argv[1])
-    obj.run()
-    obj.printStats()
-    obj.plotGraphs()
+    runProgram(MultipleTimeSeriesFuzzyDatabaseStats, 'PAMI.extras.dbStats.MultipleTimeSeriesFuzzyDatabaseStats')

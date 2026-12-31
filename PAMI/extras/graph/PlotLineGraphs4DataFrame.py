@@ -20,8 +20,10 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.ticker import EngFormatter
+from PAMI.extras.graph._style import (columnLabel, figureStyle, finishFigure, integerTicks, isIntegral, plainText,
+                                      seriesStyle, styleAxes)
 
 
 class PlotLineGraphs4DataFrame:
@@ -62,9 +64,34 @@ class PlotLineGraphs4DataFrame:
     def __init__(self, dataFrame: pd.DataFrame) -> None:
         self.dataFrame = dataFrame
 
+    def _draw(self, result, xaxis, yaxis, label, title, xlabel, ylabel, width, height):
+        """Return the figure with one line per value of ``label``; the points of a line are sorted by ``xaxis``."""
+        if result is None:
+            result = self.dataFrame
+        with figureStyle() as plt:
+            figure, axes = plt.subplots(figsize=(width, height), layout="constrained")
+            for number, (key, group) in enumerate(result.groupby(label, sort=False)):
+                group = group.sort_values(xaxis, kind="stable")
+                axes.plot(group[xaxis], group[yaxis], label=plainText(key), **seriesStyle(number))
+            axes.set_xlabel(columnLabel(xaxis, result[xaxis]) if xlabel is None else xlabel)
+            axes.set_ylabel(columnLabel(yaxis, result[yaxis]) if ylabel is None else ylabel)
+            axes.set_title(f"{yaxis} vs {xaxis}" if title is None else title)
+            if isIntegral(result[yaxis]):
+                integerTicks(axes.yaxis)
+            if ylabel is None and axes.get_ylabel().endswith("(bytes)"):
+                axes.yaxis.set_major_formatter(EngFormatter(sep=""))                 # 400M instead of 4.0 and 1e8
+            if axes.lines:
+                axes.legend(title=label)
+            styleAxes(axes)
+        return figure
+
     def plot(self, result: pd.DataFrame = None, xaxis: str = 'minSup', yaxis: str = 'patterns',
-             label: str = 'algorithm') -> None:
+             label: str = 'algorithm', *, title: str = None, xlabel: str = None, ylabel: str = None,
+             width: float = 7, height: float = 4.5, oFile: str = None, show: bool = True):
         """Draw a line graph, one line per value of ``label``, and show it with matplotlib.
+
+        The points of a line are sorted by the x column. The unit in which PAMI reports a column is added to the
+        label of the axis: seconds for ``runtime``, bytes for ``memoryRSS`` and ``memoryUSS``.
 
         Parameters
         ----------
@@ -77,26 +104,27 @@ class PlotLineGraphs4DataFrame:
             Name of the column on the y axis.
         label : str, default='algorithm'
             Name of the column whose values distinguish the lines.
+        title, xlabel, ylabel : str or None, default=None
+            Title and axis labels; by default they are made from the names of the columns.
+        width, height : float, default=7, 4.5
+            Size of the figure, in inches.
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file; the extension selects the format, e.g. png, svg or pdf.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or matplotlib.figure.Figure if ``show`` is False
         """
-        if result is None:
-            result = self.dataFrame
-        plt.figure()
-        for key, grp in result.groupby(label):
-            plt.plot(grp[xaxis], grp[yaxis], label=f"{label}: {key}")
-        plt.xlabel(xaxis)
-        plt.ylabel(yaxis)
-        plt.title(f"{yaxis} vs {xaxis}")
-        plt.legend()
-        plt.show()
+        figure = finishFigure(self._draw(result, xaxis, yaxis, label, title, xlabel, ylabel, width, height), oFile, show)
         print(f"Graph for {yaxis} vs {xaxis} is successfully generated!")
+        return figure
 
     def save(self, result: pd.DataFrame = None, xaxis: str = 'minSup', yaxis: str = 'patterns',
-             label: str = 'algorithm', oFile: str = 'graph.png') -> None:
-        """Draw a line graph, one line per value of ``label``, and save it to a file.
+             label: str = 'algorithm', oFile: str = 'graph.png', *, title: str = None, xlabel: str = None,
+             ylabel: str = None, width: float = 7, height: float = 4.5) -> None:
+        """Draw a line graph as :meth:`plot` does, and save it to a file.
 
         Parameters
         ----------
@@ -110,29 +138,24 @@ class PlotLineGraphs4DataFrame:
         label : str, default='algorithm'
             Name of the column whose values distinguish the lines.
         oFile : str, default='graph.png'
-            Name of the output file; its extension selects the image format.
+            Name of the output file; its extension selects the image format, e.g. png, svg or pdf.
+        title, xlabel, ylabel : str or None, default=None
+            Title and axis labels; by default they are made from the names of the columns.
+        width, height : float, default=7, 4.5
+            Size of the figure, in inches.
 
         Returns
         -------
         None
         """
-        if result is None:
-            result = self.dataFrame
-        plt.figure()
-        for key, grp in result.groupby(label):
-            plt.plot(grp[xaxis], grp[yaxis], label=f"{label}: {key}")
-        plt.xlabel(xaxis)
-        plt.ylabel(yaxis)
-        plt.title(f"{yaxis} vs {xaxis}")
-        plt.legend()
-        plt.savefig(oFile)
-        plt.close()
+        finishFigure(self._draw(result, xaxis, yaxis, label, title, xlabel, ylabel, width, height), oFile, show=False)
         print(f"Graph saved as {oFile}!")
+
 
 if __name__ == "__main__":
     # Example DataFrame
     data = {
-        'algorithm': ['FPGrowth', 'FPGrowth', 'FPGrowth', 'FPGrowth', 'FPGrowth'],
+        'algorithm': ['FPGrowth', 'FPGrowth', 'FPGrowth', 'ECLAT', 'ECLAT'],
         'minSup': [0.01, 0.02, 0.03, 0.01, 0.02],
         'patterns': [386, 155, 60, 386, 155],
         'runtime': [7.35, 4.66, 4.66, 4.57, 2.51],

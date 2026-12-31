@@ -1,6 +1,7 @@
 """Regression tests for the entries of the bug report on PAMI.extras (statistics, converters, fuzzy files, MIS values)."""
 
 import importlib
+import os
 import random
 import subprocess
 import sys
@@ -95,25 +96,32 @@ def test_data_frame_with_additional_columns(module, name, column):
     assert stats.lengthList == [1, 2]
 
 
-@pytest.mark.parametrize("module,name,line,expected", [
-    ("dbStats.GeoreferencedTransactionalDatabase", "GeoreferencedTransactionalDatabase", "a\tb\na\n", {"a": 2, "b": 1}),
-    ("stats.TransactionalDatabase", "TransactionalDatabase", "a\tb\na\n", {"a": 2, "b": 1}),
+ITEM_LABELS = ("Item frequencies", "Item rank", "Frequency (number of transactions)")
+
+
+@pytest.mark.parametrize("module,name,line,expected,labels", [
+    ("dbStats.GeoreferencedTransactionalDatabase", "GeoreferencedTransactionalDatabase", "a\tb\na\n", {"a": 2, "b": 1},
+     ITEM_LABELS),
+    ("stats.TransactionalDatabase", "TransactionalDatabase", "a\tb\na\n", {"a": 2, "b": 1}, ITEM_LABELS),
     ("dbStats.MultipleTimeSeriesFuzzyDatabaseStats", "MultipleTimeSeriesFuzzyDatabaseStats",
-     "1\t2:a\tb:0.5\t0.25\n", {"(1,a)": 0.5, "(2,b)": 0.25}),
+     "1\t2:a\tb:0.5\t0.25\n", {"(1,a)": 0.5, "(2,b)": 0.25},
+     ("Fuzzy item frequencies", "Fuzzy item rank", "Fuzzy frequency (sum of the memberships)")),
 ])
-def test_plot_graphs_before_print_stats(module, name, line, expected, plots):
+def test_plot_graphs_before_print_stats(module, name, line, expected, labels, plots):
     stats = _class(module, name)(_write("db.txt", line))
     stats.run()
     stats.plotGraphs()
-    assert plots[0] == (expected, "Frequency", "No of items", "frequency")
+    assert plots[0] == (expected, *labels)
 
 
 def test_misspelt_sequential_plot_graphs(plots):
     stats = _class("dbStats.seqentialDatabase", "sequentialDatabase")(_write("s.txt", "a\t-1\tb\t-2\na\t-2\n"))
     stats.run()
     stats.plotGraphs()
-    assert plots == [({1: 1, 2: 1}, "Frequency", "No of items", "frequency"),
-                     ({1: 1, 2: 1}, "transaction length", "transaction length", "frequency")]
+    assert plots == [({1: 1, 2: 1}, "Item frequency distribution",
+                      "Item frequency (upper bound of the range)", "Number of items"),
+                     ({1: 1, 2: 1}, "Sequence length distribution", "Sequence length (number of items)",
+                      "Number of sequences")]
 
 
 def test_stats_sequential_plot_labels_and_input_type(plots):
@@ -121,9 +129,11 @@ def test_stats_sequential_plot_labels_and_input_type(plots):
     stats = cls(_write("s.txt", "a b -1 a -2\n"))
     stats.run()
     stats.plotGraphs()
-    assert plots == [({"a": 2, "b": 1}, "Frequency", "No of items", "frequency"),
-                     ({2: 1}, "sequence length", "sequence length", "frequency"),
-                     ({1: 1, 2: 1}, "subsequence length", "subsequence length", "frequency")]
+    assert plots == [({"a": 2, "b": 1}, "Item frequencies", "Item rank", "Frequency (number of occurrences)"),
+                     ({2: 1}, "Sequence length distribution", "Sequence length (number of itemsets)",
+                      "Number of sequences"),
+                     ({1: 1, 2: 1}, "Subsequence length distribution", "Subsequence length (number of items)",
+                      "Number of subsequences")]
     with pytest.raises(ValueError):
         cls(pd.DataFrame({"tid": [1], "Transactions": [["a"]]})).run()
 
@@ -131,7 +141,7 @@ def test_stats_sequential_plot_labels_and_input_type(plots):
 def test_misspelt_sequential_main():
     _write("s.txt", "a\t-1\tb\t-2\n")
     result = subprocess.run([sys.executable, "-m", "PAMI.extras.dbStats.seqentialDatabase", "s.txt"],
-                            capture_output=True, text=True, timeout=120)
+                            env={**os.environ, "MPLBACKEND": "Agg"}, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
 
 

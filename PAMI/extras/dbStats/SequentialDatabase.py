@@ -11,7 +11,7 @@ import numpy as np
 from urllib.request import urlopen
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import FREQUENCY_RANGES, SEQUENCE_LENGTHS, plotStatistics, runProgram
 
 
 def _splitSequence(tokens, seqSep='-1'):
@@ -468,33 +468,28 @@ class SequentialDatabase:
         print(f'Variance in Transaction Sizes : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
 
-
-    def plotGraphs(self, *, interactive=False):
+    def plotGraphs(self, *, interactive: bool = False, oFile: str = None) -> None:
         """Plot the item frequency ranges and the sequence-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
 
         Parameters
         ----------
         interactive : bool, default=False
             If True, draw notebook graphs with hover and zoom through
             :class:`PAMI.extras.graph.plotLineGraphFromDictionary.plotLineGraphFromDictionary`.
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf; interactive graphs need the extension ``.html``.
 
         Returns
         -------
         None
         """
-        itemFrequencies = self.getFrequenciesInRange()
-        transactionLength = self.getSequentialLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, title='Frequency', xlabel='No of items', ylabel='frequency', interactive=interactive)
-        plt.plotLineGraphFromDictionary(transactionLength, 100, title='transaction length', xlabel='transaction length', ylabel='frequency', interactive=interactive)
+        plotStatistics([(self.getFrequenciesInRange(), FREQUENCY_RANGES),
+                        (self.getSequentialLengthDistribution(), SEQUENCE_LENGTHS)], oFile, interactive)
 
 
 if __name__ == '__main__':
-    import sys
-
-    if len(sys.argv) not in (2, 3):
-        print("Usage: python -m PAMI.extras.dbStats.SequentialDatabase inputFile [sep]")
-        sys.exit(1)
-    obj = SequentialDatabase(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else '\t')
-    obj.run()
-    obj.printStats()
-    obj.plotGraphs()
+    runProgram(SequentialDatabase, 'PAMI.extras.dbStats.SequentialDatabase')

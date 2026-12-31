@@ -25,8 +25,7 @@ import statistics
 import validators
 from urllib.request import urlopen
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-import sys
+from PAMI.extras.dbStats._plots import plotStatistics, runProgram
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 # import counter
 from collections import Counter
@@ -389,38 +388,34 @@ class sequentialDatabase:
         print(f'Standard Deviation subSequence Size : {self.getStandardDeviationSubsequenceLength()}')
         print(f'Variance in subSequence Sizes : {self.getVarianceSubsequenceLength()}')
 
-    def plotGraphs(self) -> None:
+    def plotGraphs(self, oFile: str = None) -> None:
         """Plot the item frequencies, the sequence sizes and the subsequence sizes.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png``,
+            ``statistics_sequenceLength.png`` and
+            ``statistics_subsequenceLength.png``. The extension selects the format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        itemFrequencies = self.getFrequenciesInRange()
-        seqLen = self.getSequencialLengthDistribution()
-        subLen=self.getSubsequencialLengthDistribution()
+        occurrences = Counter(item for sequence in self.database.values() for itemset in sequence for item in itemset)
+        plotStatistics([
+            (dict(occurrences.most_common()), ("frequency", "Item frequencies", "Item rank",
+                                               "Frequency (number of occurrences)")),
+            (self.getSequencialLengthDistribution(), ("sequenceLength", "Sequence length distribution",
+                                                      "Sequence length (number of itemsets)", "Number of sequences")),
+            (self.getSubsequencialLengthDistribution(), ("subsequenceLength", "Subsequence length distribution",
+                                                         "Subsequence length (number of items)",
+                                                         "Number of subsequences")),
+        ], oFile)
 
-        custom_counter = Counter()
-        for seq in self.database.values():
-            for sub in seq:
-                custom_counter.update(sub)
-
-        # print(custom_counter)
-
-        # print(itemFrequencies)
-        plt.plotLineGraphFromDictionary(custom_counter, 100, 0, 'Frequency', 'No of items', 'frequency')
-        plt.plotLineGraphFromDictionary(seqLen, 100, 0, 'sequence length', 'sequence length', 'frequency')
-        plt.plotLineGraphFromDictionary(subLen, 100, 0, 'subsequence length', 'subsequence length', 'frequency')
 
 if __name__ == '__main__':
-    _ap=str()
-    if len(sys.argv)==3 or len(sys.argv)==2:
-        if len(sys.argv)==3:
-            _ap=sequentialDatabase(sys.argv[1],sys.argv[2])
-        if len(sys.argv) == 2:
-            _ap = sequentialDatabase(sys.argv[1])
-        _ap.run()
-        _ap.printStats()
-        _ap.plotGraphs()
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+    runProgram(sequentialDatabase, 'PAMI.extras.stats.sequentialDatabase')

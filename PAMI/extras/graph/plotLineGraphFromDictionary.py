@@ -21,9 +21,9 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 import sys
-import sys
 import numbers
-import matplotlib.pyplot as plt
+from PAMI.extras.graph._style import (MARKER_LIMIT, PALETTE, figureStyle, integerTicks, isIntegral, plotlyTemplate,
+                                      saveFigure, styleAxes)
 
 
 class plotLineGraphFromDictionary:
@@ -33,7 +33,7 @@ class plotLineGraphFromDictionary:
     transaction-length distribution or the item frequencies. When all keys are numbers, they are the x coordinates
     and the points are sorted by key; otherwise (e.g. item names) the dictionary order is kept and the x coordinate is
     the rank of the entry, starting at 1. The graph is created by the constructor and is not shown until it is
-    displayed or saved.
+    displayed or saved: a notebook displays it, and a script calls ``matplotlib.pyplot.show()`` or :meth:`save`.
 
     Parameters
     ----------
@@ -132,11 +132,12 @@ class plotLineGraphFromDictionary:
             if minSup is not None:
                 hover = 'minSup = %{meta[0]}<br>' + hover
             self.figure = go.Figure(go.Scatter(
-                x=self.x, y=self.y, text=labels, meta=[minSup, patternCount], mode='lines+markers',
-                marker_size=4, hovertemplate=hover + '<extra></extra>'))
+                x=self.x, y=self.y, text=labels, meta=[minSup, patternCount],
+                mode='lines+markers' if len(self.x) <= MARKER_LIMIT else 'lines', marker_size=6,
+                hovertemplate=hover + '<extra></extra>'))
             self.figure.update_layout(
                 title=title, xaxis_title=xlabel, yaxis_title=ylabel,
-                template='plotly_white', hovermode='x', hoverdistance=-1,
+                template=plotlyTemplate(), hovermode='x', hoverdistance=-1,
                 spikedistance=-1)
             self.figure.update_xaxes(showspikes=True, spikemode='across+marker',
                                      spikesnap='data', spikethickness=1)
@@ -145,13 +146,24 @@ class plotLineGraphFromDictionary:
             self._displayInNotebook()
             return
 
-        self.figure, self.axes = plt.subplots()
-        self.axes.plot(self.x, self.y, marker='.')
-        self.axes.set_title(title)
-        self.axes.set_xlabel(xlabel)
-        self.axes.set_ylabel(ylabel)
-        if allTicks:
-            self.axes.set_xticks(self.x)
+        with figureStyle() as plt:
+            self.figure, self.axes = plt.subplots(figsize=(6.8, 4.4), layout='constrained')
+            self.axes.plot(self.x, self.y, color=PALETTE[0], markersize=4.5,
+                           marker='o' if len(self.x) <= MARKER_LIMIT else None)
+            self.axes.set_title(title)
+            self.axes.set_xlabel(xlabel)
+            self.axes.set_ylabel(ylabel)
+            if isIntegral(self.x):
+                integerTicks(self.axes.xaxis)
+            if isIntegral(self.y):
+                integerTicks(self.axes.yaxis)
+                if min(self.y) >= 0:                                  # counts are compared from zero
+                    self.axes.set_ylim(bottom=0, auto=None)
+            if allTicks:
+                self.axes.set_xticks(self.x)
+                if len(self.x) > 15:
+                    self.axes.tick_params(axis='x', rotation=90)
+            styleAxes(self.axes)
 
     def _displayInNotebook(self) -> None:
         """Embed a self-contained plot without requiring a JupyterLab extension."""
@@ -177,7 +189,8 @@ class plotLineGraphFromDictionary:
         Parameters
         ----------
         oFile : str
-            Name of the output file. Its extension selects the image format of a matplotlib graph; an interactive graph must be saved as ``.html`` or ``.htm``, otherwise ``ValueError`` is raised.
+            Name of the output file. Its extension selects the image format of a matplotlib graph, e.g. png, svg or pdf;
+            an interactive graph must be saved as ``.html`` or ``.htm``, otherwise ``ValueError`` is raised.
 
         Returns
         -------
@@ -188,7 +201,7 @@ class plotLineGraphFromDictionary:
                 raise ValueError("Save interactive graphs as .html or .htm")
             self.figure.write_html(oFile)
         else:
-            self.figure.savefig(oFile, bbox_inches='tight')
+            saveFigure(self.figure, oFile)
 
 
 if __name__ == '__main__':

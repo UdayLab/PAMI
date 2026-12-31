@@ -20,7 +20,6 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import os
-import sys
 import statistics
 import pandas as pd
 import validators
@@ -29,7 +28,7 @@ from urllib.request import urlopen
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import FREQUENCY_RANGES, TRANSACTION_LENGTHS, plotStatistics, runProgram
 from PAMI.extras.dbStats._frames import transactionsOfFrame as _transactionsOfFrame
 
 class UncertainTransactionalDatabase:
@@ -97,7 +96,7 @@ class UncertainTransactionalDatabase:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.dbStats.UncertainTransactionalDatabase inputFile sep
+       $ python -m PAMI.extras.dbStats.UncertainTransactionalDatabase inputFile [sep]
     """
 
     def __init__(self, inputFile: str, sep: str='\t') -> None:
@@ -368,22 +367,25 @@ class UncertainTransactionalDatabase:
         print(f'Variance in Transaction Sizes : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
 
-    def plotGraphs(self) -> None:
+    def plotGraphs(self, oFile: str = None) -> None:
         """Plot the item frequency ranges and the transaction-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        itemFrequencies = self.getFrequenciesInRange()
-        transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'No of items', 'frequency')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency')
+        plotStatistics([(self.getFrequenciesInRange(), FREQUENCY_RANGES),
+                        (self.getTransanctionalLengthDistribution(), TRANSACTION_LENGTHS)], oFile)
 
 
 if __name__ == '__main__':
-
-    obj = UncertainTransactionalDatabase(sys.argv[1],sys.argv[2])
-    obj.run()
-    obj.printStats()
-    obj.plotGraphs()
+    runProgram(UncertainTransactionalDatabase, 'PAMI.extras.dbStats.UncertainTransactionalDatabase')

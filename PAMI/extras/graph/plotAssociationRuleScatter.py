@@ -21,9 +21,9 @@ Copyright (C)  2026 Rage Uday Kiran
 """
 
 import warnings
-import matplotlib.pyplot as plt
 import pandas as pd
 from typing import Optional
+from PAMI.extras.graph._style import PALETTE, figureStyle, finishFigure, styleAxes
 
 
 class plotAssociationRuleScatter:
@@ -125,57 +125,65 @@ class plotAssociationRuleScatter:
         self.yColumn = yColumn
         self.colorColumn = colorColumn
 
-    def _renderFigure(self) -> bool:
+    def _renderFigure(self):
         """
-        Create a matplotlib figure for the scatter plot.
-        Returns False when there is nothing to draw.
+        Return the figure of the scatter plot, or None when there is nothing to draw.
         """
         df = self.dataFrame
         if df is None or df.empty:
             warnings.warn("No association rules to plot.")
-            return False
+            return None
 
         self._resolveColumns()
 
         if self.xColumn not in df.columns:
             warnings.warn(f"x-axis column '{self.xColumn}' not found in DataFrame "
                           f"(available: {list(df.columns)})")
-            return False
+            return None
         if self.yColumn is None:
             warnings.warn(f"No measure column found (expected one of: {list(self._MEASURES)})")
-            return False
+            return None
         if self.yColumn not in df.columns:
             warnings.warn(f"y-axis column '{self.yColumn}' not found in DataFrame "
                           f"(available: {list(df.columns)})")
-            return False
+            return None
 
-        plt.figure()
-        if self.colorColumn is not None and self.colorColumn in df.columns:
-            sc = plt.scatter(df[self.xColumn], df[self.yColumn],
-                             c=df[self.colorColumn], cmap='viridis', alpha=0.7)
-            plt.colorbar(sc, label=self.colorColumn)
-        else:
-            if self.colorColumn is not None:
-                warnings.warn(f"Colour column '{self.colorColumn}' not found; "
-                              f"using uniform colour.")
-            plt.scatter(df[self.xColumn], df[self.yColumn], c='tab:blue', alpha=0.7)
-        plt.xlabel(self.xColumn)
-        plt.ylabel(self.yColumn)
-        plt.title(f"{self.yColumn} vs {self.xColumn}")
-        plt.tight_layout()
-        return True
+        with figureStyle() as plt:
+            figure, axes = plt.subplots(figsize=(6.8, 4.8), layout="constrained")
+            style = dict(s=42, alpha=0.8, edgecolors="white", linewidths=0.6)
+            if self.colorColumn is not None and self.colorColumn in df.columns:
+                points = axes.scatter(df[self.xColumn], df[self.yColumn], c=df[self.colorColumn], cmap='viridis',
+                                      **style)
+                figure.colorbar(points, ax=axes, label=self.colorColumn).outline.set_visible(False)
+            else:
+                if self.colorColumn is not None:
+                    warnings.warn(f"Colour column '{self.colorColumn}' not found; "
+                                  f"using uniform colour.")
+                axes.scatter(df[self.xColumn], df[self.yColumn], color=PALETTE[0], **style)
+            axes.set_xlabel(self.xColumn)
+            axes.set_ylabel(self.yColumn)
+            axes.set_title(f"{self.yColumn} vs {self.xColumn} of {len(df)} association rules")
+            styleAxes(axes, "both")
+        return figure
 
-    def plot(self) -> None:
+    def plot(self, *, oFile: str = None, show: bool = True):
         """Draw the scatter plot and show it with matplotlib.
 
         Nothing is drawn, and a warning is issued, if the data frame is empty or a column is missing.
 
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file; the extension selects the format, e.g. png, svg or pdf.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
+
         Returns
         -------
-        None
+        None, or matplotlib.figure.Figure if ``show`` is False
         """
-        if self._renderFigure():
-            plt.show()
+        figure = self._renderFigure()
+        return None if figure is None else finishFigure(figure, oFile, show)
 
     def save(self, oFile: str = 'ruleScatter.png') -> None:
         """Draw the scatter plot and save it to a file.
@@ -183,15 +191,15 @@ class plotAssociationRuleScatter:
         Parameters
         ----------
         oFile : str, default='ruleScatter.png'
-            Name of the output file; its extension selects the image format.
+            Name of the output file; its extension selects the image format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        if self._renderFigure():
-            plt.savefig(oFile)
-            plt.close()
+        figure = self._renderFigure()
+        if figure is not None:
+            finishFigure(figure, oFile, show=False)
             print(f"Association-rule scatter saved as {oFile}!")
 
     def getStatistics(self) -> None:

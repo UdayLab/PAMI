@@ -3,9 +3,8 @@
 The statistics are computed by the class :class:`SymbolicSequentialDatabase`.
 """
 
-import pandas as pd
 from collections import Counter
-import matplotlib.pyplot as plt
+from PAMI.extras.graph._style import PALETTE, figureStyle, finishFigure, integerTicks, plainText, styleAxes
 
 
 
@@ -89,7 +88,7 @@ class SymbolicSequentialDatabase:
         for symbol, count in self.symbolCounts.items():
             print(f"  '{symbol}': {count}")
 
-    def plotGraphs(self):
+    def plotGraphs(self, *, oFile=None, show=True):
         """Plot the symbol frequencies as a bar chart, most frequent first.
 
         Raises
@@ -97,9 +96,16 @@ class SymbolicSequentialDatabase:
         RuntimeError
             If :meth:`run` has not been called.
 
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file; the extension selects the format, e.g. png, svg or pdf.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
+
         Returns
         -------
-        None
+        None, or matplotlib.figure.Figure if ``show`` is False
         """
         if not hasattr(self, 'symbolCounts'):
             raise RuntimeError("You must call run() before plotGraphs().")
@@ -107,13 +113,18 @@ class SymbolicSequentialDatabase:
         if not self.symbolCounts:
             print("No symbols found.")
             return
-        symbols, counts = zip(*sorted(self.symbolCounts.items(), key=lambda x: x[1], reverse=True))
+        symbols, counts = zip(*self.symbolCounts.most_common())
 
-        plt.figure(figsize=(12, 6))
-        plt.bar(symbols, counts, width=0.6)
-        plt.title("Symbol Frequency Distribution")
-        plt.xlabel("Symbol")
-        plt.ylabel("Frequency")
-        plt.grid(axis='y', linestyle='--', alpha=0.7)
-        plt.tight_layout()
-        plt.show()
+        with figureStyle() as plt:
+            figure, axes = plt.subplots(figsize=(min(max(6, 0.35 * len(symbols)), 24), 4.5), layout="constrained")
+            bars = axes.bar(range(len(symbols)), counts, width=0.7, color=PALETTE[0])
+            if len(symbols) <= 12:
+                axes.bar_label(bars, padding=2, fontsize=10)
+            # a space would be an invisible label
+            axes.set_xticks(range(len(symbols)), [plainText(repr(s) if s.isspace() else s) for s in symbols])
+            axes.set_title("Symbol frequency distribution")
+            axes.set_xlabel("Symbol")
+            axes.set_ylabel("Frequency (number of occurrences)")
+            integerTicks(axes.yaxis)
+            styleAxes(axes)
+            return finishFigure(figure, oFile, show)
