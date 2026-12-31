@@ -22,8 +22,8 @@ Copyright (C)  2021 Rage Uday Kiran
 
 import sys
 
-import matplotlib.pyplot as plt
 from typing import Dict, Union
+from PAMI.extras.graph._style import PALETTE, figureStyle, finishFigure, integerTicks, styleAxes
 
 
 class plotFrequentPatternSetsGraph:
@@ -96,32 +96,39 @@ class plotFrequentPatternSetsGraph:
             counts[size] = counts.get(size, 0) + 1
         return dict(sorted(counts.items()))
 
-    def _plot(self) -> None:
-        sizes = list(self.patternCounts.keys())
+    def _plot(self):
+        """Return the figure of the bar chart."""
         counts = list(self.patternCounts.values())
-        labels = [f"{size}-FPS" for size in sizes]
+        with figureStyle() as plt:
+            figure, axes = plt.subplots(figsize=(min(max(6, 0.5 * len(counts)), 20), 4.5), layout="constrained")
+            bars = axes.bar(range(len(counts)), counts, width=0.7, color=PALETTE[0])
+            axes.bar_label(bars, padding=2, fontsize=10)
+            axes.set_xticks(range(len(counts)), [str(size) for size in self.patternCounts])
+            axes.set_xlabel("Pattern size (number of items)")
+            axes.set_ylabel("Number of patterns")
+            axes.set_title("Number of frequent patterns of each size")
+            axes.margins(y=0.1)
+            integerTicks(axes.yaxis)
+            styleAxes(axes)
+        return figure
 
-        plt.figure()
-        plt.bar(labels, counts)
-        plt.xlabel("Frequent Pattern Set Size")
-        plt.ylabel("Count")
-        plt.title("Distribution of Frequent Pattern Sets")
-        plt.tight_layout()
-
-        for i, count in enumerate(counts):
-            plt.text(i, count, str(count), ha='center', va='bottom')
-
-    def plot(self) -> None:
+    def plot(self, *, oFile: str = None, show: bool = True):
         """Draw the bar chart and show it with matplotlib; nothing is drawn if there are no patterns.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file; the extension selects the format, e.g. png, svg or pdf.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or matplotlib.figure.Figure if ``show`` is False
         """
         if not self.patternCounts:
-            return
-        self._plot()
-        plt.show()
+            return None
+        return finishFigure(self._plot(), oFile, show)
 
     def save(self, oFile: str) -> None:
         """Draw the bar chart and save it to a file; nothing is written if there are no patterns.
@@ -129,17 +136,14 @@ class plotFrequentPatternSetsGraph:
         Parameters
         ----------
         oFile : str
-            Name of the output file; its extension selects the image format.
+            Name of the output file; its extension selects the image format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        if not self.patternCounts:
-            return
-        self._plot()
-        plt.savefig(oFile)
-        plt.close()
+        if self.patternCounts:
+            finishFigure(self._plot(), oFile, show=False)
 
     def getStatistics(self) -> None:
         """Print the range of the pattern sizes and the number of patterns of every size.

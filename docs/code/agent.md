@@ -36,7 +36,7 @@ One rule holds everywhere: **the language model proposes, and software decides.*
 | mine | `_execute.py` | `_mining.py` |
 | certify | `_validate.py`, `_certify.py`, `_definitions.py`, `_stability.py` | `_mining.py` |
 | explain | `_explain.py`, `_interpret.py`, `_domain.py`, `_significance.py` | `_conversation.py`, `_studies.py` |
-| Memory and records | `_report.py`, `_state.py`, `_memory.py` | `_record.py`, `_store.py` |
+| Memory and records | `_report.py`, `_state.py`, `_memory.py` | `_record.py`, `_store.py`, `_sections.py` |
 
 Every module begins with a description of what it does and what it does not do.
 

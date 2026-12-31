@@ -44,6 +44,9 @@ A session
    from combinations that are due to chance.
 #. **Save them** as csv, tsv, xlsx or json. The filter of the table applies to the file. In csv and tsv files, an item
    that a spreadsheet would run as a formula, such as ``=A1``, is preceded by an apostrophe.
+#. **Keep the chats in order.** A section holds the chats of one project, a description of its data and its files, which
+   every chat of the section uses. Chats are moved with *Move to a section* or by dragging, and with ``/section NAME`` in
+   the terminal. *Search chats*, or ``/chats WORDS``, finds a chat by its title, its messages or its files.
 #. **Keep notes for later chats.** Ask the model to remember something, such as what your items mean, or add a note
    under *Memory* in the browser or with ``/remember`` in the terminal. The notes are given to the model at the start of
    every new chat. *Memory*, or ``/memory`` and ``/forget``, shows and deletes them.
@@ -123,7 +126,7 @@ A name is compared with the names of the items first, then with their meanings a
 how it read a name that is not that of an item. For a combination without a pattern, *Why was it not found?*, or
 ``/why R1 bread, caviar``, counts it in the database and names the threshold that it misses.
 
-PAMI cannot know the application from which the data come. With *What the items mean*, or ``/knowledge SOURCE``, the user
+PAMI cannot know the application from which the data come. With *Domain knowledge*, or ``/knowledge SOURCE``, the user
 gives a source: a table with one row per item (csv, tsv, xlsx, parquet, json), a document, the subtitles of a video (srt,
 vtt), a picture with text (which needs the program ``tesseract``), a folder or a zip file of these, or a web address. The
 column with the items is found by comparing the columns with the items of the data. An explanation cites the document and
@@ -229,7 +232,7 @@ Plugin                      An installed package that adds a vendor, as describe
 ==========================  =========================================================================================
 
 Before anything is sent to a model on another computer, the user is asked once for each service. What is then sent are
-the messages, the saved notes, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns
+the messages, the saved notes, the description of the section, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns
 that the model asks for, with the names of their items; the rows of a dataset are not sent. Passages of your
 documents need a permission of their own (:ref:`chat-teaching`). When you add a service, PAMI
 contacts it once for the list of its models. The permission can be withdrawn in the browser under

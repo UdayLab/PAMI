@@ -23,7 +23,6 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import os
-import sys
 import statistics
 import pandas as pd
 import validators
@@ -32,7 +31,7 @@ from urllib.request import urlopen
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import ITEM_FREQUENCIES, TRANSACTION_LENGTHS, plotStatistics, runProgram
 from PAMI.extras.dbStats._frames import transactionsOfFrame as _transactionsOfFrame
 
 
@@ -100,7 +99,7 @@ class TransactionalDatabase:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.stats.TransactionalDatabase inputFile sep
+       $ python -m PAMI.extras.stats.TransactionalDatabase inputFile [sep]
     """
 
     def __init__(self, inputFile: Union[str, pd.DataFrame], sep: str = '\t') -> None:
@@ -358,37 +357,26 @@ class TransactionalDatabase:
         print(f'Standard Deviation Transaction Size : {self.getStandardDeviationTransactionLength()}')
         print(f'Variance in Transaction Sizes : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
-  
-    def plotGraphs(self) -> None:
+
+    def plotGraphs(self, oFile: str = None) -> None:
         """Plot the item frequencies and the transaction-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(self.getSortedListOfItemFrequencies(), 100, 0,
-                                        'Frequency', 'No of items', 'frequency')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency')
+        plotStatistics([(self.getSortedListOfItemFrequencies(), ITEM_FREQUENCIES),
+                        (self.getTransanctionalLengthDistribution(), TRANSACTION_LENGTHS)], oFile)
 
 
 if __name__ == '__main__':
-    data = {'tid': [1, 2, 3, 4, 5, 6, 7],
-
-            'Transactions': [['a', 'd', 'e'], ['b', 'a', 'f', 'g', 'h'], ['b', 'a', 'd', 'f'], ['b', 'a', 'c'],
-                             ['a', 'd', 'g', 'k'],
-
-                             ['b', 'd', 'g', 'c', 'i'], ['b', 'd', 'g', 'e', 'j']]}
-
-    # data = pd.DataFrame.from_dict('transactional_T10I4D100K.csv')
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-    import pandas as pd
-    # obj = TransactionalDatabase(data)
-    obj = TransactionalDatabase(sys.argv[1], sys.argv[2])
-    #obj = TransactionalDatabase(pd.DataFrame(data))
-    obj.run()
-    obj.printStats()
-    obj.plotGraphs()
-
-
-
+    runProgram(TransactionalDatabase, 'PAMI.extras.stats.TransactionalDatabase')

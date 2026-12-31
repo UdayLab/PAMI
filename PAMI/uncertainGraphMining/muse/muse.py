@@ -421,6 +421,15 @@ class Muse(_ab._MUSE):
         self._exactComputations = 0
         self._approximateComputations = 0
 
+    @staticmethod
+    def _integers(number, fields):
+        """The ids and labels of a line as ints."""
+        try:
+            return [int(field) for field in fields]
+        except ValueError:
+            raise ValueError(f"line {number}: the ids and labels must be integers, but {' '.join(fields)!r} was "
+                             "found; number the labels") from None
+
     def readGraph(self, path):
         """Read an uncertain graph database from a file and return its list of uncertain graphs.
 
@@ -451,12 +460,13 @@ class Muse(_ab._MUSE):
                 elif items[0] == 'v':
                     if vMap is None:
                         raise ValueError(f"line {number}: vertex before the first 't' line")
-                    vId = int(items[1])
-                    vMap[vId] = _ab.Vertex(vId, int(items[2]))
+                    vId, label = self._integers(number, items[1:3])
+                    vMap[vId] = _ab.Vertex(vId, label)
                 elif items[0] == 'e':
                     if vMap is None:
                         raise ValueError(f"line {number}: edge before the first 't' line")
-                    v1, v2, eLabel, eProb = int(items[1]), int(items[2]), int(items[3]), float(items[4])
+                    v1, v2, eLabel = self._integers(number, items[1:4])
+                    eProb = float(items[4])
                     if v1 not in vMap or v2 not in vMap:
                         raise ValueError(f"line {number}: edge between undeclared vertices")
                     if v1 == v2:

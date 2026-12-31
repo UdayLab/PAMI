@@ -11,6 +11,8 @@
 <nav id="sidebar" aria-label="Chats">
   <div class="brand">PAMI</div>
   <button id="newChat" class="primary">New chat</button>
+  <input type="search" id="find" placeholder="Search chats" aria-label="Search chats"
+         title="Words of a title, a message or a file name. * stands for any letters. Ctrl K">
   <div id="chats"></div>
   <button id="progress">Progress</button>
   <button id="memory">Memory</button>
@@ -19,9 +21,9 @@
 <main>
   <header>
     <button id="toggle" class="quiet" aria-label="Show or hide the chats">&#9776;</button>
+    <button id="where" class="quiet" hidden></button>
     <h1 id="title"></h1>
-    <button id="rename" class="quiet">Rename</button>
-    <button id="deleteChat" class="quiet">Delete</button>
+    <button id="chatMenu" class="quiet" aria-label="Rename, move, pin or delete this chat" aria-haspopup="menu">&#8943;</button>
   </header>
   <div id="banner" hidden></div>
   <section id="log" aria-live="polite"></section>
@@ -32,7 +34,8 @@
                 placeholder="What do you want to find in your data, or to learn?"></textarea>
       <div class="row">
         <button type="button" id="attach">Add file</button>
-        <button type="button" id="about">What the items mean</button>
+        <button type="button" id="about"
+                title="Files, a folder, a zip file or a link that say what the items of your data mean">Domain knowledge</button>
         <button type="button" id="learn">Learn</button>
         <button type="button" id="manual">Run an algorithm</button>
         <span class="space"></span>
@@ -45,6 +48,7 @@
     <input type="file" id="folder" webkitdirectory hidden>
   </footer>
 </main>
+<div id="menu" role="menu" hidden></div>
 <dialog id="dialog"></dialog>
 <script src="app.js"></script>
 </body>

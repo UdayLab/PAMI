@@ -24,12 +24,11 @@ Copyright (C)  2021 Rage Uday Kiran
 
 import os
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
-import sys
 import statistics
 from urllib.request import urlopen
 import pandas as pd
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import FREQUENCY_RANGES, TRANSACTION_LENGTHS, plotStatistics, runProgram
 from typing import Union
 
 class utilityDatabase:
@@ -103,7 +102,7 @@ class utilityDatabase:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.stats.utilityDatabase inputFile sep
+       $ python -m PAMI.extras.stats.utilityDatabase inputFile [sep]
     """
 
     def __init__(self, inputFile: Union[str, pd.DataFrame], sep: str='\t') -> None:
@@ -418,38 +417,26 @@ class utilityDatabase:
         print(f'Standard Deviation Transaction Size : {self.getStandardDeviationTransactionLength()}')
         print(f'Variance : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
-        
-    
-    def plotGraphs(self) -> None:
-        
+
+    def plotGraphs(self, oFile: str = None) -> None:
         """Plot the item frequency ranges and the transaction-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        itemFrequencies = self.getFrequenciesInRange()
-        transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'no of items', 'frequency')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency')
+        plotStatistics([(self.getFrequenciesInRange(), FREQUENCY_RANGES),
+                        (self.getTransanctionalLengthDistribution(), TRANSACTION_LENGTHS)], oFile)
 
 
 if __name__ == '__main__':
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-
-    try:
-        if len(sys.argv) != 3:
-            raise ValueError("Missing some of the input parameters. Format: python UtilityDatabase.py <fileName> <seperator (optional)>")
-
-        iFile, separator = sys.argv[1], sys.argv[2]
-        obj = utilityDatabase(iFile, separator)
-        obj.run()
-        if obj.getDatabaseSize() > 0:
-            obj.printStats()
-            obj.plotGraphs()
-        else:
-            print("No data found in the database.")
-
-    except ValueError as ve:
-        print(f"ValueError: {ve}")
-
+    runProgram(utilityDatabase, 'PAMI.extras.stats.utilityDatabase')

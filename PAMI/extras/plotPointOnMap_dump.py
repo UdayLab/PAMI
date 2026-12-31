@@ -24,6 +24,7 @@ import sys
 import folium
 import pandas as pd
 from typing import Dict, List
+from PAMI.extras.plotPointOnMap import _drawPoints
 from PAMI.extras.neighbours._points import parsePoint as _parsePoint
 
 class plotPointOnMap:
@@ -103,23 +104,18 @@ class plotPointOnMap:
 
 
     def plotPointInMap(self) -> folium.Map:
-        topKPatterns = self.findTopKPatterns()
-        df = self.convertPOINT(topKPatterns)
-        mmap = folium.Map(location=[35.39, 139.44], zoom_start=5)
-        # df = pd.read_csv(inputFile)
-        colors = ['red', 'blue', 'green', 'purple', 'orange', 'darkred', 'lightred', 'beige', 'darkblue', 'darkgreen',
-                  'cadetblue', 'darkpurple', 'white', 'pink', 'lightblue', 'lightgreen', 'gray', 'black', 'lightgray']
-        for i, row in df.iterrows():
-            folium.CircleMarker(
-                location=(row['latitude'], row['longitude']),
-                popup=row['patternId'],
-                radius=3,
-                # icon=folium.Icon(color=colors[int(row['patternId'])-1])
-                color=colors[(int(row['patternId']) - 1) % len(colors)],
-                fill=True,
-                fill_color=colors[(int(row['patternId']) - 1) % len(colors)],
-            ).add_to(mmap)
-        return mmap
+        """Draw the points of the ``k`` longest patterns on a folium map.
+
+        The map opens at the area of the points; without points it shows Japan. A click on a point shows its pattern
+        and coordinates.
+
+        Returns
+        -------
+        folium.Map
+            The map, which a notebook displays and ``folium.Map.save`` writes to HTML.
+        """
+        return _drawPoints(self.convertPOINT(self.findTopKPatterns()))
+
 
 if __name__ == '__main__':
     if len(sys.argv) not in (3, 4, 5):

@@ -595,6 +595,7 @@ class PAMIAgent:
             without conditions that exclude nothing."""
             stated = {name: _understand.number(value) for name, value in plainParameters(specParameters(
                 answer["parameters"])).items() if not _understand.isEmpty(value)}
+            stated = _understand.asStated(stated, objective, profileOf.get("transactions"))
             wanted = {name: value if name == "items" else _understand.number(value) for name, value in dict(
                 answer.get("conditions") or {}).items() if not _understand.isEmpty(value)}
             goal = answer.get("goal")

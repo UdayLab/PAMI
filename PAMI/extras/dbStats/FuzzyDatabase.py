@@ -21,12 +21,11 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 import os
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
-import sys
 import statistics
 import validators
 from urllib.request import urlopen
 import pandas as pd
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import FREQUENCY_RANGES, TRANSACTION_LENGTHS, plotStatistics, runProgram
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 
 def _number(value: str):
@@ -109,7 +108,7 @@ class FuzzyDatabase:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.dbStats.FuzzyDatabase inputFile sep
+       $ python -m PAMI.extras.dbStats.FuzzyDatabase inputFile [sep]
     """
     def __init__(self, inputFile: str, sep: str='\t'):
         self.inputFile = os.fspath(inputFile) if isinstance(inputFile, os.PathLike) else inputFile
@@ -423,54 +422,26 @@ class FuzzyDatabase:
         print(f'Standard Deviation Transaction Size : {self.getStandardDeviationTransactionLength()}')
         print(f'Variance : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
-        
-    def plotGraphs(self) -> None:
+
+    def plotGraphs(self, oFile: str = None) -> None:
         """Plot the item frequency ranges and the transaction-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        rangeFrequencies = self.getFrequenciesInRange()
-        transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(rangeFrequencies, 100, 0, 'Item frequency distribution', 'Frequency (inclusive upper bound)', 'Number of items')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency')
+        plotStatistics([(self.getFrequenciesInRange(), FREQUENCY_RANGES),
+                        (self.getTransanctionalLengthDistribution(), TRANSACTION_LENGTHS)], oFile)
 
 
 if __name__ == '__main__':
-    data = {'ts': [1, 1, 3, 4, 5, 6, 7],
-
-            'Transactions': [['a', 'd', 'e'], ['b', 'a', 'f', 'g', 'h'], ['b', 'a', 'd', 'f'], ['b', 'a', 'c'],
-                             ['a', 'd', 'g', 'k'],
-
-                             ['b', 'd', 'g', 'c', 'i'], ['b', 'd', 'g', 'e', 'j']]}
-
-    data = pd.DataFrame.from_dict(data)
-    #import PAMI.extras.dbStats.UtilityDatabase as uds
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-
-    #obj = UtilityDatabase(data)
-    obj = FuzzyDatabase(sys.argv[1], sys.argv[2])
-    obj.run()
-    obj.printStats()
-    obj.plotGraphs()
-
-    """
-        print(f'Database size : {obj.getDatabaseSize()}')
-        print(f'Minimum Transaction Size : {obj.getMinimumTransactionLength()}')
-        print(f'Average Transaction Size : {obj.getAverageTransactionLength()}')
-        print(f'Maximum Transaction Size : {obj.getMaximumTransactionLength()}')
-        print(f'Standard Deviation Transaction Size : {obj.getStandardDeviationTransactionLength()}')
-        print(f'Variance : {obj.getVarianceTransactionLength()}')
-        print(f'Sparsity : {obj.getSparsity()}')
-        print(f'Number of items : {obj.getTotalNumberOfItems()}')
-        print(f'Minimum utility : {obj.getMinimumUtility()}')
-        print(f'Average utility : {obj.getAverageUtility()}')
-        print(f'Maximum utility : {obj.getMaximumUtility()}')
-        print(f'sorted utility value each item : {obj.getSortedUtilityValuesOfItem()}')itemFrequencies = obj.getSortedListOfItemFrequencies()
-        transactionLength = obj.getTransanctionalLengthDistribution()
-        numberOfTransactionPerTimeStamp = obj.getNumberOfTransactionsPerTimestamp()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 'itemFrequencies', 'item rank', 'frequency')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 'transaction length', 'transaction length', 'frequency')
-        plt.plotLineGraphFromDictionary(numberOfTransactionPerTimeStamp, 100)"""
-
+    runProgram(FuzzyDatabase, 'PAMI.extras.dbStats.FuzzyDatabase')

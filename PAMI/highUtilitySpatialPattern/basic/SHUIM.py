@@ -212,6 +212,10 @@ class _Dataset:
         :rtype: Transaction
         """
         trans_list = line.strip().split(':')
+        if len(trans_list) < 4:
+            raise ValueError("SHUIM needs lines of the form items:transactionUtility:utilities:pmus, where pmus are the "
+                             f"probable maximum utilities of the items, but a line is {line.strip()[:200]!r}. HDSHUIM finds "
+                             "the same patterns and calculates the probable maximum utilities itself.")
         transactionUtility = _dbIO.wholeUtility(trans_list[1])
         itemsString = trans_list[0].strip().split(self.sep)
         utilityString = trans_list[2].strip().split(self.sep)
@@ -888,12 +892,13 @@ class SHUIM(_ab._utilityPatterns):
 
 
 if __name__ == '__main__':
+    from PAMI._thresholds import argumentNumber as _number
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:
-            _ap = SHUIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = SHUIM(_ab._sys.argv[1], _ab._sys.argv[3], _number(_ab._sys.argv[4]), _ab._sys.argv[5])
         if len(_ab._sys.argv) == 5:
-            _ap = SHUIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]))
+            _ap = SHUIM(_ab._sys.argv[1], _ab._sys.argv[3], _number(_ab._sys.argv[4]))
         _ap.mine()
         print("Total number of Spatial High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

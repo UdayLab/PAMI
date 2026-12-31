@@ -10,6 +10,8 @@ A :class:`Query` holds conditions on the items of a pattern, and :func:`parse` r
 ``=bread, milk``           exactly the pattern of bread and milk
 ``bread => milk``          rules with bread on the left and milk on the right, or sequences with bread before milk
 ``choc*``                  with an item that begins with choc
+``*milk``, ``*milk*``      with an item that ends with milk, or that has milk anywhere in its name
+``P0?``                    ``?`` stands for exactly one sign: P01 to P09, and not P010
 ``"salt, fine"``           an item whose name contains a comma, a quotation mark or another sign of this table
 =========================  ==========================================================================
 
@@ -23,7 +25,6 @@ import difflib
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from fnmatch import fnmatchcase
 
 from PAMI.agent._definitions import base
 
@@ -65,6 +66,11 @@ class Query:
 
     def __bool__(self):
         return any((self.all, self.any, self.without, self.only, self.exactly, self.then))
+
+
+def _wild(text):
+    """The expression of a term with ``*`` (any signs) and ``?`` (one sign); every other sign stands for itself."""
+    return re.compile("".join({"*": ".*", "?": "."}.get(sign, re.escape(sign)) for sign in text), re.DOTALL)
 
 
 def _items(text):
@@ -174,8 +180,9 @@ class Patterns:
         if found:
             return found, "meaning"
         if any(sign in term for sign in "*?"):
+            pattern = _wild(wanted)
             found = [item for item in self.vocabulary if any(
-                fnmatchcase(value, wanted) for value in (normal(item), *fields.get(item, ())))]
+                pattern.fullmatch(value) for value in (normal(item), *fields.get(item, ())))]
             return found, "beginning or part" if found else "nothing"
         if wanted:
             found = [item for item in self.vocabulary

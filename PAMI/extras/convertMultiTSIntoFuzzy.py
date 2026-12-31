@@ -23,7 +23,6 @@ import time
 from statistics import stdev
 import sys
 import pandas as pd
-import plotly.express as px
 from deprecated import deprecated
 
 class convertMultipleTSIntoFuzzy:

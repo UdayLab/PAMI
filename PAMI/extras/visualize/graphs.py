@@ -4,7 +4,8 @@ The plots are drawn by the class :class:`graphDatabase`.
 """
 
 import networkx as nx
-import matplotlib.pyplot as plt
+from PAMI.extras.graph._style import (INK, MUTED_INK, NODE_FILL, PALETTE, drawLabelledGraph, figureStyle, finishFigure,
+                                      finishInteractive, namedPath, plotlyTemplate)
 
 class graphDatabase:
 
@@ -82,92 +83,87 @@ class graphDatabase:
             raise ValueError("the file " + str(self.iFile) + " contains no graph")
         return graphs
 
-    def plot(self, *, interactive=False):
+    def _drawGraphs(self, graphs):
+        """Return a matplotlib figure with the graphs in a grid of subplots."""
+        rows = int(len(graphs) ** 0.5)
+        columns = -(-len(graphs) // rows)
+        with figureStyle() as plt:
+            figure = plt.figure(figsize=(columns * 3.6, rows * 3.6), layout='constrained')
+            for i, (graph, vertexLabels, edgeLabels) in enumerate(graphs, start=1):
+                drawLabelledGraph(figure.add_subplot(rows, columns, i), graph, vertexLabels, edgeLabels,
+                                  f"Frequent Subgraph {i}")
+        return figure
+
+    @staticmethod
+    def _interactiveGraph(graph, vertexLabels, edgeLabels, title):
+        """Return a plotly figure of one graph."""
+        import plotly.graph_objects as go
+
+        positions = nx.spring_layout(graph, seed=42)
+        figure = go.Figure()
+        edgeX, edgeY, middleX, middleY, labels = [], [], [], [], []
+        for (u, v), label in edgeLabels.items():
+            (x0, y0), (x1, y1) = positions[u], positions[v]
+            edgeX.extend([x0, x1, None])
+            edgeY.extend([y0, y1, None])
+            middleX.append((x0 + x1) / 2)
+            middleY.append((y0 + y1) / 2)
+            labels.append(label)
+        figure.add_scatter(x=edgeX, y=edgeY, mode='lines', hoverinfo='skip', line=dict(color=MUTED_INK, width=2))
+        # a white marker keeps the line out of the label of the edge
+        figure.add_scatter(x=middleX, y=middleY, mode='markers+text', text=labels,
+                           marker=dict(color='white', size=20), textfont=dict(color='#A34700', size=14),
+                           hovertemplate='Edge: %{text}<extra></extra>')
+        figure.add_scatter(x=[positions[v][0] for v in graph], y=[positions[v][1] for v in graph],
+                           customdata=list(graph), text=[vertexLabels.get(v, str(v)) for v in graph],
+                           mode='markers+text', textposition='middle center', textfont=dict(color=INK, size=15),
+                           marker=dict(color=NODE_FILL, size=34, line=dict(color=PALETTE[0], width=1.5)),
+                           hovertemplate='Vertex %{customdata}: %{text}<extra></extra>')
+        figure.update_layout(title=title, showlegend=False, template=plotlyTemplate())
+        figure.update_xaxes(visible=False)
+        figure.update_yaxes(visible=False, scaleanchor='x')
+        return figure
+
+    def plot(self, *, interactive=False, oFile=None, show=True):
         """Draw all graphs of the file and show them.
+
+        The positions of the vertices come from a spring layout with a fixed seed, so that a graph is always drawn in
+        the same way.
 
         Parameters
         ----------
         interactive : bool, default=False
-            If True, show every graph as an interactive plotly figure (vertex positions from a spring layout with seed 42); otherwise draw a grid of matplotlib subplots.
+            If True, show every graph as an interactive plotly figure; otherwise draw a grid of matplotlib subplots.
+        oFile : str or None, default=None
+            If given, the graphs are also saved: the grid to this file, whose extension selects the format (png, svg or
+            pdf); interactive graphs to one file each, i.e. ``graphs.html`` gives ``graphs_1.html``,
+            ``graphs_2.html``, ...
+        show : bool, default=True
+            If False, the graphs are not shown but returned.
 
         Returns
         -------
-        None
+        None, or if ``show`` is False the matplotlib figure, or the list of the plotly figures
         """
         graphs = self._readGraphs()
+        if not interactive:
+            return finishFigure(self._drawGraphs(graphs), oFile, show)
 
-        if interactive:
-            import plotly.graph_objects as go
+        figures = [finishInteractive(self._interactiveGraph(*graph, f'Frequent Subgraph {i}'),
+                                     None if oFile is None else namedPath(oFile, i), show)
+                   for i, graph in enumerate(graphs, start=1)]
+        return None if show else figures
 
-            for i, (graph, vertex_labels, edge_labels) in enumerate(graphs, start=1):
-                positions = nx.spring_layout(graph, seed=42)
-                fig = go.Figure()
-                edge_x, edge_y = [], []
-                mid_x, mid_y, labels = [], [], []
-                for (u, v), label in edge_labels.items():
-                    x0, y0 = positions[u]
-                    x1, y1 = positions[v]
-                    edge_x.extend([x0, x1, None])
-                    edge_y.extend([y0, y1, None])
-                    mid_x.append((x0 + x1) / 2)
-                    mid_y.append((y0 + y1) / 2)
-                    labels.append(label)
-                fig.add_scatter(x=edge_x, y=edge_y, mode='lines', hoverinfo='skip')
-                fig.add_scatter(x=mid_x, y=mid_y, mode='text', text=labels,
-                                hovertemplate='Edge: %{text}<extra></extra>')
-                fig.add_scatter(x=[positions[v][0] for v in graph],
-                                y=[positions[v][1] for v in graph], customdata=list(graph),
-                                text=[vertex_labels.get(v, str(v)) for v in graph],
-                                mode='markers+text', textposition='top center',
-                                hovertemplate='Vertex %{customdata}: %{text}<extra></extra>')
-                fig.update_layout(title=f'Frequent Subgraph {i}', showlegend=False)
-                fig.update_xaxes(visible=False)
-                fig.update_yaxes(visible=False, scaleanchor='x')
-                fig.show()
-            return
-
-        n_rows = int(len(graphs) ** 0.5)
-        n_cols = (len(graphs) // n_rows) + (len(graphs) % n_rows > 0)
-
-        plt.figure(figsize=(n_cols * 4, n_rows * 4))
-
-        for i, (graph, vertex_labels, edge_labels) in enumerate(graphs):
-            ax = plt.subplot(n_rows, n_cols, i + 1)
-            pos = nx.spring_layout(graph)
-            nx.draw(graph, pos, labels=vertex_labels, ax=ax, with_labels=True, node_color='lightblue',
-                    node_size=500, font_size=10, font_weight='bold')
-            nx.draw_networkx_edge_labels(graph, pos, edge_labels=edge_labels, ax=ax, font_color='black')
-            ax.set_title(f"Frequent Subgraph {i + 1}")
-
-        plt.tight_layout()
-        plt.show()
-    
-    def savefig(self,path):
+    def savefig(self, path):
         """Draw all graphs of the file in a grid of matplotlib subplots and save the figure.
 
         Parameters
         ----------
         path : str
-            Name of the output file; its extension selects the image format.
+            Name of the output file; its extension selects the image format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        graphs = self._readGraphs()
-
-        n_rows = int(len(graphs) ** 0.5)
-        n_cols = (len(graphs) // n_rows) + (len(graphs) % n_rows > 0)
-
-        plt.figure(figsize=(n_cols * 4, n_rows * 4))
-
-        for i, (graph, vertex_labels, edge_labels) in enumerate(graphs):
-            ax = plt.subplot(n_rows, n_cols, i + 1)
-            pos = nx.spring_layout(graph)
-            nx.draw(graph, pos, labels=vertex_labels, ax=ax, with_labels=True, node_color='lightblue',
-                    node_size=500, font_size=10, font_weight='bold')
-            nx.draw_networkx_edge_labels(graph, pos, edge_labels=edge_labels, ax=ax, font_color='black')
-            ax.set_title(f"Frequent Subgraph {i + 1}")
-
-        plt.tight_layout()
-        plt.savefig(path)
+        finishFigure(self._drawGraphs(self._readGraphs()), path, show=False)

@@ -8,7 +8,7 @@
 |---|---|
 | nowhere, you work without a model | nothing |
 | on your computer | nothing |
-| at a service (Claude, OpenAI, Gemini, ...) | your messages and saved notes, names and statistics of your datasets, outcomes of runs, and the patterns that the model reads |
+| at a service (Claude, OpenAI, Gemini, ...) | your messages and saved notes, the description of the section of the chat, names and statistics of your datasets, outcomes of runs, and the patterns that the model reads |
 
 PAMI asks once for each service before it sends anything, and you can withdraw the permission under **Language models**. With `PAMI.agent`, only your request and summary numbers are sent, such as how many patterns a trial returns and how often some of them occur, but not which items they have. For a [company database](database.md), the names and types of the columns, the keys and the numbers of rows are sent as well, after a question of their own, but no row. If you ask it to explain patterns, it asks a second time, since the model then reads these patterns and what your documents say about their items.
 

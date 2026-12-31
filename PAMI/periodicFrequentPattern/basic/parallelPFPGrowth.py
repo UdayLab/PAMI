@@ -758,6 +758,8 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
 
 
 if __name__ == "__main__":
+    # Spark cannot send the class of the module __main__ to its workers
+    from PAMI.periodicFrequentPattern.basic.parallelPFPGrowth import parallelPFPGrowth
     _ap = str()
     if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
         if len(_ab._sys.argv) == 7:

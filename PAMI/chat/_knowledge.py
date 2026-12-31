@@ -6,6 +6,7 @@ is written. A lookup on the web sends names of items to Wikipedia and therefore 
 a run does; the language model can only propose it.
 """
 
+import re
 import tempfile
 from pathlib import Path
 
@@ -135,6 +136,34 @@ def about(chat, run, numbers=None, items=None, k=6):
     elif not answer["items"] and not answer["passages"]:
         answer["note"] = "The documents name none of these items. Try search_documents with other words, or propose_lookup."
     return answer
+
+
+def mentioned(chat, text, most=20):
+    """What the user's files say about the items that a message names, or whose patterns it names by number, such as
+    ``No. 3, 7 of R1``: a note for the language model, which then need not look for them, or an empty text."""
+    runs = [run for run in chat.data["runs"] if run["status"] == "ok" and run.get("patterns")]
+    if not runs or not _teaching.items(chat, "documents"):
+        return ""
+    named = {match.upper() for match in re.findall(r"\bR\d+\b", text, re.I)}
+    runs = [run for run in runs if run["id"] in named] or runs[-1:]
+    words, lines = _spaced(text), {}
+    for run in runs[-3:]:
+        held, known = _mining.searchable(chat, run), knowledge(chat, run)
+        numbers = {int(number) for listed in re.findall(rf"\bNo\.?\s*(\d+(?:(?:\s*,\s*|\s+and\s+)\d+)*) of {run['id']}\b", text, re.I)
+                   for number in re.findall(r"\d+", listed)}
+        items = {item for number in numbers if 1 <= number <= len(held.sets) for item in held.sets[number - 1]}
+        # a number in a sentence is seldom the name of an item
+        items |= {item for item in held.vocabulary if not item.isdigit() and len(item) > 1 and f" {_spaced(item).strip()} " in words}
+        for item in sorted(items):
+            if item in known.meanings and item not in lines and len(lines) < most:
+                found = known.about([item], 0)["items"][item]
+                lines[item] = f"{item}: {found['meaning'][:300]} ({found['document']}, {found['place']})"
+    return "The user's files describe the items of this message: " + " | ".join(lines.values()) if lines else ""
+
+
+def _spaced(text):
+    """A text in which every item stands between spaces, also at a comma or at the end of a sentence."""
+    return " " + " ".join(re.sub(r"[,;:!?()\[\]{}\"'`*]|\.(?=\s|$)", " ", text).split()) + " "
 
 
 def topItems(chat, run, count=20):

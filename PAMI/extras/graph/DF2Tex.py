@@ -21,6 +21,7 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 import pandas as pd
+from PAMI.extras.graph._style import LATEX_COLORS, latexText
 
 class DF2Tex:
     r"""LaTeX (pgfplots) line graph of the results of experiments stored in a data frame.
@@ -43,7 +44,7 @@ class DF2Tex:
     The code is a pgfplots ``axis`` environment, which is placed inside a ``tikzpicture`` environment of a
     LaTeX document that loads the ``pgfplots`` package. Every distinct value of the algorithm column becomes one
     ``\addplot`` with its coordinates :math:`(x, y)` in the order of the rows and an ``\addlegendentry``; the colours
-    red, blue, green, black and yellow are used in turn. ``xmin`` and ``xmax`` are the minimum and maximum of the
+    red, blue, green, black and orange are used in turn. ``xmin`` and ``xmax`` are the minimum and maximum of the
     x column. When no algorithm column is given, the first column of the data frame is used.
 
     Examples
@@ -118,10 +119,10 @@ class DF2Tex:
         yaxisValues = result[yColumn].values
         algo = result[algorithmColumn].values if algorithmColumn else result.iloc[:, 0].values
         xLabel = titles[0]
-        colors = ['red', 'blue', 'green', 'black', 'yellow']
+        colors = LATEX_COLORS
         latexCode = ""
-        latexCode += "\\begin{axis}[\n\txlabel={\\Huge{" + xLabel + "}},"
-        latexCode += "\n\tylabel={\\Huge{" + titles[1] + "}},"
+        latexCode += "\\begin{axis}[\n\txlabel={\\Huge{" + latexText(xLabel) + "}},"
+        latexCode += "\n\tylabel={\\Huge{" + latexText(titles[1]) + "}},"
         latexCode += "\n\txmin=" + str(min(xaxisValues)) + ", xmax=" + str(max(xaxisValues)) + ",]\n"
 
         for num, legend in enumerate(legendary):
@@ -130,7 +131,7 @@ class DF2Tex:
             for x, y, a in zip(xaxisValues, yaxisValues, algo):
                 if legend == a:
                     latexCode += f"({x},{y})\n"
-            latexCode += "\t};   \\addlegendentry{" + str(legend) + "}\n"
+            latexCode += "\t};   \\addlegendentry{" + latexText(legend) + "}\n"
         latexCode += "\\end{axis}"
         self.latexCode = latexCode
 

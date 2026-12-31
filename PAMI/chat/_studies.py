@@ -215,6 +215,7 @@ def explain(chat, run, number=None, rows=False, items=None):
               "measures": dict(zip(names, map(_round, verdict.values))) if verdict else {},
               "thresholds": {name: _round(value) for name, value in model.t.items()
                              if isinstance(value, (int, float)) and not isinstance(value, bool)},
+              **({"note": means} if (means := _mining.supportMeans(run["parameters"])) else {}),
               "transactions": model.size, "transactionsWithPattern": len(cover), "share": round(share, 6),
               "transactionsWithItem": alone}
     if len(items) > 1 and cover:

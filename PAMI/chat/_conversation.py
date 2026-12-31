@@ -5,7 +5,7 @@ import queue
 import threading
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
-from PAMI.chat import _intent, _knowledge, _mining, _request, _studies, _teaching, _tools
+from PAMI.chat import _intent, _knowledge, _mining, _request, _sections, _studies, _teaching, _tools
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import newId, notes as remembered, now
 
@@ -175,6 +175,7 @@ def answer(chat, models, text):
     """
     choice = chat.data["model"] or {}
     provider = models.provider(choice.get("connection"))
+    _sections.sync(chat)
     documents = _teaching.documentNames(chat)
     if not models.allowed(choice["connection"], bool(documents)):
         raise PermissionNeeded(provider.address, documents)
@@ -230,13 +231,14 @@ def _turn(chat, provider, model, text, allowed):
         chat.data["notes"] = []
         content = "".join(f"[PAMI note: {note}]\n" for note in kept + notes) + (
             "\n" if kept or notes else "") + text
-        messages.append({"role": "user", "content": content, "shown": text, "time": now()})
+        messages.append({"role": "user", "content": content, "shown": text, "told": kept + notes, "time": now()})
         if chat.data["title"] == "New chat":
             line = " ".join(text.split())
             chat.data["title"] = line[:_TITLE] + ("..." if len(line) > _TITLE else "")
         chat.save()
     written, silent = [], False
     try:
+        _addMeanings(chat, text, start)
         intent = yield from _understood(chat, provider, model, text, start, allowed)
         for round_ in range(_ROUNDS + 1):
             written, reply = [], None
@@ -320,6 +322,20 @@ def _turn(chat, provider, model, text, allowed):
         _takeBack(chat, start, notes)
         message = str(error) if isinstance(error, ChatError) else f"{type(error).__name__}: {error}"
         yield {"type": "error", "text": message[:600]}
+
+
+def _addMeanings(chat, text, start):
+    """Put what the user's files say about the items of a message before it, so that no answer depends on whether the
+    model looks them up. The answer does not depend on this note."""
+    try:
+        note = _knowledge.mentioned(chat, text)
+    except Exception:                                                  # noqa: BLE001
+        return
+    if note:
+        with chat.lock:
+            message = chat.data["messages"][start]
+            message["content"] = f"[PAMI note: {note}]\n" + ("" if message["content"].startswith("[PAMI note") else "\n") + message["content"]
+            chat.save()
 
 
 def _asker(chat, provider, model, allowed):
@@ -416,6 +432,35 @@ def _checked(chat, start):
                 chat.data["notes"].append("A check of your last answer found: " + outcome["text"] + ". Correct them.")
             chat.save()
         yield {"type": "check", **outcome}
+
+
+def rewind(chat, position):
+    """Take back a message of the user and everything after it, so that it can be sent again or changed.
+
+    Runs that have been started, datasets and documents stay. Returns the text of the message.
+
+    Raises
+    ------
+    ValueError
+        If there is no message of the user at this position, or if an earlier version of PAMI has written the chat.
+    """
+    with chat.lock:
+        messages = chat.data["messages"]
+        if type(position) is not int or not 0 <= position < len(messages) or messages[position]["role"] != "user":
+            raise ValueError("there is no message of yours at this place")
+        later = [message for message in messages[position:] if message["role"] == "user"]
+        if any("told" not in message for message in later):
+            raise ValueError("this message was sent with an earlier version of PAMI and cannot be changed; copy it instead")
+        text = later[0]["shown"]
+        chat.data.pop("stated", None)                                  # the conditions are read again with the new text
+        learnt = {kind: list(chat.data.get(kind) or ()) for kind in ("lessons", "quizzes")}
+        _takeBack(chat, position, [note for message in later for note in message["told"]])
+        chat.data.update(learnt)                                       # the answers of the user in a quiz are not lost
+        for kind in ("runs", "studies", "lessons", "quizzes", "lookups", "documents"):
+            for item in chat.data.get(kind) or ():
+                item["position"] = min(item.get("position", 0), position)
+        chat.save()
+    return text
 
 
 def _takeBack(chat, start, notes):

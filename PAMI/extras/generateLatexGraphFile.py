@@ -20,6 +20,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import pandas as pd
+from PAMI.extras.graph._style import LATEX_COLORS, latexText
 
 class generateLatexGraphFile:
     """Placeholder class of the module; the conversion is done by :func:`generateLatexCode`.
@@ -57,7 +58,7 @@ def generateLatexCode(result: pd.DataFrame) -> None:
 
     Notes
     -----
-    The algorithms are drawn in the colours red, blue, green, black and yellow; from the sixth algorithm on the colours
+    The algorithms are drawn in the colours red, blue, green, black and orange; from the sixth algorithm on the colours
     are reused in the same order.
 
     Examples
@@ -100,22 +101,22 @@ def generateLatexCode(result: pd.DataFrame) -> None:
     titles.remove("algorithm")
     for i in range(0, len(titles)):
         legendary = pd.unique(result[['algorithm']].values.ravel())
-        color = ['red', 'blue', 'green', 'black', 'yellow']
+        color = LATEX_COLORS
         xaxis = result["minsup"].values.tolist()
         yaxis = result[titles[i]].values.tolist()
         algo = result["algorithm"].values.tolist()
         x_label = "minsup"
         filename = titles[i]
         with open(filename + "Latexfile.tex", "w") as latexwriter:
-            latexwriter.write("\\begin{axis}[\n\txlabel={\\Huge{" + x_label + "}},")
-            latexwriter.write("\n\tylabel={\\Huge{" + titles[i] + "}},")
+            latexwriter.write("\\begin{axis}[\n\txlabel={\\Huge{" + latexText(x_label) + "}},")
+            latexwriter.write("\n\tylabel={\\Huge{" + latexText(titles[i]) + "}},")
             latexwriter.write("\n\txmin=" + str(min(xaxis)) + ", xmax=" + str(max(xaxis)) + ",]")
             for num in range(0, len(legendary)):
                 latexwriter.write("\n\\addplot+  [" + color[num % len(color)] + "]\n\tcoordinates {\n")
                 for num2 in range(0, len(xaxis)):
                     if legendary[num] == algo[num2]:
                         latexwriter.write("(" + str(xaxis[num2]) + "," + str(yaxis[num2]) + ")\n")
-                latexwriter.write("\t};   \\addlegendentry{" + str(legendary[num]) + "}\n")
+                latexwriter.write("\t};   \\addlegendentry{" + latexText(legendary[num]) + "}\n")
             latexwriter.write("\\end{axis}")
     print("Latex files generated successfully")
     #data1 = pd.DataFrame(data)

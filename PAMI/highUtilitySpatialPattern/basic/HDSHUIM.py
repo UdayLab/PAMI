@@ -366,7 +366,7 @@ class HDSHUIM(_ab._utilityPatterns):
         :rtype: tuple
         """
         try:
-            return 0, int(item), ''
+            return 0, int(item), str(item)                      # 2 and 02 are two items
         except (TypeError, ValueError):
             return 1, 0, str(item)
 
@@ -759,12 +759,13 @@ class HDSHUIM(_ab._utilityPatterns):
 
 
 if __name__ == "__main__":
+    from PAMI._thresholds import argumentNumber as _number
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:  # to  include a user specified separator
-            _ap = HDSHUIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = HDSHUIM(_ab._sys.argv[1], _ab._sys.argv[3], _number(_ab._sys.argv[4]), _ab._sys.argv[5])
         if len(_ab._sys.argv) == 5:  # to consider "\t" as a separator
-            _ap = HDSHUIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]))
+            _ap = HDSHUIM(_ab._sys.argv[1], _ab._sys.argv[3], _number(_ab._sys.argv[4]))
         _ap.mine()
         print("Total number of Spatial High-Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

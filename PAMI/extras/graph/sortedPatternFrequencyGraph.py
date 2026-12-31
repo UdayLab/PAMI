@@ -22,8 +22,11 @@ Copyright (C)  2021 Rage Uday Kiran
 
 import importlib
 import plotly.graph_objects as go
+from PAMI.extras.graph._style import PALETTE, finishInteractive, plotlyTemplate
 
-def generateSortedPatternFrequencyGraph(inputFile, sep="\t", algorithm="Apriori", minSupList=None):
+
+def generateSortedPatternFrequencyGraph(inputFile, sep="\t", algorithm="Apriori", minSupList=None, *, title=None,
+                                        width=None, height=None, oFile=None, show=True):
     r"""Mine frequent patterns and plot their supports in decreasing order.
 
     The function mines a transactional database with a frequent-pattern miner of
@@ -42,10 +45,19 @@ def generateSortedPatternFrequencyGraph(inputFile, sep="\t", algorithm="Apriori"
         imported from the module of the same name and called as ``algorithm(inputFile, minSup, sep)``.
     minSupList : list of int or float, or None, default=None
         Minimum supports, in the units that the miner accepts; None means ``[100]``. Only the first five are used.
+    title : str or None, default=None
+        Title of the graph.
+    width, height : int or None, default=None
+        Size of the figure, in pixels; None adapts it to the page.
+    oFile : str or None, default=None
+        If given, the graph is also saved to this file: ``.html``, or png, svg or pdf, for which plotly needs the package
+        kaleido.
+    show : bool, default=True
+        If False, the graph is not shown but returned.
 
     Returns
     -------
-    None
+    None, or plotly.graph_objects.Figure if ``show`` is False
 
     See Also
     --------
@@ -54,7 +66,8 @@ def generateSortedPatternFrequencyGraph(inputFile, sep="\t", algorithm="Apriori"
     Notes
     -----
     An error while importing the miner, or while mining at one minSup, is printed and that miner or minSup is
-    skipped. The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser.
+    skipped. The patterns found at a high minSup are the first ones found at a low minSup, so the lines lie on each
+    other; the line of a longer list is drawn wider and behind, and every line stays visible. The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser.
 
     Examples
     --------
@@ -89,13 +102,9 @@ def generateSortedPatternFrequencyGraph(inputFile, sep="\t", algorithm="Apriori"
         print("Error importing algorithm:", e)
         return
 
-    #Prepare Plotly figure
-    fig = go.Figure()
+    lines = []       # (minSup, labels of the patterns, supports), one per minSup
 
-    #Use different colors for multiple minsups
-    colors = ["blue", "red", "green", "orange", "yellow"]
-
-    for idx, minSup in enumerate(minSupList):
+    for minSup in minSupList:
         try:
             print(f"Mining frequent patterns with minSup = {minSup}...")
             obj = AlgoClass(inputFile, minSup, sep)
@@ -112,67 +121,35 @@ def generateSortedPatternFrequencyGraph(inputFile, sep="\t", algorithm="Apriori"
         #Sort patterns by support count (descending order)
         sorted_patterns = sorted(patterns.items(), key=lambda x: x[1], reverse=True)
         pattern_labels = [
-            "{" + ", ".join(p) + "}" if isinstance(p, (list, tuple, set)) else str(p)
+            "{" + ", ".join(map(str, p)) + "}" if isinstance(p, (list, tuple, set)) else "{" + ", ".join(str(p).split(sep)) + "}"
             for p, _ in sorted_patterns
         ]
         supports = [v for _, v in sorted_patterns]
 
-        fig.add_trace(go.Scatter(
-            x=list(range(1, len(patterns) + 1)),
-            y=supports,
-            mode="lines+markers",
-            line=dict(color=colors[idx % len(colors)], width=2),
-            marker=dict(size=5, color=colors[idx % len(colors)]),
-            name=f"minSup = {minSup}",
+        lines.append((minSup, pattern_labels, supports))
+
+    figure = go.Figure()
+    for depth, (number, (minSup, labels, supports)) in enumerate(
+            sorted(enumerate(lines), key=lambda entry: len(entry[1][2]), reverse=True)):
+        figure.add_trace(go.Scatter(
+            x=list(range(1, len(supports) + 1)), y=supports, text=labels, name=f"minSup = {minSup}",
+            mode="lines" if len(supports) > 1 else "markers", legendrank=1000 + number,
+            line=dict(color=PALETTE[number], width=2 + 2 * (len(lines) - 1 - depth)),
+            marker=dict(size=8, color=PALETTE[number]),
             hovertemplate=(
                 "<b>Rank:</b> %{x}<br>"
                 f"<b>MinSup:</b> {minSup}<br>"
                 "<b>Pattern:</b> %{text}<br>"
                 "<b>Support Count:</b> %{y}<extra></extra>"
-            ),
-            text=pattern_labels
-        ))
+            )))
+    figure.update_layout(
+        title=f"Supports of the frequent patterns in decreasing order ({algorithm})" if title is None else title,
+        xaxis=dict(title="Pattern rank (by decreasing support)", showspikes=True),
+        yaxis=dict(title="Support (number of transactions)", showspikes=True, rangemode="tozero"),
+        hovermode="closest", legend_title="Minimum support", showlegend=True, width=width, height=height,
+        template=plotlyTemplate())
+    return finishInteractive(figure, oFile, show)
 
-    fig.update_layout(
-        title=f"Sorted Pattern Frequency Graph ({algorithm})",
-        xaxis=dict(
-            title="Pattern Rank (sorted by support count)",
-            showspikes=True,
-            showline=True,
-            mirror=True,
-            linewidth=2,
-            linecolor="black",
-            ticks="outside",
-            tickwidth=1.5,
-            tickcolor="black",
-            tickfont=dict(size=12, color="black")
-        ),
-        yaxis=dict(
-            title="Support Count",
-            showspikes=True,
-            showline=True,
-            mirror=True,
-            linewidth=2,
-            linecolor="black",
-            ticks="outside",
-            tickwidth=1.5,
-            tickcolor="black",
-            tickfont=dict(size=12, color="black")
-        ),
-        hovermode="closest",
-        hoverlabel=dict(bgcolor="white", font=dict(size=12, color="black")),
-        legend=dict(
-            x=1.05, y=1,
-            bgcolor="rgba(255,255,255,0.8)",
-            bordercolor="gray",
-            title="Minimum Supports"
-        ),
-        margin=dict(r=160, t=60, l=70, b=60),
-        template="plotly_white",
-        font=dict(size=13)
-    )
-
-    fig.show()
 
 if __name__ == "__main__":
     inputFile = "Transactional_T10I4D100K.csv"

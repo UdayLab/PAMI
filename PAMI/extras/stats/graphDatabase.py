@@ -3,8 +3,8 @@
 The statistics are computed by the class :class:`graphDatabase`.
 """
 
-import networkx as nx
-import matplotlib.pyplot as plt
+from PAMI.extras.graph._style import (PALETTE, countBins, figureStyle, finishFigure, finishInteractive, integerTicks,
+                                      plotlyTemplate, styleAxes)
 
 
 def _label(text):
@@ -157,64 +157,68 @@ class graphDatabase:
         print(f'total_unique_vertex_labels: {total_unique_vertex_labels}')
         print(f'total_unique_edge_labels: {total_unique_edge_labels}')
 
-    def plotNodeDistribution(self, *, interactive=False):
+    def plotNodeDistribution(self, *, interactive=False, oFile=None, show=True):
         """Plot the histogram of the number of vertices per graph.
 
         Parameters
         ----------
         interactive : bool, default=False
             If True, draw a plotly histogram with hover and zoom; otherwise a matplotlib histogram.
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file: png, svg or pdf, or html for an interactive graph.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or the matplotlib or plotly figure if ``show`` is False
         """
-        if interactive:
-            import plotly.express as px
+        return self._plotDistribution(self.nodes_per_graph, 'vertices', interactive, oFile, show)
 
-            counts = self.nodes_per_graph
-            px.histogram(x=counts, nbins=max(20, len(set(counts))),
-                         labels={'x': 'Number of nodes'},
-                         title='Distribution of nodes per graph').show()
-            return
-        
-        plt.figure(figsize=(6, 4))
-        plt.hist(self.nodes_per_graph, bins=max(20, len(set(self.nodes_per_graph))), edgecolor='black')
-        plt.title('Distribution of Nodes per Graph')
-        plt.xlabel('Number of Nodes')
-        plt.ylabel('Frequency')
-        plt.tight_layout()
-        plt.show()
-
-    def plotEdgeDistribution(self, *, interactive=False):
+    def plotEdgeDistribution(self, *, interactive=False, oFile=None, show=True):
         """Plot the histogram of the number of edges per graph.
 
         Parameters
         ----------
         interactive : bool, default=False
             If True, draw a plotly histogram with hover and zoom; otherwise a matplotlib histogram.
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file: png, svg or pdf, or html for an interactive graph.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or the matplotlib or plotly figure if ``show`` is False
         """
-        if interactive:
-            import plotly.express as px
+        return self._plotDistribution(self.edges_per_graph, 'edges', interactive, oFile, show)
 
-            counts = self.edges_per_graph
-            px.histogram(x=counts, nbins=max(20, len(set(counts))),
-                         labels={'x': 'Number of edges'},
-                         title='Distribution of edges per graph').show()
-            return
-        
-        plt.figure(figsize=(6, 4))
-        plt.hist(self.edges_per_graph, bins=max(20, len(set(self.edges_per_graph))), edgecolor='black')
-        plt.title('Distribution of Edges per Graph')
-        plt.xlabel('Number of Edges')
-        plt.ylabel('Frequency')
-        plt.tight_layout()
-        plt.show()
-        
+    @staticmethod
+    def _plotDistribution(counts, name, interactive, oFile, show):
+        """Draw the histogram of the numbers of vertices or edges; every bar is centred on the numbers it counts."""
+        title, xlabel, ylabel = f'Distribution of {name} per graph', f'Number of {name}', 'Number of graphs'
+        first, last, width = countBins(counts) if counts else (0, 1, 1)
+        if interactive:
+            import plotly.graph_objects as go
+
+            figure = go.Figure(go.Histogram(
+                x=counts, xbins=dict(start=first, end=last, size=width), marker_line=dict(color='white', width=1),
+                hovertemplate=xlabel + ': %{x}<br>' + ylabel + ': %{y}<extra></extra>'))
+            figure.update_layout(title=title, xaxis_title=xlabel, yaxis_title=ylabel, template=plotlyTemplate())
+            return finishInteractive(figure, oFile, show)
+
+        with figureStyle() as plt:
+            figure, axes = plt.subplots(figsize=(6.5, 4.2), layout='constrained')
+            edges = [first + width * k for k in range(round((last - first) / width) + 1)]
+            axes.hist(counts, bins=edges, color=PALETTE[0], edgecolor='white', linewidth=1)
+            axes.set_title(title)
+            axes.set_xlabel(xlabel)
+            axes.set_ylabel(ylabel)
+            integerTicks(axes.xaxis)
+            integerTicks(axes.yaxis)
+            styleAxes(axes)
+            return finishFigure(figure, oFile, show)
+
 
 if __name__ == '__main__':
     import sys
