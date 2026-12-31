@@ -15,6 +15,7 @@ the run, how the request was understood.
 
 import json
 import re
+from fractions import Fraction
 
 from PAMI._families import FAMILIES
 from PAMI.agent import _conditions, _execute
@@ -89,6 +90,21 @@ def _values(text):
         value = float(re.sub(r"[,_']", "", match[0]))
         values |= {value, round(value / 100, 12)}
     return values
+
+
+_PERCENT = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:%|per\s?cent\b)", re.I)
+
+
+def asStated(parameters, request, transactions):
+    """The thresholds with the percentage of the user in minSup, if the model has multiplied it by the number of
+    transactions: 30 for "15 percent" of 200 transactions is 0.15 again. The report then shows what the user has said, and
+    a rounded product, such as 30 for 15 percent of 201 transactions, lets no pattern below the percentage through."""
+    count = parameters.get("minSup")
+    if type(count) is not int or not transactions or count in _values(request):
+        return parameters
+    shares = {Fraction(stated) / 100 for stated in _PERCENT.findall(request)}
+    fitting = [share for share in shares if 0 < share < 1 and abs(share * transactions - count) < 1]
+    return dict(parameters, minSup=float(fitting[0])) if len(fitting) == 1 else parameters
 
 
 def number(value):

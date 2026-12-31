@@ -206,3 +206,15 @@ def test_the_family_with_exactly_these_thresholds_is_named():
     wrong = dict(family="highUtilityPattern", output="all", parameters={"minSup": 40, "minUtil": 700})
     assert "there is highUtilityFrequentPattern" in _understand.problems(wrong)[0]
     assert '"top" of "conditions"' in _understand.problems(dict(wrong, output="topk"))[0]
+
+
+@pytest.mark.parametrize("count,request_,size,expected", [
+    (30, "in at least 15 percent of the transactions", 200, 0.15), (30, "in 15% of the receipts", 201, 0.15),
+    (31, "in 15 % of the receipts", 201, 0.15), (25, "in 12.5 per cent of them", 200, 0.125),
+    (30, "in 30 receipts, 15 percent of all", 200, 30),                 # the user has stated the count as well
+    (40, "in at least 15 percent of the transactions", 200, 40), (2, "in 2% of the rows", 100, 2),
+    (0.15, "in 15 percent", 200, 0.15), (30, "in 15 percent", None, 30), (3, "in 10% and 11% of the rows", 28, 3)])
+def test_a_percentage_that_the_model_has_multiplied_is_kept_as_stated(count, request_, size, expected):
+    kept = _understand.asStated({"minSup": count, "maxPer": 4}, request_, size)
+    assert kept == {"minSup": expected, "maxPer": 4} and type(kept["minSup"]) is type(expected)
+    assert _understand.unused(spec("frequentPattern", **kept), request_) == [] or count in (40, 30, 3)
