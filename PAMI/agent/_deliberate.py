@@ -280,7 +280,14 @@ def traceSchema(spec):
 
 
 def trace(ask, spec, record=None):
-    """The words of the request that have no place in ``spec``, according to the model; None if it gives no answer.
+    """The words of the request that have no place in ``spec``, according to the model; None if it gives no answer."""
+    rows = traceRows(ask, spec, record)
+    return None if rows is None else [row["quote"] for row in rows if row["place"] == "nowhere"]
+
+
+def traceRows(ask, spec, record=None):
+    """``[{"quote", "place"}]``: every condition of the request with the place of ``spec`` that expresses it, according to
+    the model; None if it gives no answer.
 
     ``ask(text, schema) -> dict`` asks in a new conversation that begins with the request.
     """
@@ -300,7 +307,7 @@ def trace(ask, spec, record=None):
         return None
     if record:
         record(answer)
-    return [item["quote"] for item in answer.get("conditions") or [] if item["place"] == "nowhere"]
+    return list(answer.get("conditions") or [])
 
 
 # ---- the nearest other definition

@@ -142,3 +142,12 @@ def pytest_sessionfinish(session, exitstatus):
         for line in bad:
             print("  " + line)
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.fixture(autouse=True)
+def withoutIntent(monkeypatch):
+    """The scripted models of the tests have no replies for the intent step of the chat, which test_chat_intent.py tests."""
+    try:
+        monkeypatch.setattr("PAMI.chat._intent.ENABLED", False)
+    except ImportError:                                                # a miner is tested without the packages of the chat
+        pass

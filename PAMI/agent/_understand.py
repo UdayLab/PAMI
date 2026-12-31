@@ -21,6 +21,8 @@ from PAMI.agent import _conditions, _execute
 from PAMI.agent._registry import compatible, registry
 
 CORRECTIONS = 2
+#: Between a request and what the user corrects after reading how it was understood (:mod:`PAMI.agent._intent`).
+CORRECTION = "\n\nThe user has read how this request was understood and corrects it. The correction prevails: "
 OUTPUTS = {
     "all": "every pattern that satisfies the thresholds",
     "closed": "only patterns without a larger pattern of the same support: nothing is lost, since every other "
@@ -232,6 +234,9 @@ def unstated(spec, request):
 def unused(spec, request):
     """The numbers of the request that the specification does not hold. This, too, is a question to the model, since a number
     may belong to a remark; 0 and 1 are left out."""
+    _, corrected, later = request.partition(CORRECTION)
+    if corrected and _NUMBER.search(later):              # its numbers may replace those of the request
+        request = later
     held = " ".join(str(value) for part in (spec["parameters"], spec.get("conditions") or {}, spec.get("goal") or {},
                                             {"alpha": spec.get("alpha")}) for value in part.values())
     known = {float(number) for number in re.findall(r"\d+(?:\.\d+)?(?:e-?\d+)?", held)}

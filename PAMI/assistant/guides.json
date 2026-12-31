@@ -1,0 +1,792 @@
+[
+{
+"source": "guide:databases",
+"section": "Databases",
+"text": "Every miner of PAMI reads one kind of database. This page defines each kind, gives the format of one line of its\ntext file, and states the rules that a file must follow. The same database can also be given as a\n:class:`pandas.DataFrame` or as a parquet, feather, json, jsonl or Excel file, whose columns are listed in\n:ref:`databases-columns`.\n\n.. figure:: ../images/databases.jpg\n   :width: 100%\n   :alt: One line of each kind of database\n\n   One line of each kind of database. The separator of the values is a tab by default and is set with the ``sep``\n   parameter of the miner; ``:`` separates the sections of a line."
+},
+{
+"source": "guide:databases",
+"section": "General rules",
+"text": "* A database is a text file that holds one record, such as a transaction, per line, and whose format is detected\n  from the extension of the file name (csv, tsv, txt, parquet, feather, json, jsonl or xlsx), so that a file with any\n  other extension is read as text; the input can also be the URL of a file.\n* The values of a line are separated by the separator, a tab by default, which is recommended because spatial items\n  such as ``Point(0 1)`` contain spaces and commas.\n* Items are strings or integers. The transaction identifier (tid) of a transaction is its position in the database,\n  that is, its line number, and it is therefore not stored in the file.\n* A text file has no header, except a binary matrix and a table of strings, whose first line names the columns.\n* An item must not contain the separator and, in a utility, fuzzy or uncertain database, no ``:``. Items are compared\n  character by character, so that ``Milk`` and ``milk`` are two items.\n* Quantitative databases (utility, fuzzy and uncertain) add sections separated by ``:``; the *i*-th value of a later\n  section belongs to the *i*-th item of the first section.\n\n.. _databases-transactions:"
+},
+{
+"source": "guide:databases",
+"section": "Empty transactions and repeated items",
+"text": "Every miner checks two rules at the start of ``mine()``.\n\n**A transaction without items is not a transaction.** A file may contain empty lines, for example to keep its lines in\nstep with time stamps or other data about the transactions. The miners skip these lines, do not count them in the size of\nthe database, so that a proportion such as ``minSup=0.1`` refers to the other transactions, and give a\n:class:`PAMI.EmptyTransactionWarning`. A line of a temporal database that holds only a timestamp, a row of a data frame\nwithout items and a row of zeros of a binary matrix are treated in the same way; such a timestamp has no influence on the\nperiodicity of a pattern.\n\nIf empty transactions should count, fill each of them with an imaginary item that does not occur in the database, such as\n``nothing``, and remove the patterns with this item from the result:\n\n.. code-block:: text\n\n   bread\tmilk\n   nothing\n   bread\tbutter\n\n**An item occurs at most once in a transaction.** Otherwise the miner raises a :class:`PAMI.RepeatedItemError`, which\nshows the numbers and the text of the first five such lines. The rule holds for transactional, temporal, geo-referenced,\nutility, fuzzy and uncertain databases. In a sequence, an item may occur again."
+},
+{
+"source": "guide:databases",
+"section": "Transactional database",
+"text": "A transactional database is a list of transactions, each a set of items.\n\n.. code-block:: text\n\n   item1<sep>item2<sep>...<sep>itemN\n\n.. code-block:: text\n\n   bread\tmilk\n   bread\tbutter\tmilk\n   bread\tbutter\n\n**Rules**\n\n* The order of the items in a line and the order of the lines do not matter.\n* Quantities are not part of the database; an item that was bought twice is written once."
+},
+{
+"source": "guide:databases",
+"section": "Temporal database",
+"text": "A temporal database is a list of transactions ordered by their timestamps, in which the first value of a line is the\ntimestamp. The gaps between consecutive timestamps may be uniform, as in a *regular* temporal database, or not, as in\nan *irregular* one, and several transactions may share a timestamp. Since a duration threshold such as maxPer is\nmeasured in the unit of the timestamps, the timestamps should be relative integers that start from 1 and increase,\nrather than absolute dates.\n\n.. code-block:: text\n\n   timestamp<sep>item1<sep>item2<sep>...<sep>itemN\n\n.. code-block:: text\n\n   1\tbread\tmilk\n   2\tbread\tbutter\tmilk\n   4\tbread\tbutter\n\n.. note::\n\n   Some vertical (ECLAT-like) algorithms assume that every transaction has a distinct timestamp; the page of each\n   algorithm states its assumptions.\n\n**Rules**\n\n* The first value of every line is an integer. Dates and decimal numbers raise a :class:`ValueError`.\n* The timestamps start at 1, since the first period of a pattern is counted from 0; a database that starts at 1001\n  gives every pattern a first period of at least 1001.\n* The times without a transaction are left out, and the gaps between the timestamps show them.\n* The lines are ordered by their timestamps.\n* The timestamp of a line without items is ignored."
+},
+{
+"source": "guide:databases",
+"section": "Utility database",
+"text": "In a utility database each item of a transaction carries a utility, such as the profit of the quantity sold. The\nexternal utility of an item (its unit price) is constant, whereas its internal utility (the quantity) varies between\ntransactions; the utility of an item in a transaction is their product. A line lists the items, the sum of their\nutilities, and the utility of each item. A utility temporal database begins each line with a timestamp.\n\n.. code-block:: text\n\n   item1<sep>...<sep>itemN:utilitySum:utility1<sep>...<sep>utilityN\n   timestamp<sep>item1<sep>...<sep>itemN:utilitySum:utility1<sep>...<sep>utilityN\n\n.. code-block:: text\n\n   bread\tjam\tbutter:45:10\t20\t15\n   bat\tball:110:100\t10\n\n**Rules**\n\n* A line has as many utilities as items, in the same order, and the utility sum is the sum of these utilities.\n* The utilities are non-negative integers. EFIM, HMiner, HUFIM, SHUFIM and RHUIM raise a :class:`ValueError` for a\n  fraction, so that money is expressed in its smallest unit, such as cents.\n* If a transaction lists an item twice, the item is written once with the sum of its utilities."
+},
+{
+"source": "guide:databases",
+"section": "Fuzzy database",
+"text": "A fuzzy database is derived from a quantitative database by fuzzy membership functions: each quantity of an item is\nmapped to a membership degree in [0, 1] for each fuzzy region of the item, such as ``low`` or ``high``. A line lists\nthe fuzzy items and their membership degrees; a fuzzy temporal database begins each line with a timestamp. The\nprograms of :doc:`../api/extras` transform quantitative databases into fuzzy databases.\n\n.. code-block:: text\n\n   fuzzyItem1<sep>...<sep>fuzzyItemN:degree1<sep>...<sep>degreeN\n   timestamp<sep>fuzzyItem1<sep>...<sep>fuzzyItemN:degree1<sep>...<sep>degreeN\n\n.. code-block:: text\n\n   bread.High\tjam.Low\tbutter.High:0.6\t0.8\t0.8\n   bat.Low\tball.High:0.5\t0.6\n\n**Rules**\n\n* A line has as many degrees as items, in the same order.\n* A degree lies in [0, 1]. The miners do not check it, and a larger value makes the support of a pattern too large.\n* ``bread.High`` and ``bread.Low`` are different items and may occur in the same transaction."
+},
+{
+"source": "guide:databases",
+"section": "Uncertain database",
+"text": "In an uncertain database each occurrence of an item has an existential probability in [0, 1], and an item of\nprobability 0 does not occur, so that the miners drop it. A line lists the items and their probabilities, and an\nuncertain temporal database begins each line with a timestamp. CUFPTree and TUFP also read a line in which every\nitem carries its probability in parentheses, as in ``bread(0.9)<sep>jam(0.7)``.\n\n.. code-block:: text\n\n   item1<sep>...<sep>itemN:probability1<sep>...<sep>probabilityN\n   timestamp<sep>item1<sep>...<sep>itemN:probability1<sep>...<sep>probabilityN\n\n.. code-block:: text\n\n   bread\tjam\tbutter:0.9\t0.7\t0.1\n   bat\tball:1.0\t0.5\n\n**Rules**\n\n* A line has as many probabilities as items, in the same order; otherwise the miner raises a :class:`ValueError`.\n* A probability lies in [0, 1]. The miners do not check the upper limit, and a larger value makes the expected support of\n  a pattern too large."
+},
+{
+"source": "guide:databases",
+"section": "Georeferenced database and neighbourhood file",
+"text": "A georeferenced database is a transactional, temporal or utility database whose items are locations, such as the\nsensors of a network, written as well-known text (``Point(x y)``). Its format is that of the underlying database. The\ngeoreferenced miners also read a *neighbourhood file*, in which each line lists an item followed by its neighbours,\nand they only report patterns whose items are pairwise neighbours. The programs of :doc:`../api/extras` build a\nneighbourhood file from the coordinates of the items and a maximum distance.\n\n.. code-block:: text\n\n   1\tPoint(0 0)\tPoint(0 1)\tPoint(1 0)\n   2\tPoint(0 0)\tPoint(0 2)\tPoint(5 0)\n\n.. code-block:: text\n   :caption: Neighbourhood file\n\n   Point(0 0)\tPoint(0 1)\tPoint(1 0)\n   Point(0 1)\tPoint(0 0)\tPoint(0 2)\n\n**Rules**\n\n* Two items are neighbours only if each lists the other. A relation that only one of them lists is ignored.\n* An item is written in the same way in both files; ``Point(0 1)`` and ``Point(0.0 1.0)`` are different items.\n* An item does not list itself."
+},
+{
+"source": "guide:databases",
+"section": "Sequence database",
+"text": "A sequence is an ordered list of itemsets, and a sequence database holds one sequence per line, in which the items\nof an itemset are separated by the separator and two consecutive itemsets by the token ``-1``, the default value of\nthe parameter ``sepSeq`` of PrefixSpan, GSP, SPADE and SPAM; an end marker ``-2`` at the end of a line, as written by\nthe Sequential Pattern Mining Framework (SPMF), is ignored. PrefixSpan also reads the files of earlier versions, whose\nitemsets are separated by ``:``, but only when ``-1`` occurs in no line of the file, whereas GSP, SPADE and SPAM read\nsuch a ``:`` as an item. The page of each sequential miner gives its format.\n\n.. code-block:: text\n\n   a\tb\tc\td\t-1\ta\td\te\t-1\ta\te\tf\n   a\tb\tc\t-1\tb\td\te\t-1\tc\td\te\n\n**Rules**\n\n* ``-1`` ends an itemset and is not used as an item.\n* The order of the itemsets matters, whereas the order of the items of an itemset does not.\n* An item may occur in several itemsets of a sequence."
+},
+{
+"source": "guide:databases",
+"section": "Multiple time series",
+"text": "A binary multiple time series records, for each temporal window, the items and the timestamps at which they occur.\nThe first value of a line is the window identifier, followed by ``(item,timestamp)`` pairs.\n\n.. code-block:: text\n\n   1\t(a,1)\t(a,3)\t(b,2)\t(b,3)\t(c,2)\t(c,3)\n   2\t(a,1)\t(b,1)\t(b,2)\t(b,3)\t(c,1)"
+},
+{
+"source": "guide:databases",
+"section": "Graph database",
+"text": "A graph database lists graphs in the format of gSpan. A line ``t # 0`` starts graph 0, ``v 0 1`` is vertex 0 with label\n1, and ``e 0 1 5`` is an edge between the vertices 0 and 1 with label 5.\n\n.. code-block:: text\n\n   t # 0\n   v 0 1\n   v 1 2\n   e 0 1 5\n\n**Rules**\n\n* The values are separated by one space, and a label is a number or a word without spaces.\n* The vertices of a graph are numbered 0, 1, 2 and so on, and are listed before its edges.\n* Every edge is listed once, and two vertices share at most one edge."
+},
+{
+"source": "guide:databases",
+"section": "Weights and minimum item supports",
+"text": "The weighted miners read a second file with the weight of every item, and the miners with multiple minimum supports a\nsecond file with the minimum item support (MIS) of every item.\n\n.. code-block:: text\n\n   bread\t0.6\n   milk\t0.9\n\nEvery item needs a line. An item without one is left out of the patterns, without a message.\n\n.. _databases-columns:"
+},
+{
+"source": "guide:databases",
+"section": "Data frames and columnar files",
+"text": "A parquet, feather, json or jsonl file holds a database in named columns, which PAMI turns back into the lines of the\ntext format before a miner reads them. The column ``TS`` (or ``Timestamp`` or ``Timestamps``, in any case) becomes\nthe timestamp, which is put in front of the items wherever its column stands, whereas ``Transactions`` (or\n``Patterns``, in any case) and every other column become the sections of the line in the order of the columns. In a\nfile, therefore, ``Transactions`` must precede the other columns, and the order of these columns matters, whereas\ntheir names do not. A file with the columns ``UtilitySum``, ``Transactions`` and ``Utilities``, for example, gives the\nline ``5:a<tab>b:2<tab>3``, in which the utility sum 5 stands where a miner reads the items. A file of several columns\nwithout the column ``Transactions`` (or ``Patterns``) is read as one item in every cell, so that a list in a cell\nwould become a single item such as ``['a' 'b']``. Such a file therefore raises :class:`ValueError`, which names the\nmissing column, when a cell holds a list. The converters of PAMI write the names of the second column of the table\nbelow. A :class:`pandas.DataFrame` given to a miner, in contrast, is read by the miner itself, and since the miners of\nthe uncertain and fuzzy databases look up their columns by names that differ from those of a file, the third column\nlists the names that the miners read. In both, ``Transactions`` is a list of items (or a string of items separated by\n``sep``), ``TS`` an integer timestamp, ``UtilitySum`` a number, and the other columns lists of numbers."
+},
+{
+"source": "guide:databases",
+"section": "Data frames and columnar files",
+"text": "==================  =================================================  =================================================\nDatabase            Columns of a file                                  Columns of a DataFrame given to a miner\n==================  =================================================  =================================================\ntransactional       ``Transactions``                                   ``Transactions``\ntemporal            ``TS``, ``Transactions``                           ``TS``, ``Transactions``\nutility             ``Transactions``, ``UtilitySum``, ``Utilities``    ``Transactions``, ``UtilitySum``, ``Utilities``\nutility temporal    ``TS``, ``Transactions``, ``UtilitySum``,          no miner of PAMI reads this kind of database\n                    ``Utilities``\nuncertain           ``Transactions``, ``Probabilities``                ``Transactions``, ``uncertain``\nuncertain temporal  ``TS``, ``Transactions``, ``Probabilities``        ``TS``, ``Transactions``, ``uncertain``\nfuzzy               ``Transactions``, ``FuzzyValues``                  ``Transactions``, ``fuzzyValues``\nfuzzy temporal      ``TS``, ``Transactions``, ``FuzzyValues``          ``TS``, ``Transactions``, ``fuzzyValues``\n==================  =================================================  ================================================="
+},
+{
+"source": "guide:databases",
+"section": "Data frames and columnar files",
+"text": "In every DataFrame, items of another type, such as int, are read as str, as in a file, so that the items of a database\nmatch those of its neighbours, weights or minimum supports, and the DataFrame itself is not changed. A row with\na repeated item raises :class:`PAMI.RepeatedItemError`, and a row without items is skipped\n(:ref:`databases-transactions`).\n\nThe miners differ from the table in the following cases, each of which was measured with this release:"
+},
+{
+"source": "guide:databases",
+"section": "Data frames and columnar files",
+"text": "* **Transactional.** The miners that read a DataFrame with the shared reader of PAMI, such as FPGrowth, ECLAT, CHARM,\n  MaxMiner, CoMine, CMine, RSFPGrowth, CFPGrowth and WFIM, also read a DataFrame with a single column of any name,\n  whose cells are lists of items or strings of items separated by ``sep``, and a DataFrame of several columns without\n  ``Transactions``, which they read as one item in every cell of a row. Since a list, a tuple or an array in a cell of\n  such a DataFrame would be read as a single item, these miners raise :class:`ValueError`, naming the missing column\n  ``Transactions``, when a cell holds one. The georeferenced FSPGrowth, SpatialECLAT and their variants (GFPBitDFS,\n  GeoBitGrowth, ...) accept only a column named exactly ``Transactions`` or ``Patterns``, and they reject both a\n  single column of another name and a DataFrame that holds one item in every cell. MSECLAT, VBFTMine, the Spark miner\n  parallelApriori and the GPU miners cuApriori, cuAprioriBit, cuEclat, cuEclatBit, cudaAprioriGCT, cudaAprioriTID and\n  cudaEclatGCT need the column ``Transactions``.\n* **Temporal.** The timestamp column may also be named ``Timestamp`` or ``Timestamps``, in any case, except in\n  FPFPMiner, FGPFPMiner and the GPU miners cuGPFMiner, cuGPPMiner (of partial periodic patterns), cuFPFPMiner and\n  cuFGPFPMiner, which need the name ``TS``. These six miners, GPFPMiner and STEclat need the timestamp column and\n  ``Transactions``. The other miners of temporal databases, such as PFPGrowth, in contrast read a DataFrame as the\n  lines of a file and therefore accept two further layouts: a DataFrame of a single column, whatever its name, whose\n  cells are whole lines such as ``\"1\\ta\\tb\"`` or lists such as ``[1, \"a\", \"b\"]``, and a DataFrame without the column\n  ``Transactions`` that holds one item in every cell of a row, the first cell being the timestamp, provided that no\n  cell holds a list. Since the first value of every line is then read as its timestamp, these miners raise\n  :class:`ValueError` when that value is a string that does not begin with a digit, as in a single column\n  ``Transactions`` of lines without timestamps, and the message asks for a timestamp at the start of every line or for\n  a column ``TS``. A DataFrame of several columns that has the column ``Transactions`` but no timestamp column fits\n  neither layout, and these miners reject it as well.\n* **Utility.** EFIM, HMiner, UPGrowth, HUFIM, SHUFIM, RHUIM, HUPMS and SHUGrowth need the three names exactly, in any\n  order of the columns, and they reject any other layout. efimParallel (the class of the modules efimParallel and\n  efimparallel of high utility patterns and of the module parallelRHUIM of relative high utility patterns), GPUEFIM,\n  cuREFIM, HDSHUIM, SHUIM and TKSHUIM also look up these names, ``Transactions`` in any case, but they read a\n  DataFrame of a single column as whole lines and a column found by its name as that column wherever it stands. The\n  lines of SHUIM, HDSHUIM and TKSHUIM may have a fourth section, which holds the probable maximum utilities (PMUs) of\n  the items and whose column is named ``PMUs``. A column that is not found is read by its position in the order\n  ``Transactions``, ``UtilitySum``, ``Utilities``, ``PMUs``, provided that the DataFrame has as many columns as the\n  miner reads, namely three, four for SHUIM, and three or four for HDSHUIM and TKSHUIM, and that the column at that\n  position matches none of these names; otherwise the miner raises :class:`ValueError`. SHUIM thus needs a fourth\n  column ``PMUs``, which TKSHUIM reads if it is present and HDSHUIM ignores.\n* **Uncertain.** Without a column ``uncertain``, PUFGrowth, CUFPTree, TUFP, TubeP, TubeS, UFGrowth, UVEclat, the\n  georeferenced GFPGrowth and WUFIM read every item of ``Transactions`` as ``item(probability)``. UPFPGrowth and\n  UPFPGrowthPlus need the column ``uncertain`` but not the timestamp column, which they look up under the names of\n  temporal databases and without which the timestamps are 1, 2, and so on.\n* **Fuzzy.** FPPFPMiner and FPPFPTwoPhase look up the columns ``TS`` (or ``Timestamp`` or ``Timestamps``, in any\n  case), ``Transactions`` and ``fuzzyValues``, and read a DataFrame of a single column as whole lines. A column that\n  is not found is read by its position under the rule of the utility miners, so that a DataFrame of three columns\n  whose third column has another name, such as ``degrees``, is read with that column as the fuzzy values, whatever\n  the order of ``TS`` and ``Transactions`` in the first two columns."
+},
+{
+"source": "guide:databases",
+"section": "Data frames and columnar files",
+"text": "A DataFrame that lacks a column that its miner reads makes ``mine()`` raise :class:`ValueError`, whose message names\nthe missing columns, the columns of the DataFrame and the columns that the kind of database needs, as in the second\nexample below. The same holds for a DataFrame given as the neighbourhood file, the weights or the minimum item\nsupports, whose columns the miners look up by names such as ``items`` and ``Neighbours``, ``items`` and ``weights``\n(``weight`` in WFRIMiner), and ``items`` and ``MIS``; the message lists the names that the miner reads. In an Excel\nfile a temporal database holds the timestamp in the first cell of a row and one item in every other cell."
+},
+{
+"source": "guide:databases",
+"section": "Data frames and columnar files",
+"text": ">>> import pandas as pd\n>>> from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth\n>>> db = pd.DataFrame({\"TS\": [1, 2, 3, 4, 5],\n...                    \"Transactions\": [[\"bread\", \"milk\"], [\"bread\", \"butter\", \"milk\"], [\"bread\", \"butter\"],\n...                                     [\"bread\", \"milk\", \"jam\"], [\"bread\", \"butter\", \"milk\"]]})\n>>> miner = PFPGrowth(db, minSup=3, maxPer=1)\n>>> miner.mine()\nPeriodic Frequent patterns were generated successfully using PFPGrowth algorithm\n>>> miner.getPatterns()\n{'bread': [5, 1]}\n>>> PFPGrowth(db.rename(columns={\"Transactions\": \"Items\"}), minSup=3, maxPer=1).mine()\nTraceback (most recent call last):\n    ...\nValueError: PFPGrowth: the DataFrame has no column 'Transactions'; it has ['TS', 'Items']; a temporal database\nneeds the columns 'TS' (or 'Timestamp' or 'Timestamps', in any case) and 'Transactions'"
+},
+{
+"source": "guide:choosing",
+"section": "Choosing an algorithm",
+"text": "An algorithm is chosen in two steps. First, the kind of database and the kind of pattern determine the *family*, i.e.,\nthe subpackage of PAMI; second, the size and the density of the database may favour one algorithm of the family,\nwhich is best determined empirically.\n\n.. figure:: ../../images/pamiQuestions.jpg\n   :width: 100%\n   :alt: Ten questions and the patterns that answer them\n\n   Begin with the question. The page :doc:`patterns` shows an example of every pattern type.\n\n.. figure:: ../images/pamiTaxonomy.png\n   :width: 100%\n   :alt: The pattern families of PAMI, grouped by the kind of database they mine\n\n   The families of PAMI, grouped by the kind of database they mine. Each family is documented in the\n   :doc:`../api/index`.\n\nWithin a family, the *variants*, which are the subfolders of the family (see :ref:`miners-anatomy`), either answer\ndifferent questions or compute the same answer on a different platform:"
+},
+{
+"source": "guide:choosing",
+"section": "Choosing an algorithm",
+"text": "==================  ==============================================================================================\nVariant             Output\n==================  ==============================================================================================\n``basic``           the complete set of patterns that satisfy the thresholds\n``closed``          the closed patterns, i.e., those without a superset of the same support, from which every\n                    pattern and its support can be recovered\n``maximal``         the maximal patterns, i.e., those without a frequent superset, a subset of the closed patterns\n                    from which every pattern, but not its support, can be recovered\n``topk``, ``topK``  the *k* patterns with the largest measure, so that *k* replaces the threshold (``topK`` is the\n                    spelling of the folders of TSPIN and TKG)\n``binary``          the complete set of frequent patterns of a binary database, a 0/1 matrix whose rows are\n                    transactions and whose columns are items (BinaryApriori, BinaryECLAT, BinaryFPGrowth)\n``parallel``        the complete set of high utility or relative high utility patterns, computed by several worker\n                    processes (efimParallel) or on an NVIDIA GPU (GPUEFIM)\n``cuda``            the complete set, computed on an NVIDIA GPU (needs ``pip install pami[gpu]``)\n``pyspark``         the complete set, computed on a Spark cluster (needs ``pip install pami[spark]``)\n``muse``            the frequent subgraphs of a database of uncertain graphs, found by MUSE (Mining Uncertain\n                    Subgraph pattErns), which encloses the expected support of each subgraph in an interval\n==================  =============================================================================================="
+},
+{
+"source": "guide:choosing",
+"section": "Choosing an algorithm",
+"text": "The basic algorithms differ mainly in their search strategy. Two of the strategies below rely on the *tid-set* of a\npattern, the set of the transaction identifiers (tids) of the transactions that contain it, so that the support of a\npattern is the size of its tid-set.\n\n* **Breadth-first search with candidate generation** (Apriori and its variants) generates the candidate\n  :math:`(k+1)`-patterns by joining the frequent :math:`k`-patterns and then counts their supports in a pass over\n  the database, so that it makes one pass for every length of candidate.\n\n  .. figure:: ../images/apriori.gif\n     :width: 100%\n     :alt: Animation: Apriori counts the candidates of one item, then of two, and drops the infrequent ones\n\n* **Pattern growth** (FP-growth and the ``-growth`` algorithms) compresses the database into a prefix tree and\n  extends a pattern only by the items of its conditional pattern base. It therefore does not generate candidates by\n  joining the patterns of the previous level, as Apriori does, although it still computes the support of every\n  extension that it considers, which PAMI counts as a candidate (Definition 6 of :doc:`model`).\n\n  .. figure:: ../images/fpgrowth.gif\n     :width: 100%\n     :alt: Animation: FP-growth inserts five receipts into a prefix tree and reads the frequent patterns from it"
+},
+{
+"source": "guide:choosing",
+"section": "Choosing an algorithm",
+"text": "* **Vertical depth-first search** (ECLAT and the ``-ECLAT`` or ``-DFS`` algorithms) stores the tid-set of every\n  pattern as a list, as a bit vector or as a diffset, which holds the tids by which the tid-set of a pattern differs\n  from that of its prefix, and it obtains the tid-set of an extension by intersecting the tid-sets of two patterns. A\n  diffset is smaller than the tid-set when most transactions that contain the prefix also contain the extension, as\n  on dense databases.\n\n  .. figure:: ../images/eclat.gif\n     :width: 100%\n     :alt: Animation: ECLAT intersects the sets of the numbers of the receipts\n\nOn the running example of :doc:`model` at :math:`minSup = 4`, for example, Apriori, FPGrowth, ECLAT, ECLATbitset and\nECLATDiffset all return the seven frequent patterns of Example 3 and all report 13 candidates through\n``getNumberOfCandidates()``, so that on this small database the strategies differ in the data structures that they\nmaintain rather than in the part of the search space that they visit. In the vertical strategy, the tid-set of\n:math:`\\{a\\}` is :math:`\\{1, 2, 3, 5, 6, 8, 10\\}` and that of :math:`\\{b\\}` is :math:`\\{1, 2, 4, 5, 7, 8, 10\\}`,\nwhose intersection :math:`\\{1, 2, 5, 8, 10\\}` gives :math:`sup(\\{a, b\\}) = 5`."
+},
+{
+"source": "guide:choosing",
+"section": "Choosing an algorithm",
+"text": "Since the miners of one variant of a family, such as the basic frequent pattern miners above, return the same\npatterns, the choice among them can be made empirically: run two or three of them on a sample of the database and\ncompare ``getRuntime()``, ``getMemoryUSS()`` and ``getNumberOfCandidates()``."
+},
+{
+"source": "guide:terminal",
+"section": "Terminal interfaces and help",
+"text": "Every algorithm of PAMI can be run from a terminal as well as from Python, so that a single experiment needs no\nprogram and a series of experiments can be scripted in a shell. This page describes, in this order, (i) the main\nfunction of an algorithm module, its arguments and the usage message that it prints for a wrong number of arguments;\n(ii) ``python -m PAMI``, which runs any algorithm module under a time and memory limit; (iii) the terminal interface of\n:doc:`agent`; and (iv) the ways of obtaining help on an algorithm. The examples use the running example of\n:doc:`model`, stored in ``sample.txt``.\n\n.. contents:: On this page\n   :local:\n   :depth: 1\n\n.. _terminal-main:"
+},
+{
+"source": "guide:terminal",
+"section": "The main function of an algorithm module",
+"text": "Every algorithm module ends with a block ``if __name__ == \"__main__\":`` (see :ref:`miners-anatomy`), so that the\nmodule can be run with ``python -m``. Its positional arguments are the input file, the output file, the thresholds in\nthe order of the constructor, and an optional separator:\n\n.. code-block:: console\n\n   $ python -m PAMI.frequentPattern.basic.FPGrowth inputFile outputFile minSup [sep]\n   $ python -m PAMI.periodicFrequentPattern.basic.PFPGrowth inputFile outputFile minSup maxPer [sep]\n\nSince every argument reaches the constructor as a string, a threshold is read by the rule of Definition 4 of\n:doc:`model`, so that ``4`` is a count and ``0.4`` a proportion. On the running example the call and its output are\n\n.. code-block:: console\n\n   $ python -m PAMI.frequentPattern.basic.FPGrowth sample.txt out.txt 4\n   Frequent patterns were generated successfully using frequentPatternGrowth algorithm\n   Total number of Frequent Patterns: 7\n   Total Memory in USS: 98996224\n   Total Memory in RSS 106233856\n   Total ExecutionTime in seconds: 0.0005309581756591797\n\nand the file ``out.txt`` holds the seven patterns of Example 3, one per line, with the items separated by tabs and\nfollowed by ``:`` and the support (``a:7``, ``b:7``, ``c:7``, ``e:4``, ``a<tab>b:5``, ``a<tab>c:4``, ``b<tab>c:5``).\nThe memory and the runtime depend on the machine."
+},
+{
+"source": "guide:terminal",
+"section": "The main function of an algorithm module",
+"text": "With a wrong number of arguments the module prints its usage and exits with status 1, so that the usage line\ndocuments the order of the arguments of every module:\n\n.. code-block:: console\n\n   $ python -m PAMI.frequentPattern.basic.FPGrowth sample.txt\n   Error! The number of input parameters do not match the total number of parameters provided\n   Usage: python -m PAMI.frequentPattern.basic.FPGrowth inputFile outputFile minSup [sep]\n   $ python -m PAMI.periodicFrequentPattern.basic.PFPGrowth temporal.txt\n   Error! The number of input parameters do not match the total number of parameters provided\n   Usage: python -m PAMI.periodicFrequentPattern.basic.PFPGrowth inputFile outputFile minSup maxPer [sep]\n\nSome older modules print only the usage line; EFIM, for example, prints\n``Usage: python -m PAMI.highUtilityPattern.basic.EFIM inputFile outputFile minUtil [sep]``, and it converts\n``minUtil`` with ``int()`` before calling the constructor, so that a non-integer utility given in a terminal raises\n:class:`ValueError` there. An invalid threshold is rejected by the constructor as in :ref:`parameters-errors`, which\nends the module with a traceback and exit status 1; for example, ``python -m PAMI.frequentPattern.basic.FPGrowth\nsample.txt out.txt 0`` ends with\n\n.. code-block:: text"
+},
+{
+"source": "guide:terminal",
+"section": "The main function of an algorithm module",
+"text": "   PAMI._thresholds.InvalidThresholdError: FPGrowth: minSup must be greater than 0, but '0' was given. Use a value of\n   at least 1, or, where FPGrowth reads minSup as a proportion, a decimal number between 0 and 1.\n\n.. _terminal-limits:"
+},
+{
+"source": "guide:terminal",
+"section": "Running a module under limits: ``python -m PAMI``",
+"text": "A run from a terminal is bounded by the default ``timeout`` of 2700 seconds, and the module ``PAMI`` itself runs any\nalgorithm module in a separate process under a time and a memory limit that the parent process enforces, including\nthe start of the interpreter and native code. Its help is\n\n.. code-block:: console\n\n   $ python -m PAMI --help\n   usage: python -m PAMI [-h] [--timeout SECONDS|none] [--memory-limit-mb MiB] module ...\n\n   Run an existing PAMI miner CLI under process-level time and memory limits.\n\n   positional arguments:\n     module                Fully qualified PAMI miner module\n     arguments             Existing miner CLI arguments\n\n   options:\n     -h, --help            show this help message and exit\n     --timeout SECONDS|none\n                           Maximum wall-clock time of the miner process in seconds, or none for no\n                           limit (default: 2700)\n     --memory-limit-mb MiB\n                           Maximum resident memory of the miner process in MiB (default: no limit)"
+},
+{
+"source": "guide:terminal",
+"section": "Running a module under limits: ``python -m PAMI``",
+"text": "The arguments after the module are those of the module itself. The default timeout is 2700 seconds, ``none``\ndisables it, and the memory is sampled every 50 ms. A run that exceeds a limit is killed, together with its process\ngroup, and the module prints the reason and exits with status 124 for the time limit and 125 for the memory limit,\nwhereas a limit that is not positive and a module whose name does not start with ``PAMI.`` are rejected with exit\nstatus 2. On a synthetic dense database of 60 transactions with 25 of 40 items each, for example,\n\n.. code-block:: console\n\n   $ python -m PAMI --timeout 5 PAMI.frequentPattern.basic.FPGrowth dense.txt out.txt 1\n   PAMI.frequentPattern.basic.FPGrowth exceeded its 5-second timeout\n   $ python -m PAMI --memory-limit-mb 150 PAMI.frequentPattern.basic.FPGrowth dense.txt out.txt 1\n   PAMI.frequentPattern.basic.FPGrowth exceeded its 150 MiB RSS limit\n   $ python -m PAMI --timeout 0 PAMI.frequentPattern.basic.FPGrowth dense.txt out.txt 1\n   usage: python -m PAMI [-h] [--timeout SECONDS|none] [--memory-limit-mb MiB] module ...\n   python -m PAMI: error: timeout must be positive and finite, or None to disable\n\n.. _terminal-agent:"
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "The package :doc:`agent` chooses, runs and validates an algorithm for a request, and its terminal interface,\n``python -m PAMI.agent``, prints the following help:\n\n.. code-block:: console"
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "   $ python -m PAMI.agent --help\n   usage: python -m PAMI.agent [-h] [--database DATABASE] [--schema SCHEMA] [--plan FILE]\n                               [--store TABLE] [--family FAMILY] [--output OUTPUT] [--memory]\n                               [--kind KIND] [--sep SEP] [--autonomy {semi,full,manual}] [--yes]\n                               [--no-confirm]\n                               [--max-seconds MAX_SECONDS] [--max-memory MAX_MEMORY] [--gpu]\n                               [--spark] [--min-patterns MIN_PATTERNS] [--max-patterns MAX_PATTERNS]\n                               [--min-length MIN_LENGTH] [--prepare NAME=VALUE] [--significant]\n                               [--alpha ALPHA] [--max-rounds MAX_ROUNDS]\n                               [--budget-seconds BUDGET_SECONDS] [--certify-seconds CERTIFY_SECONDS]\n                               [--read-once] [--folder FOLDER] [--local] [--url URL] [--model MODEL]\n                               [--anthropic] [--again [ID]] [--history] [--forget ID]\n                               [--constraints ALGORITHM] [--search ITEMS] [--explain]\n                               [--knowledge SOURCE] [--web] [--language LANGUAGE] [--teach TOPIC]\n                               [--quiz TOPIC] [--level {beginner,intermediate,advanced}]\n                               [--questions QUESTIONS] [--formats FORMATS] [--seed SEED]\n                               [--save FILE] [--mcp] [--data FOLDER] [--accept-terms]\n                               [--allow-remote]\n                               [request]"
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "   Terminal interface of PAMI.agent.\n\n   Examples::\n\n       python -m PAMI.agent --database Mushroom.tsv --family frequentPattern --minSup 0.3\n       python -m PAMI.agent --database Mushroom.tsv --family frequentPattern            # minSup is advised\n       python -m PAMI.agent --database T10I4D100K.txt \"frequent patterns, use little memory\" --local\n       python -m PAMI.agent --database Mushroom.tsv \"frequent patterns\" --url http://127.0.0.1:8080\n       python -m PAMI.agent --database shop.txt --family frequentPattern --minSup 0.1 --search \"bread, milk\"\n       python -m PAMI.agent --database shop.txt --family frequentPattern --minSup 0.1 --explain --knowledge products.csv --local\n       python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm\n       python -m PAMI.agent --teach periodic --level advanced --save lesson.docx\n       python -m PAMI.agent --mcp --data ~/shop                          # a server for another agent, such as Claude Code\n       python -m PAMI.agent --quiz frequent --questions 10 --formats choice,blank,match --save quiz.docx"
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "   Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``), with the parameter names\n   of PAMI (``--minSup``, ``--maxPer``, ``--minPS``, ...); a deprecated name, such as ``--minsup`` or ``--period``, is\n   still accepted with a note and replaced by its canonical name. An int is a count and a float a proportion; with a\n   request in natural language they replace the thresholds that the model reads from it. In the default semi-autonomous\n   mode the plan is shown and must be approved before the full run; ``--yes`` approves every gated step, ``--autonomy\n   full`` starts runs within the limits without asking. The agent asks once whether the user accepts the\n   terms of use, and before the first request to a remote model whether the data may be sent to it; ``--accept-terms`` and\n   ``--allow-remote`` answer these questions in advance, whereas ``--yes`` does not.\n\n   positional arguments:\n     request               the request in natural language (needs --local, --url or --anthropic)"
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "   options:\n     -h, --help            show this help message and exit\n     --database DATABASE   the database file, or the address of a database, such as\n                           postgresql://user@host/shop; its password is asked for, or taken from\n                           PAMI_DATABASE_PASSWORD\n     --schema SCHEMA       the schema of the tables of a SQL database, if not the default one\n     --plan FILE           a JSON file that states what to read from a database: table, joins,\n                           columns and where\n     --store TABLE         write the patterns to this new table of the database\n     --family FAMILY       the pattern family, e.g. frequentPattern (instead of a request)\n     --output OUTPUT       all (the default), closed, maximal or topk\n     --memory              prefer the algorithm that uses the least memory\n     --kind KIND           the kind of the database, if the profile is wrong\n     --sep SEP             the separator of the items\n     --autonomy {semi,full,manual}\n     --no-confirm          do not show how a request in natural language was understood\n                           and ask whether it is right; --yes and --autonomy full do not\n                           ask either\n     --yes                 approve every gated step: the plan, the trial and validation runs of\n                           --autonomy manual, the GPU or Spark algorithms, and the download of\n                           --local\n     --max-seconds MAX_SECONDS\n     --max-memory MAX_MEMORY\n                           MB\n     --gpu                 allow CUDA algorithms (approved once, in every mode, before their first\n                           run)\n     --spark               allow Spark algorithms (approved once, in every mode, before their first\n                           run)\n     --min-patterns MIN_PATTERNS\n                           goal: at least so many patterns; the agent adjusts the threshold that is\n                           not given\n     --max-patterns MAX_PATTERNS\n                           goal: at most so many patterns\n     --min-length MIN_LENGTH\n                           goal: count only patterns with at least so many items\n     --prepare NAME=VALUE  how to read a raw table with a header, such as transaction=receipt,\n                           item=product, time=date, quantity=qty, price=price, bins=3, layout=long,\n                           where=site=station (the rows to use), header=no or encoding=cp932; repeat\n                           it for several options\n     --significant         keep only the itemsets that are statistically significant after the\n                           correction for multiple testing\n     --alpha ALPHA         significance level of --significant (default 0.05)\n     --max-rounds MAX_ROUNDS\n                           with a goal, at most so many full runs\n     --budget-seconds BUDGET_SECONDS\n                           with a goal, the time of all full runs\n     --certify-seconds CERTIFY_SECONDS\n                           time limit of the exact check of the result; 0 leaves it out\n     --read-once           read a request in natural language at once, without trying specifications\n                           on the database: about a third of the calls of the model, more mistakes\n     --folder FOLDER       where to store the experiment\n     --local               use an open-weight model of PAMI.assistant on this computer: one that is\n                           already downloaded, or else the largest that fits in the memory, whose\n                           download must be approved\n     --url URL             an OpenAI-compatible chat server\n     --model MODEL         with --url, the model name sent to the server ('default' lets a server\n                           that serves one model choose it); with --anthropic, the Claude model\n                           (default: claude-opus-5-6); with --local, a model of PAMI.assistant, such\n                           as Qwen3.5-4B\n     --anthropic           use Claude through the anthropic package\n     --again [ID]          repeat the last experiment, or the one with this id, with the thresholds\n                           that you give; without --database on the same file\n     --history             list the experiments that are kept on this computer\n     --forget ID           delete the experiment with this id and all its files, or all experiments\n                           (--forget all), after a question\n     --constraints ALGORITHM\n                           print the validity constraints and exit\n     --search ITEMS        print the patterns with these items: \"bread, milk\" both, \"bread | milk\"\n                           one of them, \"bread, -beer\" without beer, \"only: bread, milk\", \"=bread,\n                           milk\" exactly, \"bread => milk\" for rules and sequences, \"choc*\"\n     --explain             explain the found patterns, or the strongest ones, from what you know\n                           about the data; with --local, --url or --anthropic a language model words\n                           it, and its numbers and citations are checked\n     --knowledge SOURCE    what the items mean: a file, a folder, a zip file or a web address; repeat\n                           it for several sources\n     --web                 with --explain, look up items that no source describes in Wikipedia, after\n                           you have approved the search terms\n     --language LANGUAGE   the language of --web, such as en or ja\n     --teach TOPIC         a lesson: frequent, closed, periodic, utility or sequential; with\n                           --database on the first 20 rows of a file\n     --quiz TOPIC          questions with computed answers on one of these topics\n     --level {beginner,intermediate,advanced}\n                           of --teach and --quiz\n     --questions QUESTIONS\n                           the number of questions of --quiz\n     --formats FORMATS     of --quiz, separated by commas: choice, choices, truefalse, blank, match,\n                           order, number, short, open\n     --seed SEED           of --quiz: the same number gives the same questions\n     --save FILE           write the lesson or quiz to a docx, html, md or ipynb file, or a quiz to a\n                           gift file for Moodle\n     --mcp                 serve PAMI to another agent through the Model Context Protocol on the\n                           standard input and output; the agent sees statistics and patterns, not the\n                           rows of a dataset, and the text of the documents that it adds\n     --data FOLDER         with --mcp, a folder whose files the agent may add; repeat it for several\n                           folders\n     --accept-terms        accept the terms of use without the question that the agent asks once\n     --allow-remote        allow sending the request and summary counts of the database to the remote\n                           model (--anthropic, or --url of another machine) without the question"
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "Thresholds are given as ``--name value`` pairs whose name is not an option, as in ``--minSup 0.3 --maxPer 100``; a\nvalue is read as an ``int``, else as a ``float``, else kept as a string, so that the convention of :doc:`model`\napplies. With ``--family`` the thresholds form the parameters of the specification, whereas with a request in natural\nlanguage they are passed to :meth:`PAMIAgent.run <PAMI.agent.PAMIAgent.run>` as ``parameters`` and replace the\nvalues that the language model reads from the request. The options ``--output`` and ``--memory`` apply only with\n``--family``: with a request in natural language they are rejected with exit status 2 and the message \"--output and\n--memory apply only with --family; with a request in natural language, state the output (closed, maximal, ...) and\nthe preference for memory in the request\"."
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "Since the help does not show the defaults, they are stated here. ``--autonomy`` is ``semi``, so that the plan must be\napproved before the full run, and ``--output`` is ``all``. Without ``--yes``, every gated step is asked in the\nterminal and refused when no one can answer, whereas ``--yes`` approves every gated step, namely the plan, the trial\nand validation runs of ``--autonomy manual`` and the GPU or Spark algorithms. These algorithms are allowed only by\n``--gpu`` and ``--spark``, and they are approved once, in every mode, before their first run. The option\n``--yes`` answers neither the question about the terms of use nor the one about sending data to a remote model;\n``--accept-terms`` and ``--allow-remote`` answer them in advance. The limits of the full\nrun are ``--max-seconds``, 300 by default, and ``--max-memory``, 4096 MB by default, each of which must be greater\nthan 0, since another value is rejected with exit status 2.\nThe command exits with status 0 if the experiment ends ``COMPLETED`` and with status 1 in every other final state,\nsuch as ``REQUIRES_USER_INPUT`` or ``VALIDATION_FAILED``.\n\nThe option ``--constraints`` prints the validity constraints of an algorithm (see :ref:`parameters-constraints`) and\nexits with status 0, or prints the error and exits with status 2 for an unknown name:\n\n.. code-block:: console"
+},
+{
+"source": "guide:terminal",
+"section": "The terminal interface of PAMI.agent",
+"text": "   $ python -m PAMI.agent --constraints FPGrowth\n   - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.\n   - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.\n   - ``sep``: a non-empty str that does not occur inside an item.\n   - ``verbose``: True or False.\n   - ``timeout``: None (no limit) or a number greater than 0 (seconds).\n   - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).\n   - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).\n   $ python -m PAMI.agent --constraints NoSuch\n   NoSuch: PAMI has no algorithm of that name.\n\nA complete run of the agent on the running example is shown in :ref:`agent-example`.\n\n.. _terminal-help:"
+},
+{
+"source": "guide:terminal",
+"section": "Getting help on an algorithm",
+"text": "The documentation of an algorithm is available in four forms, all of which are generated from, or checked against,\nthe same source.\n\n#. The page of the algorithm in the :doc:`../api/index`, which gives its parameters, validity constraints,\n   attributes, a description of how it works, its references and examples.\n#. The docstring of the class, which is the source of that page and is shown by ``help(FPGrowth)`` in Python or by\n   ``python -m pydoc PAMI.frequentPattern.basic.FPGrowth`` in a terminal; ``FPGrowth.__doc__`` returns it as a\n   string.\n#. The validity constraints alone, returned by ``PAMI.constraints.describe(\"FPGrowth\")`` or printed by\n   ``python -m PAMI.agent --constraints FPGrowth``, which state the values that each parameter accepts without the\n   remainder of the documentation. For an algorithm whose thresholds are arguments of ``mine()``, such as Muse, the\n   list ends with these arguments, each marked \"(argument of mine(), required)\" or \"(argument of mine(), default\n   0.1)\", since they are given to ``mine()`` in Python (``miner.mine(minSup=0.25)``) and not to the constructor.\n#. The usage message of the module, printed by ``python -m <module>`` with no arguments, which gives the order of the\n   terminal arguments.\n\n.. code-block:: pycon"
+},
+{
+"source": "guide:terminal",
+"section": "Getting help on an algorithm",
+"text": "   >>> from PAMI import constraints\n   >>> print(constraints.describe(\"PFPGrowth\", parameters=[\"minSup\", \"maxPer\"]))\n   - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.\n   - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.\n\nA ``float`` maxPer is a proportion of the largest timestamp in every algorithm (Definition 5 of :doc:`model`).\n\nIn addition, ``python -m PAMI.assistant`` answers questions on pattern mining and on PAMI with a local language model\nwhose answers are grounded in these docstrings, as :doc:`agent` describes."
+},
+{
+"source": "guide:miners",
+"section": "The miner interface",
+"text": "Every algorithm of PAMI is a class that implements one interface: the constructor takes the database and the\nuser-specified thresholds, ``mine()`` discovers the complete set of patterns, and the patterns and the cost of mining\nare then read from the miner. Since the interface is\nshared, replacing one algorithm by another, for example frequent-pattern growth (FP-growth) by equivalence class\ntransformation (ECLAT), changes only the import and the name of the class. This page first\ndescribes the use of a miner and then the anatomy of the file that defines it, that is, the layout of the package, the\nbase classes from which an algorithm class derives, and the members of the class and of its module. The examples use\nthe running example of :doc:`model`, a database of ten transactions stored in the file ``sample.txt``.\n\n.. figure:: ../images/workflow.jpg\n   :width: 100%\n   :alt: Four steps: give the data, set the thresholds, mine, and read and save the patterns\n\n   The four steps in which every algorithm is used.\n\n.. contents:: On this page\n   :local:\n   :depth: 1"
+},
+{
+"source": "guide:miners",
+"section": "Constructing a miner",
+"text": "The first argument, ``iFile``, is the database: a file name, a URL, or a :class:`pandas.DataFrame` (see\n:doc:`databases`); GSpan, TKG and Muse accept only the name of a file, and PositionMining that of a file or a URL. The thresholds follow, in the order of the definition of the patterns and with the names used in\nthe literature: ``minSup`` (minimum support), ``maxPer`` (maximum periodicity), ``minUtil`` (minimum utility), and so\non. A support-like threshold given as an ``int`` is a count, whereas one given as a ``float`` in (0, 1] is a\nproportion of the size of the database (Definition 4 of :doc:`model`). ``sep`` is the separator of the items in a\ntext file. The parameters that every miner accepts are listed in :ref:`miners-constructor`, and the valid values of\nevery parameter in :doc:`parameters`.\n\n.. code-block:: python\n\n   from PAMI.frequentPattern.basic.ECLAT import ECLAT\n\n   miner = ECLAT(\"retail.txt\", minSup=0.01, sep=\"\\t\", timeout=600, memoryLimitMB=4096)"
+},
+{
+"source": "guide:miners",
+"section": "Mining and reading the results",
+"text": "After ``mine()`` has returned, the patterns and the statistics of the run are read with the methods below, each of\nwhich refers to the last call of ``mine()``.\n\n.. list-table::\n   :header-rows: 1\n   :widths: 32 68"
+},
+{
+"source": "guide:miners",
+"section": "Mining and reading the results",
+"text": "   * - Method\n     - Returns\n   * - ``mine()``\n     - ``None``; discovers the complete set of patterns, replacing the results of any earlier call\n   * - ``getPatterns()``\n     - ``dict`` mapping each pattern to its measures in most miners; GTCP returns a ``list`` of (graphs, coverage)\n       pairs (see :ref:`miners-keys`)\n   * - ``getPatternsAsDataFrame()``\n     - :class:`pandas.DataFrame` with a column ``Patterns`` and one column per measure, such as ``Support``\n   * - ``save(outFile)``\n     - writes the patterns to csv, tsv, txt, parquet, feather, json, jsonl or xlsx\n   * - ``getRuntime()``\n     - wall-clock runtime of the last call of ``mine()``, in seconds\n   * - ``getMemoryUSS()``\n     - unique set size (USS) memory of the process after the run, in bytes\n   * - ``getMemoryRSS()``\n     - resident set size (RSS) memory of the process after the run, in bytes\n   * - ``getNumberOfCandidates()``\n     - number of candidates tested by the last run (Definition 6 of :doc:`model`); 0 before mining\n   * - ``getCandidatePatterns()``\n     - the distinct candidates of the last run, rejected ones included, if the miner was built with\n       ``keepCandidates=True``; otherwise a warning is issued and the list is empty\n   * - ``getParameters()``\n     - new dict of the parameters given to the constructor, by canonical name (:ref:`parameters-names`)\n   * - ``getEnergyConsumed()``\n     - energy of the last run in joules, or ``None`` before mining\n   * - ``getEnergyMethod()``\n     - ``'measured'`` (from the Running Average Power Limit (RAPL) energy counters of the\n       processor), ``'estimated'`` (from the processor time) or ``None``\n   * - ``printResults()``\n     - prints the number of patterns, the memory and the runtime"
+},
+{
+"source": "guide:miners",
+"section": "Mining and reading the results",
+"text": "The values of ``getPatterns()`` differ between families, because the measures differ: a frequent pattern has a\nsupport, a periodic-frequent pattern a support and a periodicity, and a high-utility pattern a utility, so that a\nvalue is either a number or a list of measures, as in ``{'a\\tb': [5, 3]}`` of PFP-growth. The keys differ in form as\nwell, and not only between families: the basic and binary miners of :doc:`../api/frequentPattern` use tuples of\nitems, as in ``{('a', 'b'): 5}``, whereas its closed, maximal and top-k miners, like most other families, use a string\nof items. Such a string joins the items by a tab or by a space, and some miners append the separator after the last\nitem as well, which ``key.split()`` removes but ``key.split('\\t')`` returns as an empty item. The sequential miners,\nin contrast, mostly use the ``str`` of a Python list or tuple that holds the items together with the separator of the\nitemsets, which ``ast.literal_eval`` turns back into the list or tuple. The table below lists the forms, as measured\non the example database of every CPU miner of the registry with ``sep='\\t'``. The paragraph *Output* in the *Notes*\nof an algorithm, or the *Returns* section of its own ``getPatterns``, states the exact types, and\n``getPatternsAsDataFrame()`` is the representation that is uniform across the library.\n\n.. _miners-keys:"
+},
+{
+"source": "guide:miners",
+"section": "Mining and reading the results",
+"text": ".. list-table:: Keys of ``getPatterns()``\n   :header-rows: 1\n   :widths: 22 18 60"
+},
+{
+"source": "guide:miners",
+"section": "Mining and reading the results",
+"text": "   * - Form\n     - Example\n     - Miners\n   * - tuple of items\n     - ``('a', 'b')``, ``('a',)``\n     - Apriori, Aprioribitset, ECLAT, ECLATDiffset, ECLATbitset, FPGrowth, BinaryApriori, BinaryECLAT,\n       BinaryFPGrowth, CoMine, CoMinePlus, CorrelatedECLAT, FTApriori, FTECLAT, FTFPGrowth, FuzzyCMine, FFIMiner,\n       MFFIMiner, GPFPMiner, SpatialECLAT, STEclat and VBFTMine\n   * - tuple of items, but a plain string for a pattern of one item\n     - ``('b', 'd')``, ``'b'``\n     - LPPGrowth, LPPMBreadth and LPPMDepth, and GSP, whose tuples hold the separator ``'-1'`` between\n       consecutive itemsets, as in ``('e', '-1', 'd')``\n   * - items joined by a tab\n     - ``'a\\tb'``\n     - GenMax, MaxMiner and FAE of frequentPattern, and the miners of the other families that this table does not\n       name, such as PFPGrowth, EFIM, UFGrowth and the georeferenced miners, but not PositionMining, whose key\n       is the contiguous subsequence itself, such as ``'CG'``\n   * - items joined by a tab, with a trailing tab\n     - ``'a\\tb\\t'``, ``'a\\t'``\n     - CHARM, MaxFPGrowth, CFPGrowth, CFPGrowthPlus, RSFPGrowth, WFIM, UPGrowth, PFPGrowthPlus, PSGrowth, RPGrowth,\n       EPCPGrowth, PPPClose, Max3PGrowth, PPGrowth, CPFPMiner, MaxPFGrowth, GThreePGrowth, TSPIN, and SPPGrowth of\n       ``stablePeriodicFrequentPattern.basic.SPPGrowth``; TopkPFPGrowth and kPFPMiner append the tab to the patterns\n       of two or more items only\n   * - items and separators joined by a tab\n     - ``'e\\t-1\\td\\t-1\\t-2'``, ``'e\\t-2'``\n     - SPAM, which writes ``-1`` after every itemset and ``-2`` at the end of the sequence\n   * - ``str`` of a Python list\n     - ``\"['a', ':', 'd', ':']\"``\n     - PrefixSpan, whose separator is ``':'``; PrefixSpanPlus, as in ``\"['a', '-1', 'd', '-1']\"``; and\n       MMSBprefixSpan and spatialPrefixSpan, whose separator is the integer ``-1``, as in ``\"['a', -1, 'd', -1]\"``\n   * - ``str`` of a Python tuple\n     - ``\"('e', '-1', 'd', '-1')\"``, ``'e'``\n     - SPADE, SPADEPlus and bitSPADE, which give the plain item for a sequence of one item; and GFSPminer, whose\n       separator is the integer ``-1`` and whose keys are tuples for one item as well, as in ``\"('a', -1)\"``\n   * - window, a tuple ``(start, end)`` of transaction indices\n     - ``(0, 15)``\n     - HUPMS and SHUGrowth, which map each window to a list of ``[items, utility]`` pairs, such as\n       ``[['h', 'd'], 55.0]``, instead of mapping a pattern to its measures"
+},
+{
+"source": "guide:miners",
+"section": "Mining and reading the results",
+"text": "The miners of graphs differ further: GSpan and TKG map the tuple of the lines of a subgraph to its support, and return\nall subgraphs as one text through ``getFrequentSubgraphs()`` and ``getKSubgraphs()`` respectively, whereas GTCP returns\na list of pairs of a list of graph identifiers and its coverage, such as ``[([0, 2], 1.0)]``. Muse maps the tuple of\nthe edges of the minimum depth-first search (DFS) code of a subgraph, which is the canonical code of the subgraph, such\nas ``((0, 1, 1, 2, 1),)``, to its estimated expected support.\n\nOn the running example the interface is exercised as follows.\n\n.. code-block:: python\n\n   from PAMI.frequentPattern.basic.FPGrowth import FPGrowth\n\n   miner = FPGrowth(\"sample.txt\", minSup=4)\n   miner.mine()\n   print(miner.getPatterns())\n   print(miner.getNumberOfCandidates())\n   miner.save(\"frequentPatterns.txt\")\n   miner.printResults()\n\n.. code-block:: text\n\n   Frequent patterns were generated successfully using frequentPatternGrowth algorithm\n   {('a',): 7, ('b',): 7, ('c',): 7, ('e',): 4, ('a', 'b'): 5, ('a', 'c'): 4, ('b', 'c'): 5}\n   13\n   Total number of Frequent Patterns: 7\n   Total Memory in USS: 51978240\n   Total Memory in RSS 106528768\n   Total ExecutionTime in seconds: 0.0005142688751220703"
+},
+{
+"source": "guide:miners",
+"section": "Mining and reading the results",
+"text": "The seven patterns and the 13 candidates are those of Examples 3 and 6 of :doc:`model`, whereas the memory and the\nruntime depend on the machine. The file ``frequentPatterns.txt`` holds one pattern per line, its items separated by\ntabs and followed by ``:`` and the support (``a:7``, ..., ``b<tab>c:5``).\n\n.. note::\n\n   ``startMine()`` is a deprecated alias of ``mine()``; use ``mine()`` in new code. It issues a\n   :class:`DeprecationWarning` that is attributed to the line of the caller, so that Python shows it by default in a\n   script and in a notebook, but in an imported module only when such warnings are enabled, for example with\n   ``python -W default::DeprecationWarning``.\n\n.. _miners-anatomy:"
+},
+{
+"source": "guide:miners",
+"section": "Package layout",
+"text": "Almost every algorithm is a class in a module of the form ``PAMI/<family>/<variant>/<Algorithm>.py``, so that\nFP-growth is the class ``FPGrowth`` of the module ``PAMI.frequentPattern.basic.FPGrowth``. Six of the 159 algorithm\nclasses lie elsewhere. The modules of HUPMS and SHUGrowth (``highUtilityPatternsInStreams``), of PPGrowth\n(``partialPeriodicPatternInMultipleTimeSeries``) and of VBFTMine (``uncertainFaultTolerantFrequentPattern``) lie\ndirectly in the folder of their family, which has no variant folder and which the registry of :doc:`agent` treats as\nthe variant ``basic``, whereas TopkPFPGrowth and kPFPMiner lie one level deeper, in\n``periodicFrequentPattern/topk/TopkPFP/TopkPFP.py`` and ``periodicFrequentPattern/topk/kPFPMiner/kPFPMiner.py``."
+},
+{
+"source": "guide:miners",
+"section": "Package layout",
+"text": "A class usually bears the name of its module; the exceptions include ``GSpan`` in ``subgraphMining/basic/gspan.py``,\n``TKG`` in ``subgraphMining/topK/tkg.py``, ``UVEclat`` in ``uncertainFrequentPattern/basic/UVECLAT.py``,\n``TopkPFPGrowth`` in ``TopkPFP.py`` and the second classes of a module, such as ``SpatialFPGrowth`` in\n``georeferencedFrequentPattern/basic/FSPGrowth.py``. The *family* (for example ``frequentPattern``,\n``periodicFrequentPattern`` or ``highUtilityPattern``) names the kind of pattern, whereas the *variant* names either\nthe subset of the patterns that is returned or the platform on which the algorithm runs, namely ``basic`` (the\ncomplete set), ``closed``, ``maximal``, ``topk`` or ``topK`` (the *k* patterns with the largest measure), ``cuda``\n(GPUs), ``pyspark`` (Apache Spark clusters), ``parallel``, ``binary`` and ``muse``.\n\nA variant folder usually holds a module ``abstract.py`` with the abstract base class of that folder. The folders\n``frequentPattern/binary``, ``partialPeriodicFrequentPattern/cuda`` and ``relativeHighUtilityPattern/parallel`` have\nnone, since their algorithms derive from ``FrequentPatternMiner`` or from the abstract base class of the variant\n``basic`` of their family, or directly from ``TabularPatternMiner``, whereas the two subfolders of\n``periodicFrequentPattern/topk`` hold one ``abstract.py`` each."
+},
+{
+"source": "guide:miners",
+"section": "Package layout",
+"text": "The module ``PAMI/_families.py`` is the registry of the families, from which the API reference, the test groups of\nthe continuous integration, the validity constraints and the registry of :doc:`agent` are built. Its variable\n``DATABASES`` describes the nine kinds of input database, ``FAMILIES`` maps each of the 47 family names to its title,\nits kind of database and its definition, and ``VARIANTS`` maps each variant folder to its title. The function\n``algorithms(path)`` takes a source file as a :class:`pathlib.Path` and returns the names of its public algorithm\nclasses, which it finds by parsing the file without importing it; a public class is an algorithm if it, or one of its\nbase classes, defines a mining entry point (``mine``, ``startMine``, ``Mine`` or ``run``). In this version the registry\nof :doc:`agent`, which applies this function to every family, finds 159 algorithm classes, of which 108 belong to the\nvariant ``basic``, 22 to ``cuda`` and 6 to ``pyspark``."
+},
+{
+"source": "guide:miners",
+"section": "Base classes and mixins",
+"text": "An algorithm class derives from the abstract base class of its folder, as in\n``class PFPGrowth(_ab._periodicFrequentPatterns)``, or, in a folder without such a class, directly from\n``PatternMiner`` or ``TabularPatternMiner``."
+},
+{
+"source": "guide:miners",
+"section": "Base classes and mixins",
+"text": "* ``PatternMiner`` (``PAMI/_minerBase.py``) is the base class of all algorithms. It declares the abstract method\n  ``mine`` and implements ``getPatterns``, ``getRuntime``, ``getMemoryUSS``, ``getMemoryRSS``, ``printResults`` and the\n  deprecated ``startMine`` once. Only ``ADFPGrowth``, whose module runs without the rest of PAMI, does not derive\n  from it.\n* ``TabularPatternMiner`` (``PAMI/_minerBase.py``) derives from ``PatternMiner`` and adds ``getPatternsAsDataFrame`` and\n  ``save`` for the algorithms whose patterns form a table. The class attributes ``_frameColumns`` (the names of the\n  columns), ``_frameStyle`` and ``_textStyle`` (the form of a pattern in the data frame and in a text file, a key of\n  ``PATTERN_STYLES``), ``_lineEnd``, ``_resultsTitle`` and ``_runtimeTitle`` (the words of ``printResults``) describe\n  the output of an algorithm, which overrides a method only where its output differs in structure.\n* The abstract base class of a folder, for example ``_frequentPatterns`` in\n  ``PAMI/frequentPattern/basic/abstract.py``, derives from one of these two classes. Its constructor stores the input\n  and the thresholds. The abstract module also imports the modules that the algorithms use under private aliases\n  (``_time``, ``_pd``, ``_psutil``, ``_sys``, ...), so that an older algorithm module imports it as ``_ab`` and\n  writes, for example, ``_ab._sys.argv``.\n* ``MiningTimeoutMixin`` (``PAMI/_miningTimeout.py``) wraps the constructor of every subclass that defines a mining\n  entry point, so that it accepts the keyword-only parameters ``timeout`` and ``memoryLimitMB`` and checks every\n  threshold before any data is read (see :doc:`parameters`), and it wraps the entry points, so that a run that\n  exceeds a limit raises :class:`TimeoutError` or :class:`MemoryError`. It also records the energy of the last run,\n  which ``getEnergyConsumed()`` and ``getEnergyMethod()`` return.\n* ``CandidatePatternsMixin`` (``PAMI/_candidatePatterns.py``), a subclass of the former and the base of\n  ``PatternMiner``, adds the keyword-only\n  parameter ``keepCandidates`` and the methods ``getNumberOfCandidates()`` and ``getCandidatePatterns()``.\n* ``FrequentPatternMiner`` (``PAMI/frequentPattern/_miner.py``) is the shared base class of the 14 CPU miners of\n  :doc:`../api/frequentPattern` (the variants ``basic``, ``binary``, ``closed``, ``maximal`` and ``topk``), whereas\n  its CUDA and Spark miners derive from the classes above. It adds to them reading the database, converting\n  ``minSup``, timing and measuring the memory, so that an algorithm such as\n  ``FPGrowth`` implements only its search, in a method ``_search(database, minSup)`` on a database whose items are\n  encoded as integers. The older families implement these steps in every algorithm module instead."
+},
+{
+"source": "guide:miners",
+"section": "Base classes and mixins",
+"text": ".. _miners-constructor:"
+},
+{
+"source": "guide:miners",
+"section": "The constructor and its parameters",
+"text": "The constructor takes the input database first, then the thresholds of the model, then the separator, and finally\nthe keyword-only options that the mixins add. The signatures of FP-growth and PFP-growth are\n\n.. code-block:: python\n\n   FPGrowth(iFile, minSup, sep='\\t', *, verbose=True, timeout=2700, memoryLimitMB=None, keepCandidates=None)\n   PFPGrowth(iFile, minSup, maxPer, sep='\\t', *, timeout=2700, memoryLimitMB=None, keepCandidates=None)\n\nand the parameters that are shared by the algorithm classes have the following meaning.\n\n.. list-table::\n   :header-rows: 1\n   :widths: 20 16 64"
+},
+{
+"source": "guide:miners",
+"section": "The constructor and its parameters",
+"text": "   * - Parameter\n     - Default\n     - Meaning\n   * - ``iFile``\n     - required\n     - the input database: a file name, an :class:`os.PathLike`, a URL or a :class:`pandas.DataFrame`; the format of\n       a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension, and any other\n       extension is read as text\n   * - thresholds\n     - required\n     - ``minSup``, ``maxPer``, ``minUtil``, ...; see :doc:`parameters`\n   * - ``sep``\n     - ``'\\t'``\n     - separator of the items in a line of a text file, and of the items of a pattern in the output\n   * - ``verbose``\n     - ``True``\n     - print a message when mining ends (the miners of :doc:`../api/frequentPattern`)\n   * - ``timeout``\n     - 2700\n     - maximum wall-clock time of one call of ``mine()``, in seconds (45 minutes); ``None`` disables the limit, and the\n       environment variable ``PAMI_MINING_TIMEOUT`` (a number of seconds, or ``none``) replaces the default\n   * - ``memoryLimitMB``\n     - ``None``\n     - maximum resident memory of the process during ``mine()``, in mebibytes, sampled every 50 ms; ``None``\n       disables the limit\n   * - ``keepCandidates``\n     - ``None``\n     - keep the tested candidates, so that ``getCandidatePatterns()`` can return them; their number is counted in\n       either case. ``None`` keeps the default of the class, which is ``False``"
+},
+{
+"source": "guide:miners",
+"section": "The constructor and its parameters",
+"text": "The limits can also be given to a single call, as in ``miner.mine(timeout=60)``, in which case they override the\nvalues of the constructor for that call."
+},
+{
+"source": "guide:miners",
+"section": "Attributes",
+"text": "The public attributes are ``timeout`` and ``memoryLimitMB``, which hold the limits of ``mine()`` and can be assigned.\nAll parameters of the constructor are returned by ``getParameters()`` (:ref:`parameters-names`). The state of a run is\nheld in protected attributes, which a caller should read only through the methods above: ``_iFile``, ``_sep``,\n``_minSupInput`` (the value given by the user, kept so that repeated runs use the same threshold), ``_minSup`` (the\ninternal value after ``mine()``), ``_finalPatterns``, ``_oFile``, ``_startTime``, ``_endTime``, ``_memoryUSS`` and\n``_memoryRSS``. Algorithms with further thresholds hold them likewise, as ``_maxPer`` and ``_maxPerInput`` in\nPFP-growth."
+},
+{
+"source": "guide:miners",
+"section": "The methods ``save`` and ``getPatterns``",
+"text": "Two methods have signatures that differ between families. The miners of ``frequentPattern/basic`` accept\n``save(outFile, sep='\\t', fileFormat='csv')``, whereas most other classes accept\n``save(outFile, fileFormat='csv')``; in either case the formats csv, tsv and txt write one line per pattern, the items\nfollowed by ``:`` and the measures, and parquet, feather, json, jsonl and xlsx write a table. The types of the keys of\n``getPatterns()`` differ as described in the previous section."
+},
+{
+"source": "guide:miners",
+"section": "Module-level variables and helper functions",
+"text": "An algorithm module contains, besides its algorithm class, the following elements:"
+},
+{
+"source": "guide:miners",
+"section": "Module-level variables and helper functions",
+"text": "#. a module docstring and a variable ``__copyright__`` with the notice of the GNU Affero General Public License;\n#. private helper classes for the data structures of the algorithm, such as ``_Tree``, an FP-tree stored in parallel\n   lists of items, counts and parents, in ``FPGrowth.py``, ``_Node`` in ``PFPGrowth.py``, or ``_Transaction`` and\n   ``_Dataset`` in ``EFIM.py``;\n#. in some older modules, module-level variables that hold the internal thresholds during a run, such as ``_minSup``,\n   ``_maxPer`` and ``_lno`` (the largest timestamp) in ``PFPGrowth.py``, which ``mine()`` sets through a ``global``\n   statement; since these variables are shared by all objects of the class, two objects of such a class should not\n   mine concurrently in threads of one process;\n#. in ``PAMI.frequentPattern._miner``, the type alias ``Pattern`` (a tuple of encoded items), the function\n   ``convertMinSup(value, numberOfTransactions)``, which implements Definition 4 of :doc:`model`, the class\n   ``EncodedDatabase``, in which item 0 is the most frequent item and infrequent items are removed, the mixin\n   ``TextSaveMixin`` (the ``save`` of the closed, maximal and top-*k* miners) and the function\n   ``runFromCommandLine(cls, module, threshold='minSup')``, which implements the terminal interface;\n#. a main block, ``if __name__ == \"__main__\":``, which runs the algorithm from a terminal."
+},
+{
+"source": "guide:miners",
+"section": "The main block",
+"text": "The main block reads the input file, the output file, the thresholds in the order of the constructor and an optional\nseparator from ``sys.argv``, passes the thresholds as strings, which are converted as in Definition 4 of\n:doc:`model`, mines, saves the patterns and prints the statistics; with a wrong number of arguments it prints the\nusage of the module and exits with status 1. In the frequent-pattern miners the block is a single call,\n\n.. code-block:: python\n\n   if __name__ == \"__main__\":\n       runFromCommandLine(FPGrowth, 'PAMI.frequentPattern.basic.FPGrowth')\n\nwhereas the older modules write the same steps out, with one more argument per threshold. :doc:`terminal` shows the\ncommand lines, their outputs and the usage messages, together with ``python -m PAMI``, which runs any miner under a\ntime and memory limit enforced by a separate process."
+},
+{
+"source": "guide:patterns",
+"section": "The pattern types in pictures",
+"text": "Every picture shows a small database, one algorithm with its thresholds, and the patterns that it finds; the marked rows belong to the marked pattern. A click on a picture opens the page of the family with all its algorithms.\n\n.. contents:: On this page\n   :local:\n   :depth: 1"
+},
+{
+"source": "guide:patterns",
+"section": "Transactional databases",
+"text": "Each transaction is a set of items.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Frequent patterns\n      :link: ../api/frequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/frequentPattern.jpg\n      :img-alt: An example of frequent patterns\n\n   .. grid-item-card:: Correlated patterns\n      :link: ../api/correlatedPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/correlatedPattern.jpg\n      :img-alt: An example of correlated patterns\n\n   .. grid-item-card:: Fault-tolerant frequent patterns\n      :link: ../api/faultTolerantFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/faultTolerantFrequentPattern.jpg\n      :img-alt: An example of fault-tolerant frequent patterns\n\n   .. grid-item-card:: Frequent patterns with multiple minimum supports\n      :link: ../api/multipleMinimumSupportBasedFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/multipleMinimumSupportBasedFrequentPattern.jpg\n      :img-alt: An example of frequent patterns with multiple minimum supports\n\n   .. grid-item-card:: Relative frequent patterns\n      :link: ../api/relativeFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/relativeFrequentPattern.jpg\n      :img-alt: An example of relative frequent patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Transactional databases",
+"text": "   .. grid-item-card:: Coverage patterns\n      :link: ../api/coveragePattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/coveragePattern.jpg\n      :img-alt: An example of coverage patterns\n\n   .. grid-item-card:: Weighted frequent patterns\n      :link: ../api/weightedFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/weightedFrequentPattern.jpg\n      :img-alt: An example of weighted frequent patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Temporal databases",
+"text": "Each transaction is a set of items with a timestamp.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Periodic-frequent patterns\n      :link: ../api/periodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/periodicFrequentPattern.jpg\n      :img-alt: An example of periodic-frequent patterns\n\n   .. grid-item-card:: Partial periodic patterns\n      :link: ../api/partialPeriodicPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/partialPeriodicPattern.jpg\n      :img-alt: An example of partial periodic patterns\n\n   .. grid-item-card:: Partial periodic-frequent patterns\n      :link: ../api/partialPeriodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/partialPeriodicFrequentPattern.jpg\n      :img-alt: An example of partial periodic-frequent patterns\n\n   .. grid-item-card:: Local periodic patterns\n      :link: ../api/localPeriodicPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/localPeriodicPattern.jpg\n      :img-alt: An example of local periodic patterns\n\n   .. grid-item-card:: Recurring patterns\n      :link: ../api/recurringPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/recurringPattern.jpg\n      :img-alt: An example of recurring patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Temporal databases",
+"text": "   .. grid-item-card:: Stable periodic-frequent patterns\n      :link: ../api/stablePeriodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/stablePeriodicFrequentPattern.jpg\n      :img-alt: An example of stable periodic-frequent patterns\n\n   .. grid-item-card:: Periodic-correlated patterns\n      :link: ../api/periodicCorrelatedPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/periodicCorrelatedPattern.jpg\n      :img-alt: An example of periodic-correlated patterns\n\n   .. grid-item-card:: Weighted frequent regular patterns\n      :link: ../api/weightedFrequentRegularPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/weightedFrequentRegularPattern.jpg\n      :img-alt: An example of weighted frequent regular patterns\n\n   .. grid-item-card:: Partial periodic patterns in multiple time series\n      :link: ../api/partialPeriodicPatternInMultipleTimeSeries\n      :link-type: doc\n      :img-bottom: ../images/patterns/partialPeriodicPatternInMultipleTimeSeries.jpg\n      :img-alt: An example of partial periodic patterns in multiple time series"
+},
+{
+"source": "guide:patterns",
+"section": "Georeferenced databases",
+"text": "Items are locations, linked by a neighbourhood file.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Georeferenced frequent patterns\n      :link: ../api/georeferencedFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/georeferencedFrequentPattern.jpg\n      :img-alt: An example of georeferenced frequent patterns\n\n   .. grid-item-card:: Georeferenced periodic-frequent patterns\n      :link: ../api/geoReferencedPeriodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/geoReferencedPeriodicFrequentPattern.jpg\n      :img-alt: An example of georeferenced periodic-frequent patterns\n\n   .. grid-item-card:: Georeferenced partial periodic patterns\n      :link: ../api/georeferencedPartialPeriodicPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/georeferencedPartialPeriodicPattern.jpg\n      :img-alt: An example of georeferenced partial periodic patterns\n\n   .. grid-item-card:: Georeferenced frequent sequential patterns\n      :link: ../api/georeferencedFrequentSequencePattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/georeferencedFrequentSequencePattern.jpg\n      :img-alt: An example of georeferenced frequent sequential patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Georeferenced databases",
+"text": "   .. grid-item-card:: Weighted frequent neighbourhood patterns\n      :link: ../api/weightedFrequentNeighbourhoodPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/weightedFrequentNeighbourhoodPattern.jpg\n      :img-alt: An example of weighted frequent neighbourhood patterns\n\n   .. grid-item-card:: Spatial sequential patterns\n      :link: ../api/sequentialSpatialPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/sequentialSpatialPattern.jpg\n      :img-alt: An example of spatial sequential patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Utility databases",
+"text": "Each item of a transaction carries a utility, such as a profit.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: High-utility patterns\n      :link: ../api/highUtilityPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/highUtilityPattern.jpg\n      :img-alt: An example of high-utility patterns\n\n   .. grid-item-card:: High-utility frequent patterns\n      :link: ../api/highUtilityFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/highUtilityFrequentPattern.jpg\n      :img-alt: An example of high-utility frequent patterns\n\n   .. grid-item-card:: High-utility spatial patterns\n      :link: ../api/highUtilitySpatialPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/highUtilitySpatialPattern.jpg\n      :img-alt: An example of high-utility spatial patterns\n\n   .. grid-item-card:: High-utility georeferenced frequent patterns\n      :link: ../api/highUtilityGeoreferencedFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/highUtilityGeoreferencedFrequentPattern.jpg\n      :img-alt: An example of high-utility georeferenced frequent patterns\n\n   .. grid-item-card:: Relative high-utility patterns\n      :link: ../api/relativeHighUtilityPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/relativeHighUtilityPattern.jpg\n      :img-alt: An example of relative high-utility patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Utility databases",
+"text": "   .. grid-item-card:: High-utility patterns in data streams\n      :link: ../api/highUtilityPatternsInStreams\n      :link-type: doc\n      :img-bottom: ../images/patterns/highUtilityPatternsInStreams.jpg\n      :img-alt: An example of high-utility patterns in data streams"
+},
+{
+"source": "guide:patterns",
+"section": "Fuzzy databases",
+"text": "Each item of a transaction carries a membership degree in [0, 1].\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Fuzzy frequent patterns\n      :link: ../api/fuzzyFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/fuzzyFrequentPattern.jpg\n      :img-alt: An example of fuzzy frequent patterns\n\n   .. grid-item-card:: Fuzzy correlated patterns\n      :link: ../api/fuzzyCorrelatedPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/fuzzyCorrelatedPattern.jpg\n      :img-alt: An example of fuzzy correlated patterns\n\n   .. grid-item-card:: Fuzzy periodic-frequent patterns\n      :link: ../api/fuzzyPeriodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/fuzzyPeriodicFrequentPattern.jpg\n      :img-alt: An example of fuzzy periodic-frequent patterns\n\n   .. grid-item-card:: Fuzzy partial periodic patterns\n      :link: ../api/fuzzyPartialPeriodicPatterns\n      :link-type: doc\n      :img-bottom: ../images/patterns/fuzzyPartialPeriodicPatterns.jpg\n      :img-alt: An example of fuzzy partial periodic patterns\n\n   .. grid-item-card:: Fuzzy partial periodic-frequent patterns\n      :link: ../api/fuzzyPartialPeriodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/fuzzyPartialPeriodicFrequentPattern.jpg\n      :img-alt: An example of fuzzy partial periodic-frequent patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Fuzzy databases",
+"text": "   .. grid-item-card:: Fuzzy georeferenced frequent patterns\n      :link: ../api/fuzzyGeoreferencedFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/fuzzyGeoreferencedFrequentPattern.jpg\n      :img-alt: An example of fuzzy georeferenced frequent patterns\n\n   .. grid-item-card:: Fuzzy georeferenced periodic-frequent patterns\n      :link: ../api/fuzzyGeoreferencedPeriodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/fuzzyGeoreferencedPeriodicFrequentPattern.jpg\n      :img-alt: An example of fuzzy georeferenced periodic-frequent patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Uncertain databases",
+"text": "Each item of a transaction carries an existential probability.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Uncertain frequent patterns\n      :link: ../api/uncertainFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/uncertainFrequentPattern.jpg\n      :img-alt: An example of uncertain frequent patterns\n\n   .. grid-item-card:: Uncertain periodic-frequent patterns\n      :link: ../api/uncertainPeriodicFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/uncertainPeriodicFrequentPattern.jpg\n      :img-alt: An example of uncertain periodic-frequent patterns\n\n   .. grid-item-card:: Uncertain georeferenced frequent patterns\n      :link: ../api/uncertainGeoreferencedFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/uncertainGeoreferencedFrequentPattern.jpg\n      :img-alt: An example of uncertain georeferenced frequent patterns\n\n   .. grid-item-card:: Uncertain fault-tolerant frequent patterns\n      :link: ../api/uncertainFaultTolerantFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/uncertainFaultTolerantFrequentPattern.jpg\n      :img-alt: An example of uncertain fault-tolerant frequent patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Uncertain databases",
+"text": "   .. grid-item-card:: Weighted uncertain frequent patterns\n      :link: ../api/weightedUncertainFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/weightedUncertainFrequentPattern.jpg\n      :img-alt: An example of weighted uncertain frequent patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Sequence databases",
+"text": "Each record is an ordered list of itemsets.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Sequential patterns\n      :link: ../api/sequentialPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/sequentialPattern.jpg\n      :img-alt: An example of sequential patterns\n\n   .. grid-item-card:: Sequential patterns with multiple minimum supports\n      :link: ../api/multipleMinimumSupportBasedSequentialPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/multipleMinimumSupportBasedSequentialPattern.jpg\n      :img-alt: An example of sequential patterns with multiple minimum supports\n\n   .. grid-item-card:: Contiguous frequent patterns\n      :link: ../api/contiguousFrequentPattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/contiguousFrequentPattern.jpg\n      :img-alt: An example of contiguous frequent patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Graph databases",
+"text": "Each record is a labelled graph.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Frequent subgraphs\n      :link: ../api/subgraphMining\n      :link-type: doc\n      :img-bottom: ../images/patterns/subgraphMining.jpg\n      :img-alt: An example of frequent subgraphs\n\n   .. grid-item-card:: Frequent subgraphs in uncertain graphs\n      :link: ../api/uncertainGraphMining\n      :link-type: doc\n      :img-bottom: ../images/patterns/uncertainGraphMining.jpg\n      :img-alt: An example of frequent subgraphs in uncertain graphs\n\n   .. grid-item-card:: Graph transactional coverage patterns\n      :link: ../api/graphTransactionalCoveragePattern\n      :link-type: doc\n      :img-bottom: ../images/patterns/graphTransactionalCoveragePattern.jpg\n      :img-alt: An example of graph transactional coverage patterns"
+},
+{
+"source": "guide:patterns",
+"section": "Association rules",
+"text": "Rules derived from frequent patterns.\n\n.. grid:: 1 1 2 2\n   :gutter: 3\n\n   .. grid-item-card:: Association rules\n      :link: ../api/AssociationRules\n      :link-type: doc\n      :img-bottom: ../images/patterns/AssociationRules.jpg\n      :img-alt: An example of association rules"
+},
+{
+"source": "guide:model",
+"section": "The pattern model",
+"text": "Pattern mining is the task of discovering, in a database, every pattern whose value of an interestingness measure\nsatisfies a user-specified threshold. Frequent pattern mining, the most studied instance, finds the sets of items\n(or itemsets) that occur together in at least a user-specified number of transactions of a transactional database.\nIts two classical algorithms are Apriori [AS94]_, which generates the candidates of each length from the patterns of\nthe preceding length, and frequent-pattern growth (FP-growth) [HPY00]_, which compresses the database into a prefix\ntree and grows the patterns from it without generating candidates. The generalisations of frequent pattern mining attach timestamps, utilities (or profits),\nfuzzy memberships, existential probabilities, spatial neighbourhoods or a sequential order to the data, replacing\nthe support by the measure that the application requires. This page defines the terms that the rest of the user\nguide uses, in the notation of frequent pattern mining, and introduces the running example database on which every\ndefinition is illustrated. The pages :doc:`parameters`, :doc:`miners` and :doc:`terminal` reuse the same example, so\nthat the numbers they report can be checked by hand against the definitions below.\n\n.. contents:: On this page\n   :local:\n   :depth: 1"
+},
+{
+"source": "guide:model",
+"section": "Items, transactions and the running example",
+"text": ".. _model-def-database:\n\n**Definition 1 (Item, pattern and transactional database).** Let :math:`I = \\{i_1, i_2, \\ldots, i_n\\}`,\n:math:`n \\geq 1`, be a set of items. A pattern (or itemset) :math:`X` is a non-empty subset of :math:`I`, and a\npattern of :math:`k` items is a :math:`k`-pattern. A transaction :math:`t_{tid} = (tid, Y)` is a pair of a\ntransaction identifier :math:`tid` and a pattern :math:`Y \\subseteq I`, and a transactional database :math:`TDB` is a\nset of transactions whose number is denoted by :math:`|TDB|`. That is, :math:`TDB = \\{t_1, t_2, \\ldots, t_m\\}` with\n:math:`m = |TDB|`.\n\n**Example 1.** Let :math:`I = \\{a, b, c, d, e, f\\}`. The table below is the running example, a transactional\ndatabase of :math:`m = 10` transactions whose lengths range from two to four items, with an average of 2.9 items. The\npattern :math:`\\{a, b\\}` is a 2-pattern, and the transaction :math:`t_1` contains, among others, the patterns\n:math:`\\{a\\}`, :math:`\\{a, b\\}` and :math:`\\{a, b, c\\}`. The timestamp column is used only by the temporal\ndatabase of Example 5.\n\n.. list-table:: The running example: ten transactions over :math:`I = \\{a, b, c, d, e, f\\}`\n   :header-rows: 1\n   :widths: 15 20 65"
+},
+{
+"source": "guide:model",
+"section": "Items, transactions and the running example",
+"text": "   * - tid\n     - timestamp\n     - items\n   * - 1\n     - 1\n     - a, b, c\n   * - 2\n     - 2\n     - a, b\n   * - 3\n     - 3\n     - a, c, d\n   * - 4\n     - 4\n     - b, c, e\n   * - 5\n     - 5\n     - a, b, c, e\n   * - 6\n     - 6\n     - a, d\n   * - 7\n     - 7\n     - b, c\n   * - 8\n     - 8\n     - a, b, c, d\n   * - 9\n     - 9\n     - c, e, f\n   * - 10\n     - 10\n     - a, b, e\n\nIn a PAMI text file every transaction is one line whose items are separated by a separator, the tab character by\ndefault (see :doc:`databases`). Since the identifier of a transaction is its line number, it is not stored, and the\nrunning example is therefore the following file, here called ``sample.txt``:\n\n.. code-block:: text\n\n   a\tb\tc\n   a\tb\n   a\tc\td\n   b\tc\te\n   a\tb\tc\te\n   a\td\n   b\tc\n   a\tb\tc\td\n   c\te\tf\n   a\tb\te"
+},
+{
+"source": "guide:model",
+"section": "Support and frequent patterns",
+"text": ".. _model-def-support:\n\n**Definition 2 (Support of a pattern).** The support of a pattern :math:`X` in :math:`TDB`, denoted by\n:math:`sup(X)`, is the number of transactions of :math:`TDB` that contain :math:`X`. That is,\n:math:`sup(X) = |\\{(tid, Y) \\in TDB : X \\subseteq Y\\}|`.\n\n**Example 2.** In the running example the item :math:`a` occurs in :math:`t_1`, :math:`t_2`, :math:`t_3`,\n:math:`t_5`, :math:`t_6`, :math:`t_8` and :math:`t_{10}`, so that :math:`sup(\\{a\\}) = 7`; likewise\n:math:`sup(\\{b\\}) = sup(\\{c\\}) = 7`, :math:`sup(\\{e\\}) = 4`, :math:`sup(\\{d\\}) = 3` and :math:`sup(\\{f\\}) = 1`. The\npattern :math:`\\{a, b\\}` occurs in :math:`t_1`, :math:`t_2`, :math:`t_5`, :math:`t_8` and :math:`t_{10}`, so that\n:math:`sup(\\{a, b\\}) = 5`, whereas :math:`sup(\\{a, b, c\\}) = 3`.\n\n.. _model-def-frequent:\n\n**Definition 3 (Frequent pattern).** Given a user-specified minimum support (*minSup*), a pattern :math:`X` is a\nfrequent pattern if :math:`sup(X) \\geq minSup`. That is, the set of frequent patterns of :math:`TDB` is\n:math:`FP = \\{X \\subseteq I : X \\neq \\emptyset,\\ sup(X) \\geq minSup\\}`."
+},
+{
+"source": "guide:model",
+"section": "Support and frequent patterns",
+"text": "**Example 3.** At :math:`minSup = 4` the running example has seven frequent patterns: :math:`\\{a\\}`, :math:`\\{b\\}`\nand :math:`\\{c\\}` with support 7, :math:`\\{e\\}` with support 4, :math:`\\{a, b\\}` and :math:`\\{b, c\\}` with support 5,\nand :math:`\\{a, c\\}` with support 4. The pattern :math:`\\{a, b, c\\}` is not frequent, since\n:math:`sup(\\{a, b, c\\}) = 3 < 4`, and neither is any pattern that contains :math:`d` or :math:`f`.\n\nSince every transaction that contains a pattern also contains each of its subsets, the support is anti-monotone, and\nthe algorithms of the frequent-pattern family rely on the following property to prune their search space.\n\n**Property 1 (Downward closure).** If :math:`X \\subseteq X'`, then :math:`sup(X) \\geq sup(X')`; hence, if\n:math:`X` is not frequent, no superset of :math:`X` is frequent.\n\n.. figure:: ../../images/pamiMining.gif\n   :width: 100%\n   :alt: Animation: candidates are counted in five receipts, and those on at least three receipts are kept\n\n   Support in motion: five receipts, and the patterns that reach minSup = 3."
+},
+{
+"source": "guide:model",
+"section": "The threshold convention",
+"text": "The thresholds of PAMI are given in the units in which a user thinks of them, which are not always counts, so that a\nthreshold is converted into a count when ``mine()`` starts, after the database has been read. The following\ndefinition states this convention, which every algorithm follows for its support thresholds; :doc:`parameters`\nstates it for every other kind of parameter.\n\n.. _model-def-convert:\n\n**Definition 4 (Internal value of a threshold).** Let :math:`v` be the value given for a support threshold. Its\ninternal value :math:`\\hat{v}`, the count with which supports are compared, is :math:`\\hat{v} = v` if :math:`v` is an\n``int``, and :math:`\\hat{v} = v \\times |TDB|` if :math:`v` is a ``float``. A ``str`` is first read as a ``float`` if\nit contains a decimal point and as an ``int`` otherwise. That is, :math:`minSup = 0.4` and :math:`minSup = 4` denote\nthe same threshold on a database of ten transactions.\n\n**Example 4.** On the running example, ``minSup=4``, ``minSup=0.4``, ``minSup=\"4\"`` and ``minSup=\"0.4\"`` all yield\nthe internal value 4 (as the ``int`` 4 or the ``float`` 4.0), and each of them returns the seven patterns of Example\n3. By contrast, ``minSup=1`` is a count of one transaction, whereas ``minSup=1.0`` is a proportion of 100% of the\ntransactions; although the two are equal as Python numbers, their internal values differ by a factor of\n:math:`|TDB|`."
+},
+{
+"source": "guide:model",
+"section": "The threshold convention",
+"text": ".. important::\n\n   The type of a threshold, and not only its value, determines its meaning. Write an ``int`` for a count and a\n   ``float`` for a proportion, and write a string threshold with a decimal point (``\"0.1\"``), since a string without\n   one, such as ``\"1e-1\"``, is read with ``int()`` and rejected."
+},
+{
+"source": "guide:model",
+"section": "Temporal databases and durations",
+"text": ".. _model-def-period:\n\n**Definition 5 (Temporal database and periodicity).** A temporal database is a transactional database in which every\ntransaction :math:`(tid, ts, Y)` also carries a timestamp :math:`ts`, and the timestamps do not decrease from one\ntransaction to the next. Let :math:`ts_1 \\leq ts_2 \\leq \\cdots \\leq ts_k` be the timestamps of the\n:math:`k = sup(X)` transactions that contain a pattern :math:`X`, listed with repetition, so that two transactions\nwith one timestamp contribute that timestamp twice, and let :math:`ts_{max}` be the largest timestamp of the database.\nThe periods of :math:`X` are :math:`ts_1 - 0`, where 0 is taken as the start of the database,\n:math:`ts_{j+1} - ts_j` for :math:`1 \\leq j < k`, and :math:`ts_{max} - ts_k`, so that a repeated timestamp yields a\nperiod of 0. The periodicity :math:`per(X)` of :math:`X` is the largest of its periods. Given a user-specified maximum\nperiodicity (*maxPer*), a frequent pattern :math:`X` is a periodic-frequent pattern if :math:`per(X) \\leq maxPer`\n[TAJL09]_."
+},
+{
+"source": "guide:model",
+"section": "Temporal databases and durations",
+"text": "A duration threshold such as *maxPer* is converted as in Definition 4, except that a ``float`` is multiplied by the\nlargest timestamp :math:`ts_{max}`, because a duration is measured in the unit of the timestamps. That is,\n:math:`\\hat{v} = v \\times ts_{max}`. Every algorithm of PAMI follows this rule. A ``float`` *minSup* remains a\nproportion of :math:`|TDB|`. The two sizes coincide on the running example, whose timestamps are 1, 2, ..., 10, but\ndiffer whenever the timestamps are not the line numbers.\n\n**Example 5.** With the timestamps of the running example, the item :math:`e` occurs at the timestamps 4, 5, 9 and\n10, so that its periods are 4, 1, 4, 1 and 0 and :math:`per(\\{e\\}) = 4`. At :math:`minSup = 4` and\n:math:`maxPer = 3`, or equivalently :math:`maxPer = 0.3`, which is :math:`0.3 \\times ts_{max} = 3`, PFP-growth,\nimplemented by the class :class:`~PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth`,\nreturns six periodic-frequent patterns, namely :math:`\\{a\\}`, :math:`\\{b\\}` and :math:`\\{c\\}` with periodicity 2 and\n:math:`\\{a, b\\}`, :math:`\\{a, c\\}` and :math:`\\{b, c\\}` with periodicity 3, and it excludes :math:`\\{e\\}`. In a\nfile, the timestamp is the first value of a line (``1<tab>a<tab>b<tab>c``).\n\n.. figure:: ../images/periodicity.gif\n   :width: 100%\n   :alt: Animation: the gaps between the sales of two products; the largest gap is the periodicity"
+},
+{
+"source": "guide:model",
+"section": "Temporal databases and durations",
+"text": "   The periodicity of two products that are sold equally often. Only one of them is periodic at maxPer = 3."
+},
+{
+"source": "guide:model",
+"section": "Candidates",
+"text": ".. _model-def-candidate:\n\n**Definition 6 (Candidate pattern).** A candidate pattern is a pattern whose support, or other interestingness\nmeasure, an algorithm computes and compares with a threshold, whether the pattern is then accepted or rejected. The\nnumber of candidates of a run therefore measures the part of the search space that the algorithm visits, independently\nof the speed of the machine.\n\n**Example 6.** On the running example at :math:`minSup = 4`, FP-growth counts the support of the six items and, in\nthe conditional pattern bases of the frequent items, computes the local supports of the six 2-patterns of the four\nfrequent items and of the 3-pattern :math:`\\{a, b, c\\}`, so that ``getNumberOfCandidates()`` returns 13 for a result\nof seven frequent patterns. Apriori also tests 13 candidates on this database, since it generates\n:math:`\\{a, b, c\\}` from the frequent 2-patterns :math:`\\{a, b\\}`, :math:`\\{a, c\\}` and :math:`\\{b, c\\}`, so\nthat, on this database, the two algorithms test the same candidates, although they traverse the search space\ndifferently. Constructed with ``keepCandidates=True``, a miner returns the candidates themselves through\n``getCandidatePatterns()``."
+},
+{
+"source": "guide:model",
+"section": "Problem definition",
+"text": "Given a transactional database :math:`TDB` and a user-specified minimum support *minSup*, given as a count or as a\nproportion of :math:`|TDB|`, frequent pattern mining is the task of finding the complete set :math:`FP` of frequent\npatterns, each with its support. Every algorithm of the variant ``basic`` of :doc:`../api/frequentPattern` solves this\nproblem; the variants ``closed``, ``maximal`` and ``topk`` return a defined subset of :math:`FP`, and the other\nfamilies replace the database and the measure, as the definition at the top of each page of the\n:doc:`../api/index` states. The page :doc:`miners` describes the classes that implement these algorithms, and\n:doc:`parameters` describes the valid values of their thresholds."
+},
+{
+"source": "guide:model",
+"section": "References",
+"text": ".. [AS94] R. Agrawal and R. Srikant, \"Fast algorithms for mining association rules,\" in *Proceedings of the 20th\n   International Conference on Very Large Data Bases (VLDB)*, 1994, pp. 487-499.\n.. [HPY00] J. Han, J. Pei and Y. Yin, \"Mining frequent patterns without candidate generation,\" in *Proceedings of\n   the ACM SIGMOD International Conference on Management of Data*, 2000, pp. 1-12.\n.. [TAJL09] S. K. Tanbeer, C. F. Ahmed, B.-S. Jeong and Y.-K. Lee, \"Discovering periodic-frequent patterns in\n   transactional databases,\" in *Advances in Knowledge Discovery and Data Mining (PAKDD 2009)*, Lecture Notes in\n   Computer Science, vol. 5476, Springer, 2009, pp. 242-253."
+},
+{
+"source": "guide:install",
+"section": "Installation",
+"text": "PAMI requires Python 3.10 or later (``python_requires='>=3.10'`` in ``setup.py``), since its code uses\n``int.bit_count`` and annotations of the form ``X | None``, and it is installed from PyPI:\n\n.. code-block:: console\n\n   $ pip install -U pami\n\nThe development version is installed from GitHub:\n\n.. code-block:: console\n\n   $ pip install git+https://github.com/UdayLab/PAMI.git\n\nIf you have never installed a Python program, follow the `setup tutorial\n<https://github.com/UdayLab/PAMI/blob/main/tutorial/setup.md>`_ for Windows, macOS and Linux.\n\n.. figure:: ../../tutorial/images/setup.gif\n   :width: 100%\n   :alt: Animation: the commands of the installation in a terminal\n\n   The installation in a folder of its own (a virtual environment)."
+},
+{
+"source": "guide:install",
+"section": "Required packages",
+"text": "``pip`` installs the following packages with PAMI, none of which needs a GPU, a Java runtime or a documentation tool.\n\n.. list-table::\n   :header-rows: 1\n   :widths: 30 70\n\n   * - Package\n     - Purpose in PAMI\n   * - ``psutil``\n     - memory and processor-time statistics, the limit ``memoryLimitMB`` and the energy estimate\n   * - ``pandas``\n     - input data frames and ``getPatternsAsDataFrame``\n   * - ``numpy``\n     - numerical arrays\n   * - ``validators``\n     - inputs given as URLs\n   * - ``deprecated``\n     - deprecated aliases such as ``startMine``\n   * - ``joblib``\n     - efimParallel and the other CPU-parallel miners\n   * - ``bitarray``\n     - GTCP (graph transactional coverage patterns)\n   * - ``networkx``\n     - ``PAMI.extras.graph`` and the graph utilities of ``PAMI.extras.stats`` and ``PAMI.extras.visualize``\n   * - ``matplotlib``, ``plotly``\n     - static and interactive plots in ``PAMI.extras``\n   * - ``tqdm``\n     - progress bars in ``PAMI.extras``\n   * - ``discord.py``\n     - ``PAMI.extras.messaging.discord``\n\nSince none of these packages reads parquet, feather or Excel files, a database or a result in parquet or feather\nformat requires ``pyarrow``, and one in Excel format (xlsx) requires ``openpyxl``, both of which the extra\n``formats`` installs; without the package, PAMI raises an :class:`ImportError` that names the package to install."
+},
+{
+"source": "guide:install",
+"section": "Optional packages (extras)",
+"text": "Optional dependencies are installed with *extras*, several of which can be combined, as in\n``pip install 'pami[spark,formats]'``:\n\n.. list-table::\n   :header-rows: 1\n   :widths: 40 60"
+},
+{
+"source": "guide:install",
+"section": "Optional packages (extras)",
+"text": "   * - Command\n     - Adds\n   * - ``pip install 'pami[formats]'``\n     - reading and writing parquet, feather and Excel files (``pyarrow``, ``openpyxl``), and Avro files in the Spark\n       miners of :doc:`../api/frequentPattern` (``fastavro``)\n   * - ``pip install 'pami[gpu]'``\n     - the CUDA algorithms (``*/cuda/``, GPUEFIM, cuREFIM; ``cupy``, ``pycuda``); needs an NVIDIA GPU and the CUDA\n       toolkit, and if the generic ``cupy`` does not build, the wheel for the CUDA version, e.g. ``cupy-cuda12x``\n   * - ``pip install 'pami[rapids]'``\n     - RAPIDS cuDF for gdscuGPPMiner (``cudf-cu12``, CUDA 12)\n   * - ``pip install 'pami[spark]'``\n     - the PySpark algorithms (``*/pyspark/``) and ADFPGrowth (``pyspark``); needs a Java runtime, version 17 or later\n       for PySpark 4\n   * - ``pip install 'pami[fast]'``\n     - the compiled, multi-threaded georeferenced algorithms GFP*DFSPlus and PGeoBitGrowth (``numba``)\n   * - ``pip install 'pami[maps]'``\n     - map plots and geodesic neighbourhoods in ``PAMI.extras`` (``folium``, ``geopy``)\n   * - ``pip install 'pami[notebook]'``\n     - display helpers in ``PAMI.extras.graph`` (``ipython``)\n   * - ``pip install 'pami[docs]'``\n     - the packages that build this documentation (``sphinx``, ``pydata-sphinx-theme``, ``sphinx-design``,\n       ``sphinx-copybutton``)\n   * - ``pip install 'pami[test]'``\n     - the packages that the test suite needs (``pytest``, ``pyspark``, ``openpyxl``, ``bitarray``); the Spark tests\n       also need a Java runtime\n   * - ``pip install 'pami[dev]'``\n     - building and publishing the package (``twine``, ``setuptools``, ``build``) and the checks of ``tools/ci``,\n       which read the environment files (``pyyaml``)\n   * - ``pip install 'pami[agent]'``\n     - Claude as the language model of :doc:`../user_guide/agent` (``AnthropicProvider``; ``anthropic``); the local\n       open-weight model needs no Python package, since llama-server is downloaded as a binary on first use\n   * - ``pip install 'pami[all]'``\n     - every extra above except ``gpu`` and ``rapids``, which cannot be installed without CUDA"
+},
+{
+"source": "guide:install",
+"section": "Tested configurations",
+"text": "The test suite of the repository has been run on Python 3.10.12 and on Python 3.15.3 with pandas 3.1.2, NumPy 2.5.5\nand PySpark 4.3.0 on OpenJDK 21. The classifiers of ``setup.py`` list the Python versions 3.10 to 3.15.\n\nThe conda environment ``environment.yml`` of the repository is the development environment and the environment of\nthe full jobs of the continuous integration. It contains the required packages, the packages of the CPU extras\n(among them ``pyarrow`` and ``anthropic``), the test and documentation tools, and ``pyspark>=3.5`` with\n``openjdk=21``, since PySpark 4 needs Java 17 or later; the GPU packages are listed separately in\n``ci/conda/gpu.yml``, and ``ci/conda/minimal.yml`` holds only the packages that ``pip install pami`` installs. The\nenvironment is created, and PAMI installed into it, by\n\n.. code-block:: console\n\n   $ conda env create -f environment.yml\n   $ conda activate pami\n   $ pip install -e . --no-deps"
+},
+{
+"source": "guide:install",
+"section": "Checking the installation",
+"text": "The installed version is printed by\n\n.. code-block:: console\n\n   $ python -c \"import importlib.metadata as m; print(m.version('pami'))\"\n\nwhich gives ``2026.12.26.1`` for the version that this documentation describes. This command reports the version of\nthe installed distribution, as recorded by ``pip``, whereas ``python -c \"import PAMI; print(PAMI.__version__)\"``\nreports the version of the code that is actually imported; the two differ when, for example, a checkout of the\nrepository precedes the installed package on ``sys.path``."
+},
+{
+"source": "guide:synthetic",
+"section": "Make synthetic data",
+"text": "A **synthetic database** is made by a program, with random numbers. Use it to practise, to test your own code, or to measure how fast an algorithm is. Do not use it to learn something about the world: its patterns have no meaning.\n\nThis page shows the four kinds of **fuzzy** data step by step. The other kinds work in the same way, and [the documentation](https://pami-1.readthedocs.io/en/latest/learn/synthetic.html) has an example of each."
+},
+{
+"source": "guide:synthetic",
+"section": "What is fuzzy data?",
+"text": "In a shop, bread is in a basket or it is not. Other facts are a matter of degree: the air can be *a little* or *very* polluted. In fuzzy data every item therefore has a **degree** (also called membership), a number above 0 and up to 1."
+},
+{
+"source": "guide:synthetic",
+"section": "Which generator do I need?",
+"text": "Ask two questions: does the *time* matter, and are the items *places*?\n\n| My items are | Time matters? | Generator | Then find patterns with |\n|---|---|---|---|\n| names | no | `FuzzyDatabase` | `FFIMiner` |\n| names | yes | `FuzzyTemporalDatabase` | `FPFPMiner` |\n| places | no | `FuzzyGeoReferentialTransactionalDatabase` | `FFSPMiner` |\n| places | yes | `FuzzyGeoReferentialTemporalDatabase` | `FGPFPMiner` |\n\n[Install PAMI](../start/install.md) first, then run the programs below one after another, or [open them in Google Colab](https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/extras/syntheticDataGenerators/fuzzyDatabases.ipynb) without installing anything."
+},
+{
+"source": "guide:synthetic",
+"section": "1. Only degrees",
+"text": "This makes 6 rows with at most 3 of 4 items. The `seed` is any whole number; the same number makes the same data again.\n\n```python\nfrom PAMI.extras.syntheticDataGenerator.fuzzyDatabase import FuzzyDatabase\n\ngenerator = FuzzyDatabase(\n    databaseSize=6, numItems=4, maxItemsPerTransaction=3, seed=105)\nprint(generator.create())\ngenerator.save(\"fuzzy.txt\")\n```\n\n```text\n  Transactions            fuzzyValues\n0    [3, 4, 1]   [0.975, 0.003, 0.32]\n1    [3, 2, 1]   [0.871, 0.357, 0.17]\n2          [1]                [0.676]\n3       [3, 1]         [0.868, 0.441]\n4    [4, 2, 3]  [0.903, 0.893, 0.943]\n5    [2, 3, 1]  [0.627, 0.319, 0.983]\n```\n\nIn the first row, item 3 has the degree 0.975, item 4 the degree 0.003 and item 1 the degree 0.32."
+},
+{
+"source": "guide:synthetic",
+"section": "2. Degrees and times",
+"text": "```python\nfrom PAMI.extras.syntheticDataGenerator.fuzzyTemporalDatabase import (\n    FuzzyTemporalDatabase)\n\ngenerator = FuzzyTemporalDatabase(\n    databaseSize=6, numItems=4, maxItemsPerTransaction=3,\n    occurrenceProbabilityOfSameTimestamp=0.1,\n    occurrenceProbabilityToSkipSubsequentTimestamp=0.1,\n    seed=105)\ngenerator.create()\ngenerator.save(\"fuzzyTemporal.txt\")\nprint(open(\"fuzzyTemporal.txt\").read())\n```\n\n```text\n1\t3\t4\t1:0.975\t0.003\t0.32\n2\t3\t2\t1:0.871\t0.357\t0.17\n3\t1:0.676\n4\t3\t1:0.868\t0.441\n4\t4\t2\t3:0.903\t0.893\t0.943\n6\t2\t3\t1:0.627\t0.319\t0.983\n```\n\nA line of the file is the time, the items, a colon, and the degrees in the same order. The two probabilities decide how regular the times are: here, on average, one row in ten shares the time of the row before, and one new time in ten skips a value. Both are 0.1 if you leave them out. In this small example, two rows share the time 4, and the time 5 is skipped."
+},
+{
+"source": "guide:synthetic",
+"section": "3. Degrees and places",
+"text": "The items are now points on a map. `x1`, `y1`, `x2` and `y2` are the corners of the map, in whole numbers; `x2` and `y2` themselves are not used.\n\n```python\nfrom PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTransactionalDatabase import (\n    FuzzyGeoReferentialTransactionalDatabase)\n\ngenerator = FuzzyGeoReferentialTransactionalDatabase(\n    databaseSize=6, numItems=4, maxItemsPerTransaction=3,\n    x1=0, y1=0, x2=5, y2=5, seed=105)\ngenerator.create()\ngenerator.save(\"fuzzyPlaces.txt\")\nprint(open(\"fuzzyPlaces.txt\").read())\n```\n\n```text\n(2, 1)\t(3, 3)\t(3, 0):0.975\t0.003\t0.32\n(2, 1)\t(1, 4)\t(3, 0):0.871\t0.357\t0.17\n(3, 0):0.676\n(2, 1)\t(3, 0):0.868\t0.441\n(3, 3)\t(1, 4)\t(2, 1):0.903\t0.893\t0.943\n(1, 4)\t(2, 1)\t(3, 0):0.627\t0.319\t0.983\n```\n\nAn algorithm for places reports only places that are close to each other, so it needs a **second file** with the neighbours of every place. You choose the largest distance, `maxDist`:\n\n```python\ngenerator.saveNeighbours(\"neighbours.txt\", maxDist=3)\nprint(open(\"neighbours.txt\").read())\n```\n\n```text\n(3, 0)\t(2, 1)\t(3, 3)\n(1, 4)\t(3, 3)\n(2, 1)\t(3, 0)\t(3, 3)\n(3, 3)\t(3, 0)\t(1, 4)\t(2, 1)\n```\n\nThe first place of a line is followed by all places at most 3 away from it."
+},
+{
+"source": "guide:synthetic",
+"section": "4. Degrees, times and places",
+"text": "```python\nfrom PAMI.extras.syntheticDataGenerator.fuzzyGeoReferentialTemporalDatabase import (\n    FuzzyGeoReferentialTemporalDatabase)\n\ngenerator = FuzzyGeoReferentialTemporalDatabase(\n    databaseSize=6, numItems=4, maxItemsPerTransaction=3,\n    x1=0, y1=0, x2=5, y2=5, seed=105)\ngenerator.create()\ngenerator.save(\"fuzzyPlacesInTime.txt\")\ngenerator.saveNeighbours(\"neighbours.txt\", maxDist=3)\nprint(open(\"fuzzyPlacesInTime.txt\").read())\n```\n\n```text\n1\t(2, 1)\t(3, 3)\t(3, 0):0.975\t0.003\t0.32\n2\t(2, 1)\t(1, 4)\t(3, 0):0.871\t0.357\t0.17\n3\t(3, 0):0.676\n4\t(2, 1)\t(3, 0):0.868\t0.441\n4\t(3, 3)\t(1, 4)\t(2, 1):0.903\t0.893\t0.943\n6\t(1, 4)\t(2, 1)\t(3, 0):0.627\t0.319\t0.983\n```"
+},
+{
+"source": "guide:synthetic",
+"section": "Find patterns in it",
+"text": "Which neighbouring places have high degrees together, again and again? `minSup=0.1` asks for a total degree of at least a tenth of the 6 rows, and `maxPer=3` allows no gap longer than 3.\n\n```python\nfrom PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner import (\n    FGPFPMiner)\n\nminer = FGPFPMiner(\"fuzzyPlacesInTime.txt\", \"neighbours.txt\", minSup=0.1, maxPer=3)\nminer.mine()\nfor pattern, support in miner.getPatterns().items():\n    print(pattern.split(\"\\t\"), round(float(support), 3))\n```\n\n```text\n['(3, 3)'] 0.906\n['(3, 3)', '(2, 1)'] 0.906\n['(1, 4)'] 1.877\n['(3, 0)'] 2.59\n['(3, 0)', '(2, 1)'] 1.25\n['(2, 1)'] 3.976\n```\n\nThe last pair, (3, 0) and (2, 1), has the total degree 1.25: in every row that has both places, the smaller degree counts.\n\n[PAMI Agent-AI](../agent/index.md) can do this step for you: give it the files and say in your own words what you are looking for."
+},
+{
+"source": "guide:synthetic",
+"section": "How large should it be?",
+"text": "| Number | A first choice | If you increase it |\n|---|---|---|\n| `databaseSize` | 1,000 to practise, 100,000 to measure | more to read; the time grows about in proportion |\n| `numItems` | 100 | every item becomes rarer, and there are fewer patterns |\n| `maxItemsPerTransaction` | 10 | many more combinations; the time grows quickly |\n\nThe number of items in a row is drawn from 1 to `maxItemsPerTransaction`, so its average is about half of the largest value."
+},
+{
+"source": "guide:synthetic",
+"section": "For coders",
+"text": "- **Repeatable.** Each generator has its own source of random numbers, so your other random numbers do not change it. The same `seed` gives the same transactions and degrees in all four generators, the same times in both with times, and the same places in both with places; you can therefore study the effect of the times or the places alone.\n- **No file needed.** `create()` returns a pandas data frame with the columns `TS` (only with times), `Transactions` and `fuzzyValues`, and `createNeighbours(maxDist)` one with `items` and `Neighbours`. The algorithms accept them in place of the file names.\n- **Places as a dictionary.** `generator.itemPoint` maps every item number to its point, for example for a map.\n- **Whole coordinates.** The algorithms read the text after the last full stop of an item as its fuzzy region, such as `.L` for low, so a coordinate such as 0.5 is refused.\n- **One row per time.** `FPPFPMiner` and `FPPFPTwoPhase` need `occurrenceProbabilityOfSameTimestamp=0`.\n- **Reference.** All parameters are in the [API documentation](https://pami-1.readthedocs.io/en/latest/api/extras.html), and the programs are in [the folder of the generators](https://github.com/UdayLab/PAMI/tree/main/PAMI/extras/syntheticDataGenerator)."
+},
+{
+"source": "guide:datasets",
+"section": "Benchmark datasets",
+"text": "Use `datasets.load()` to download a dataset once and get its local file path. The default kind is `transactional`. Use `temporal` for timestamped transactions.\n\n```python\nfrom PAMI import datasets\n\ntransactions = datasets.load(\"Mushroom\")\ntimestamps = datasets.load(\"Kosarak\", kind=\"temporal\")\nfuzzy_names = datasets.available(kind=\"fuzzyTransactional\")\n```"
+},
+{
+"source": "guide:datasets",
+"section": "Available datasets",
+"text": "A check mark means the loader provides that dataset and kind. Use the exact dataset name shown below."
+},
+{
+"source": "guide:datasets",
+"section": "Available datasets",
+"text": "| Dataset | transactional | temporal | utility | externalUtility | fuzzyTransactional | fuzzyTemporal | georeferencedTransactional | georeferencedTemporal | uncertain |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| `Accidents` | ✓ | — | — | ✓ | — | — | — | — | — |\n| `aerosolOpticalDepth` | — | — | — | — | — | — | ✓ | ✓ | — |\n| `Air pollution Japan` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |\n| `BMS-POS` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `BMS-WebView-1` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `BMS-WebView-2` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `Chainstore` | ✓ | — | — | — | — | — | — | — | — |\n| `Chess` | ✓ | ✓ | — | ✓ | — | — | — | — | ✓ |\n| `Connect` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |\n| `FAA-accidents_merged` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |\n| `FAA-accidents_unmerged` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |\n| `Foodmart` | ✓ | — | — | — | — | — | — | — | — |\n| `globalDrought` | — | — | — | — | — | — | ✓ | ✓ | — |\n| `japan_minRain1` | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | — |\n| `Kosarak` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `Kosarak-dedup-x10` | — | ✓ | — | — | — | — | — | — | — |\n| `Kosarak-x10` | — | ✓ | — | — | — | — | — | — | — |\n| `modisAOD` | ✓ | ✓ | — | — | — | — | — | — | — |\n| `modisEVI` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |\n| `modisNDVI` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |\n| `modisWildfire` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |\n| `Mushroom` | ✓ | — | — | — | — | — | — | — | — |\n| `pollution_15` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |\n| `PUMSB` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `PUMSB-STAR` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `Retail` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `Retail-x10` | — | ✓ | — | — | — | — | — | — | — |\n| `soramame` | — | — | — | — | — | — | ✓ | ✓ | — |\n| `T10I4D1000K` | — | — | — | ✓ | — | — | — | — | — |\n| `T10I4D100K` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `T10I4D100K-x10` | — | ✓ | — | — | — | — | — | — | — |\n| `T20I1000D1M` | — | ✓ | — | — | — | — | — | — | — |\n| `T20I6D100K` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |\n| `T40I10D100K` | ✓ | — | — | — | — | — | — | — | — |\n| `vegetationIndex` | — | — | — | — | — | — | ✓ | ✓ | — |\n| `WebDocs` | — | ✓ | — | — | — | — | — | — | — |\n| `wildFire` | — | — | — | — | — | — | ✓ | ✓ | — |"
+},
+{
+"source": "guide:datasets",
+"section": "Available datasets",
+"text": "!!! warning \"Kosarak-x10 repeats items\"\n\n    270 of the 9.9 million lines of `Kosarak-x10` list an item more than once, so the algorithms refuse it ([rule 5](rules.md#rules-for-every-type)). Use `Kosarak-dedup-x10` instead."
+},
+{
+"source": "guide:datasets",
+"section": "Sources",
+"text": "- Mushroom, T40I10D100K, and Accidents come from the [FIMI repository](https://fimi.uantwerpen.be/data/). Its Accidents entry covers traffic accidents and includes the source acknowledgment requirements.\n- Foodmart and Chainstore use the frequent itemset mining files from the [SPMF collection](https://www.philippe-fournier-viger.com/spmf/index.php?link=datasets.php).\n- All other entries come from the [University of Aizu dataset catalog](https://u-aizu.ac.jp/~udayrage/datasets.html)."
+},
+{
+"source": "guide:rules",
+"section": "Rules for creating a database",
+"text": "Every algorithm of PAMI reads one type of database. This page gives, for each type, the form of a line, an example, and the rules that your file must follow. The examples use commas so that you can see the separator. A tab is the default of PAMI; for commas, give `sep=\",\"`."
+},
+{
+"source": "guide:rules",
+"section": "Which type do I need?",
+"text": "| Your data | Type |\n|---|---|\n| what was bought, seen or used together | [transactional](#transactional-database) |\n| the same, and *when* | [temporal](#temporal-database) |\n| the same, and *how much each item earned* | [utility](#utility-database) |\n| measurements described in words, such as *high* or *low* | [fuzzy](#fuzzy-database) |\n| items that are present only with some probability | [uncertain](#uncertain-database) |\n| items that are places | [geo-referenced](#geo-referenced-database) |\n| events in an order | [sequence](#sequence-database) |\n| networks or molecules | [graph](#graph-database) |"
+},
+{
+"source": "guide:rules",
+"section": "Rules for every type",
+"text": "1. **One line is one transaction** (one customer, one day, one sequence). There is no header line and no line number; the exceptions are named below.\n2. **Use one separator in the whole file**, and only between values. An item must not contain the separator. With a tab, names such as `Point(0 1)` or `rice, brown` are safe.\n3. **Do not use `:` in an item** of a utility, fuzzy or uncertain database, because `:` separates the sections of a line.\n4. **Write an item always in the same way.** `Milk` and `milk` are two items.\n5. **An item occurs only once in a transaction.** Otherwise PAMI stops with an error that shows the number of the line and the line. Sequences are the exception.\n6. **An empty line is allowed, but it is not a transaction.** PAMI skips it, does not count it in the size of the database, and gives a warning. You may keep empty lines so that the lines stay in step with times or other data.\n7. **Save the file as UTF-8 text** (`.txt`, `.csv` or `.tsv`). Excel, parquet, feather, json and jsonl files and pandas data frames are read too; see the [names of their columns](https://pami-1.readthedocs.io/en/latest/user_guide/databases.html#databases-columns).\n\n!!! tip \"If an empty transaction should count\"\n\n    Write an imaginary item that does not occur in your database, such as `nothing`, in each empty line. After mining, remove the pattern `nothing` from the result."
+},
+{
+"source": "guide:rules",
+"section": "Transactional database",
+"text": "`item1,item2,...,itemN`\n\n<!-- example: transactional -->\n```text\nbread,milk\nbread,butter,milk\nbread,butter\n```\n\n- The order of the items in a line, and the order of the lines, do not matter.\n- Quantities have no place here. Write `bread` once, or create a utility database.\n\n!!! failure \"Wrong\"\n\n    `bread,milk,bread`: *bread* occurs twice. Write `bread,milk`."
+},
+{
+"source": "guide:rules",
+"section": "Temporal database",
+"text": "`timestamp,item1,item2,...,itemN`\n\n<!-- example: temporal -->\n```text\n1,bread,milk\n2,bread,butter,milk\n4,bread,butter\n```\n\n- The first value of every line is the timestamp, a **whole number**. Dates and decimal numbers are refused, so number the days, hours or minutes.\n- **Start at 1.** The first period of a pattern is counted from time 0. If you start at 1001, the first gap is 1001, and hardly any pattern is periodic.\n- Choose the unit with care. `maxPer=7` means 7 days only if your timestamps are days.\n- Leave out the times at which nothing happened, as time 3 above. PAMI sees the gap in the timestamps.\n- Sort the lines by time. Several lines may have the same timestamp, but some algorithms need different ones; their page says so.\n- A line with only a timestamp counts as an empty line, and its timestamp is ignored.\n\n!!! failure \"Wrong\"\n\n    `2026-12-30,bread,milk`: a date is not a whole number. Write the number of the day, such as `1,bread,milk`."
+},
+{
+"source": "guide:rules",
+"section": "Utility database",
+"text": "`item1,...,itemN:total:utility1,...,utilityN`\n\n<!-- example: utility -->\n```text\nbread,jam,butter:45:10,20,15\nbread,butter:30:20,10\n```\n\n- A line has three sections: the items, the total utility of the transaction, and the utility of each item, in the same order as the items.\n- **As many utilities as items.**\n- **The total is the sum of the utilities**: 10 + 20 + 15 = 45.\n- The utility of an item is what it earned in this transaction, that is, its quantity multiplied by its unit profit. Two loaves with a profit of 5 each give 10.\n- If a receipt lists an item twice, add its two utilities and write the item once.\n- **Use whole numbers that are not negative.** Several algorithms refuse fractions. Express money in the smallest unit, such as cents.\n\n!!! failure \"Wrong\"\n\n    `bread,jam:30:10`: two items but one utility."
+},
+{
+"source": "guide:rules",
+"section": "Fuzzy database",
+"text": "`item1.region,...,itemN.region:degree1,...,degreeN`\n\n<!-- example: fuzzy -->\n```text\nbread.High,jam.Low:0.6,0.8\nbread.High,butter.High:0.5,0.9\n```\n\n- An item is a name and a region, such as `jam.Low`.\n- The degree says how well the region fits. It lies **between 0 and 1**. PAMI does not check this, and a larger number makes the support too large.\n- **As many degrees as items**, in the same order.\n- `bread.High` and `bread.Low` are two items and may stand in one line. `bread.High` itself may stand there only once.\n- With times, put the timestamp first, as in a temporal database: `1,bread.High,jam.Low:0.6,0.8`.\n- You need not calculate the degrees yourself. PAMI has [converters](https://pami-1.readthedocs.io/en/latest/api/extras.html) that turn quantities into degrees."
+},
+{
+"source": "guide:rules",
+"section": "Uncertain database",
+"text": "`item1,...,itemN:probability1,...,probabilityN`\n\n<!-- example: uncertain -->\n```text\nbread,jam,butter:0.9,0.7,0.1\nbread,butter:1.0,0.5\n```\n\n- A probability lies **between 0 and 1**. PAMI does not check the upper limit, and a larger number makes the support too large. An item with probability 0 is ignored.\n- **As many probabilities as items**, in the same order; otherwise the algorithm stops with an error.\n- With times, put the timestamp first: `1,bread,jam:0.9,0.7`."
+},
+{
+"source": "guide:rules",
+"section": "Geo-referenced database",
+"text": "You need **two files**: the database and the list of neighbours. The database has the form of a transactional, temporal, utility, fuzzy or uncertain database whose items are places.\n\n<!-- example: geo -->\n```text\nPoint(0 0),Point(0 1)\nPoint(0 0),Point(0 1),Point(5 5)\n```\n\n`item,neighbour1,neighbour2,...`\n\n<!-- example: neighbours -->\n```text\nPoint(0 0),Point(0 1)\nPoint(0 1),Point(0 0)\n```\n\n- **Both places must list each other.** If only `Point(0 0)` lists `Point(0 1)`, PAMI does not take them as neighbours.\n- Write a place in exactly the same way in both files. `Point(0 1)` and `Point(0.0 1.0)` are different items.\n- A place does not list itself.\n- The converters of PAMI [calculate the neighbours](https://pami-1.readthedocs.io/en/latest/api/extras.html) from the coordinates and a maximum distance."
+},
+{
+"source": "guide:rules",
+"section": "Sequence database",
+"text": "`item,item,-1,item,...`\n\n<!-- example: sequence -->\n```text\nbread,milk,-1,butter,-1\nbread,-1,milk,-1,butter,-1\n```\n\n- One line is one sequence, such as all visits of one customer.\n- `-1` ends a group of items that belong together, such as one visit. Do not use `-1` as an item.\n- The order of the groups matters; the order of the items in a group does not.\n- An item may occur again in a later group."
+},
+{
+"source": "guide:rules",
+"section": "Graph database",
+"text": "<!-- example: graph -->\n```text\nt # 0\nv 0 1\nv 1 2\ne 0 1 5\nt # 1\nv 0 1\nv 1 2\ne 0 1 5\n```\n\n- `t # 0` starts graph number 0, `v 0 1` is vertex 0 with label 1, and `e 0 1 5` is an edge between the vertices 0 and 1 with label 5.\n- Separate the values by one space. A label is a number or a word without spaces, such as `C` for carbon.\n- Number the vertices of each graph 0, 1, 2 and so on, and write them before the edges.\n- Write each edge once, with at most one edge between two vertices."
+},
+{
+"source": "guide:rules",
+"section": "Files that some algorithms need in addition",
+"text": "| File | One line | Used for |\n|---|---|---|\n| Neighbours | `Point(0 0),Point(0 1)` | geo-referenced patterns |\n| Weights | `bread,0.6` | weighted patterns |\n| Minimum supports | `bread,8` | multiple minimum supports |\n\nGive **every item** a line in the file of weights or of minimum supports. An item without one is left out of the result without a message."
+},
+{
+"source": "guide:rules",
+"section": "Special forms",
+"text": "- **Table of 0 and 1.** The algorithms of `frequentPattern.binary` read one column per item. Here the first line *is* a header with the names of the items, and every other line holds `1` if the item is present and `0` if not.\n- **Strings**, such as DNA. The first line is the header `Id,Sequence`, and every other line is an identifier and a string, such as `1,GACTTTC`."
+},
+{
+"source": "guide:rules",
+"section": "Check your file",
+"text": "```python\nfrom PAMI.agent import profile\n\nprint(profile(\"myDatabase.csv\", sep=\",\"))\n```\n\nIt shows the type that PAMI recognises, the number of transactions and items, and the problems, such as empty lines, repeated items or timestamps out of order. No language model is needed.\n\nIf you have a table with one product per line, you need not create the database yourself: see [I have a spreadsheet](index.md#i-have-a-spreadsheet)."
+},
+{
+"source": "guide:index",
+"section": "Which form does PAMI read?",
+"text": "In a text file, each line is one transaction. The items are separated by a tab, or by the character that you give with `sep`.\n\n| Kind of data | One line of the file, with commas | Good for |\n|---|---|---|\n| Transactions | `bread,milk,butter` | what occurs together |\n| With a time, a whole number, first | `1,bread,milk` | what returns regularly |\n| With values: items, total, value of each item | `bread,milk:5:2,3` | what earns the most |\n| With probabilities or degrees | `bread,milk:0.9,0.4` | uncertain or fuzzy data |\n\n!!! important \"Creating a file yourself?\"\n\n    Read the [rules for creating a database](rules.md) of each type. The two that matter most: an item stands only once in a line, and an empty line is allowed but not counted.\n\nxlsx, parquet, feather, json and jsonl files and pandas data frames are read too. All details are in the [guide to databases](https://pami-1.readthedocs.io/en/latest/user_guide/databases.html)."
+},
+{
+"source": "guide:index",
+"section": "I have a spreadsheet",
+"text": "Most tables have one product per line and a header:\n\n```text\nreceipt,day,product,quantity,price\n1,1,bread,2,3\n```\n\nYou need not convert it yourself. PAMI proposes the steps, and you approve or refuse each of them. Your file is not changed.\n\n=== \"In the browser\"\n\n    Click **Add file**, then the name of the dataset, then **Prepare**, and read each step before you click **Approve**.\n\n=== \"In the terminal\"\n\n    ```bash\n    python -m PAMI.agent --database sales.csv --family frequentPattern --minSup 12\n    ```\n\n    The agent recognises the table and asks before each step.\n\n=== \"In Python\"\n\n    ```python\n    import pandas as pd\n\n    sales = pd.read_csv(\"sales.csv\")\n    baskets = pd.DataFrame({\"Transactions\": sales.groupby(\"receipt\")[\"product\"].apply(list)})\n    ```\n\n!!! warning \"Read the step that groups the rows\"\n\n    It shows the first transactions. If they do not look like your receipts, patients or days, the wrong column was chosen, and no later check can find that out for you."
+},
+{
+"source": "guide:index",
+"section": "I have no data yet",
+"text": "- [baskets.csv](../files/baskets.csv) and [sales.csv](../files/sales.csv): the small shop of these pages\n- [Datasets](datasets.md): well-known research databases, downloaded by name\n- [Make synthetic data](synthetic.md): a database of any size, also with times, places and degrees"
+},
+{
+"source": "guide:install",
+"section": "Install PAMI",
+"text": "You do this once, on Windows, macOS or Linux.\n\n!!! tip \"No installation wanted?\"\n\n    [Open the notebook in Google Colab](https://colab.research.google.com/github/UdayLab/PAMI/blob/main/docs/agent/agent.ipynb). It runs in your browser, on a computer of Google; you need a Google account. Do not upload confidential data there."
+},
+{
+"source": "guide:install",
+"section": "Step 1: install Python",
+"text": "PAMI needs Python 3.10 or later.\n\n=== \"Windows\"\n\n    Download Python from [python.org/downloads](https://www.python.org/downloads/) and open the file. If the installer offers the box **Add python.exe to PATH**, tick it.\n\n=== \"macOS\"\n\n    Download Python from [python.org/downloads](https://www.python.org/downloads/), open the file and follow the installer.\n\n=== \"Linux\"\n\n    Python is usually there. On Ubuntu or Debian, type `sudo apt install python3 python3-venv` in a terminal."
+},
+{
+"source": "guide:install",
+"section": "Step 2: open a terminal",
+"text": "A terminal is a window in which you type commands. After each command, press Enter.\n\n=== \"Windows\"\n\n    Press the Windows key, type `cmd`, and open **Command Prompt**.\n\n=== \"macOS\"\n\n    Press Command and Space, type `Terminal`, and press Enter.\n\n=== \"Linux\"\n\n    Press Ctrl, Alt and T."
+},
+{
+"source": "guide:install",
+"section": "Step 3: install PAMI",
+"text": "Copy these lines one by one. The first two make a private folder for PAMI, so that nothing else on your computer changes.\n\n=== \"Windows\"\n\n    ```bat\n    py -m venv pami-env\n    pami-env\\Scripts\\activate\n    python -m pip install pami\n    ```\n\n=== \"macOS\"\n\n    ```bash\n    python3 -m venv pami-env\n    source pami-env/bin/activate\n    python -m pip install pami\n    ```\n\n=== \"Linux\"\n\n    ```bash\n    python3 -m venv pami-env\n    source pami-env/bin/activate\n    python -m pip install pami\n    ```\n\n*A real installation on Linux; the waiting time and the long list of packages are shortened.*\n\n??? question \"Did you install PAMI before?\"\n\n    The agent and the chat come with version 2026.12.26.1 or later. `python -m pip install --upgrade pami` gets the newest version from [PyPI](https://pypi.org/project/pami/)."
+},
+{
+"source": "guide:install",
+"section": "Step 4: start",
+"text": "```bash\npython -m PAMI.gui\n```\n\nTo stop PAMI, return to the terminal and press Ctrl and C.\n\n**Next time**, open a terminal, type only the line with `activate`, and start PAMI."
+},
+{
+"source": "guide:install",
+"section": "Later",
+"text": "| You want to | Type |\n|---|---|\n| see your version | `python -m pip show pami` |\n| get the newest version | `python -m pip install --upgrade pami` |\n| remove PAMI | delete the folder `pami-env` |\n\n??? info \"Optional extras\"\n\n    Most users need none. After you have installed PAMI, add what an extra contains:\n\n    | Extra | Type | Gives you |\n    |---|---|---|\n    | `formats` | `python -m pip install pyarrow openpyxl fastavro` | Excel, parquet, feather and Avro files |\n    | `agent` | `python -m pip install anthropic` | Claude as the language model |\n    | `fast` | `python -m pip install numba` | compiled algorithms for places |\n    | `maps` | `python -m pip install folium geopy` | maps |\n\n    Clusters (Spark) and graphics cards (CUDA) are described in the [README](https://github.com/UdayLab/PAMI/blob/main/README.md#installation).\n\n**Next:** [your first patterns](index.md#3-find-your-first-patterns), or [get a language model](../agent/setup.md)."
+},
+{
+"source": "guide:python",
+"section": "First patterns in Python",
+"text": "You know a little Python: this page is for you. [Install PAMI](install.md) first, and put [baskets.csv](../files/baskets.csv) and [sales.csv](../files/sales.csv) into your folder."
+},
+{
+"source": "guide:python",
+"section": "Three moves",
+"text": "All algorithms of PAMI are used in the same way: **create** one with the data and the threshold, call **`mine()`**, and **read** the patterns.\n\n```python\nfrom PAMI.frequentPattern.basic.FPGrowth import FPGrowth\n\nminer = FPGrowth(\"baskets.csv\", minSup=12, sep=\",\")\nminer.mine()\npatterns = miner.getPatternsAsDataFrame()\nprint(patterns.head(9))\n```\n\n```text\nFrequent patterns were generated successfully using frequentPatternGrowth algorithm\n       Patterns  Support\n0         bread       36\n1        butter       32\n2          milk       29\n3        coffee       24\n4         sugar       23\n5        apples       15\n6          eggs       13\n7           jam       13\n8  bread,butter       32\n```\n\n!!! warning \"The most common mistake\"\n\n    A forgotten `sep=\",\"`. PAMI expects tabs between the items unless you say otherwise; without it, a whole line is read as one item."
+},
+{
+"source": "guide:python",
+"section": "Look at the interesting ones",
+"text": "The result is a pandas data frame, which you can sort and filter.\n\n```python\npatterns[\"Length\"] = patterns[\"Patterns\"].str.count(\",\") + 1\ntogether = patterns[patterns[\"Length\"] >= 2].sort_values(\"Support\", ascending=False)\nprint(together.head(3).to_string(index=False))\nminer.save(\"patterns.txt\")\n```\n\n```text\n    Patterns  Support  Length\nbread,butter       32       2\ncoffee,sugar       23       2\n  bread,milk       16       2\n```"
+},
+{
+"source": "guide:python",
+"section": "Choose the threshold",
+"text": "A whole number is a **count**, and a decimal number is a **share**: `minSup=12` means 12 receipts, and `minSup=0.2` means 20% of them."
+},
+{
+"source": "guide:python",
+"section": "Begin with a spreadsheet",
+"text": "`sales.csv` has one product per line. Group the products by receipt:\n\n```python\nimport pandas as pd\n\nsales = pd.read_csv(\"sales.csv\")\nbaskets = pd.DataFrame({\"Transactions\": sales.groupby(\"receipt\")[\"product\"].apply(list)})\nagain = FPGrowth(baskets, minSup=12)\nagain.mine()\nprint(len(again.getPatterns()), \"patterns\")\n```\n\n```text\nFrequent patterns were generated successfully using frequentPatternGrowth algorithm\n22 patterns\n```"
+},
+{
+"source": "guide:python",
+"section": "Another question, another algorithm",
+"text": "Milk and bread are both popular, so they meet often without having anything to do with each other. A **correlated** pattern must also *belong together*:\n\n```python\nfrom PAMI.correlatedPattern.basic.CoMine import CoMine\n\nminer = CoMine(\"baskets.csv\", minSup=6, minAllConf=0.6, sep=\",\")\nminer.mine()\nfound = miner.getPatternsAsDataFrame()\nprint(found[found[\"Patterns\"].str.contains(\" \")].to_string(index=False))\n```\n\n```text\nCorrelated patterns were generated successfully using CoMine algorithm\n    Patterns  Support  Confidence\nbutter bread       32    0.888889\nsugar coffee       23    0.958333\n   fish rice        7    1.000000\n```\n\n**Next:** [find the pattern for your question](../patterns/index.md), or [let the agent choose the algorithm](../agent/python.md)."
+},
+{
+"source": "guide:index",
+"section": "What do you want to do?",
+"text": "-   :material-play-box:{ .lg } **Use PAMI in my program**\n\n    Three lines per algorithm, data frames in and out.\n\n    [First patterns in Python](../start/python.md)\n\n-   :material-robot:{ .lg } **Build with the agent**\n\n    Let it choose, run and check; test what an LLM has programmed; plug in your own model.\n\n    [Expert: build with it](../agent/build.md)\n\n-   :material-puzzle:{ .lg } **Write my own algorithm**\n\n    A complete, working one in 30 lines, and how to test it.\n\n    [Your first algorithm](algorithm.md)\n\n-   :material-source-pull:{ .lg } **Add it to PAMI**\n\n    From the fork to the pull request.\n\n    [Contribute](contribute.md)"
+},
+{
+"source": "guide:index",
+"section": "Find your way in the code",
+"text": "```text\nPAMI/\n├── frequentPattern/             a family: one kind of pattern\n│   ├── basic/                   a variant: basic, closed, maximal, topk, ...\n│   │   ├── abstract.py          what all algorithms of this folder share\n│   │   ├── FPGrowth.py          an algorithm: one file, one class of the same name\n│   │   └── ECLAT.py\n│   └── closed/ ...\n├── periodicFrequentPattern/ ... 46 more families\n├── agent/                       the agent: plan, run, check, report\n├── chat/  gui/  assistant/      the conversation, the browser page, the free models\n├── benchmark/                   stored results for the tests\n└── extras/                      converters, statistics, graphs, maps\ntests/                           the same folders as PAMI/\n```\n\nThe import follows the folders: `from PAMI.frequentPattern.basic.FPGrowth import FPGrowth`."
+},
+{
+"source": "guide:index",
+"section": "What every algorithm can do",
+"text": "| Method | Gives you |\n|---|---|\n| `mine()` | runs the algorithm |\n| `getPatterns()` | a dictionary of the patterns and their measures |\n| `getPatternsAsDataFrame()` | the same as a pandas data frame |\n| `save(file)` | the patterns in a file |\n| `getRuntime()`, `getMemoryRSS()` | seconds and bytes of the last run |\n| `getNumberOfCandidates()` | how many candidates were tested, a measure of the search that does not depend on the computer |\n| `getEnergyConsumed()`, `getEnergyMethod()` | joules, and whether they were measured or estimated |"
+},
+{
+"source": "guide:index",
+"section": "Look things up",
+"text": "- [Every algorithm](https://pami-1.readthedocs.io/en/latest/api/index.html) with its parameters, steps, references and an example\n- [Notebooks of the algorithms](notebooks.md), which open in Google Colab\n- [Anatomy of an algorithm](https://pami-1.readthedocs.io/en/latest/user_guide/miners.html): the base classes in detail"
+},
+{
+"source": "guide:algorithm",
+"section": "Your first algorithm",
+"text": "In this page you write a complete algorithm for PAMI, run it, and test it. You need Python, [PAMI](../start/install.md) and [baskets.csv](../files/baskets.csv)."
+},
+{
+"source": "guide:algorithm",
+"section": "1. The task",
+"text": "We search for **pairs** of items that occur together in at least `minSup` transactions. It is a small task, so that you see how an algorithm is built and not how a clever one works."
+},
+{
+"source": "guide:algorithm",
+"section": "2. The program",
+"text": "You write two methods. `__init__` keeps the input, and `mine()` fills `self._finalPatterns`. The base class `TabularPatternMiner` adds everything else, such as the data frame and `save()`.\n\n```python\nimport time\nfrom collections import Counter\nfrom itertools import combinations\n\nimport psutil\n\nfrom PAMI._minerBase import TabularPatternMiner\n\nclass PairMiner(TabularPatternMiner):\n    \"\"\"Find the pairs of items that occur together in at least minSup transactions.\"\"\"\n\n    _frameStyle = \"spaceJoined\"        # how a pattern is written in the data frame ...\n    _textStyle = \"tabJoined\"           # ... and in a file\n\n    def __init__(self, iFile, minSup, sep=\"\\t\"):\n        self._iFile, self._minSup, self._sep = iFile, minSup, sep\n        self._finalPatterns = {}\n        self._startTime = self._endTime = 0.0\n        self._memoryUSS = self._memoryRSS = 0"
+},
+{
+"source": "guide:algorithm",
+"section": "2. The program",
+"text": "    def mine(self):\n        self._startTime = time.time()\n        counts = Counter()\n        with open(self._iFile, encoding=\"utf-8\") as file:\n            for line in file:                                      # one line is one transaction\n                items = sorted(set(line.strip().split(self._sep)))\n                counts.update(combinations(items, 2))              # count all pairs of this transaction\n        self._finalPatterns = {pair: n for pair, n in counts.items() if n >= self._minSup}\n        self._endTime = time.time()\n        memory = psutil.Process().memory_full_info()\n        self._memoryUSS, self._memoryRSS = memory.uss, memory.rss\n```"
+},
+{
+"source": "guide:algorithm",
+"section": "3. Run it",
+"text": "```python\npairs = PairMiner(\"baskets.csv\", 12, sep=\",\")\npairs.mine()\nprint(pairs.getPatternsAsDataFrame().head(3))\npairs.save(\"pairs.txt\")\n```\n\n```text\n       Patterns  Support\n0  bread butter       32\n1  bread coffee       15\n2    bread milk       16\n```"
+},
+{
+"source": "guide:algorithm",
+"section": "4. Is it right?",
+"text": "A result that looks right is not enough. Compare your algorithm with a known one, on many small random databases:\n\n```python\nimport random\n\nfrom PAMI.frequentPattern.basic.FPGrowth import FPGrowth\n\ndraw = random.Random(1)\nagree = 0\nfor trial in range(20):\n    with open(\"random.txt\", \"w\") as file:\n        for _ in range(30):\n            file.write(\"\\t\".join(draw.sample(\"abcdefgh\", draw.randint(1, 6))) + \"\\n\")\n    minSup = draw.randint(2, 10)\n    known, own = FPGrowth(\"random.txt\", minSup), PairMiner(\"random.txt\", minSup)\n    known.mine()\n    own.mine()\n    expected = {frozenset(p): n for p, n in known.getPatterns().items() if len(p) == 2}\n    agree += expected == {frozenset(p): n for p, n in own.getPatterns().items()}\nprint(\"the same patterns in\", agree, \"of 20 databases\")\n```\n\n```text varies\nthe same patterns in 20 of 20 databases\n```\n\nIf no known algorithm exists for your kind of pattern, write the definition down as a slow program that tries all combinations, and compare with that."
+},
+{
+"source": "guide:algorithm",
+"section": "5. Make it better",
+"text": "`PairMiner` counts all pairs. Most algorithms are fast because they **do not count** what cannot become a pattern: if bread is rare, then no pair with bread can be frequent. [Learn in pictures](../patterns/learn.md) shows how Apriori, FP-growth and ECLAT use this idea.\n\n**Next:** [add your algorithm to PAMI](contribute.md)."
+},
+{
+"source": "guide:about",
+"section": "About PAMI",
+"text": "PAMI stands for **PA**ttern **MI**ning. It is free software under the [AGPL-3.0-or-later](https://github.com/UdayLab/PAMI/blob/main/LICENSE), developed at the [University of Aizu](https://u-aizu.ac.jp/), Japan, since 2020."
+},
+{
+"source": "guide:about",
+"section": "Why it exists",
+"text": "Many algorithms had been published for finding patterns in large data, but few could be used from Python, the language of most data scientists. RAGE Uday Kiran began PAMI to change that. The idea arose at the [Kitsuregawa Lab](https://www.tkl.iis.u-tokyo.ac.jp/new/resources?lang=en) of the University of Tokyo. Most algorithms were written by students and interns, some of them by the students of Prof. P. Krishna Reddy, IIIT Hyderabad.\n\nWith **PAMI Agent-AI**, the project turns to a second barrier: knowing which algorithm to choose, and how to trust its result. The framework of its agent is called [CertiPAMI](agent/framework.md), *Certified PAttern MIning*."
+},
+{
+"source": "guide:about",
+"section": "People",
+"text": "**Supported by** Prof. Masaru Kitsuregawa and Prof. Masashi Toyoda (University of Tokyo), Prof. P. Krishna Reddy (IIIT Hyderabad), Dr. Koji Zettsu (NICT) and Prof. Philippe Fournier-Viger.\n\n**Students with major contributions in the first years:** P. Likitha, So Nakamura, Tarun Sreepada, E. Raashika, B. Sai Chithra, C. Saideep and P. Pradeep Chandra Reddy. [Everyone who contributed](https://github.com/UdayLab/PAMI/graphs/contributors) is listed on GitHub."
+},
+{
+"source": "guide:about",
+"section": "Cite PAMI",
+"text": "If PAMI helps your research, please cite the [article in the Journal of Machine Learning Research](https://jmlr.org/papers/v25/22-1026.html)."
+},
+{
+"source": "guide:about",
+"section": "Contact",
+"text": "Ask questions in the [discussions](https://github.com/UdayLab/PAMI/discussions), and report errors as [issues](https://github.com/UdayLab/PAMI/issues). A [video course](https://www.youtube.com/playlist?list=PLKP768gjVJmDer6MajaLbwtfC9ULVuaCZ) explains pattern mining with PAMI."
+}
+]

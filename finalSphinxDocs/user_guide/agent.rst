@@ -71,13 +71,25 @@ A run consists of the following steps.
    one reading returns, in both orders of the readings. The accepted specification is then compared with the nearest
    other family, and every condition and number of the request must have its place in it; otherwise the experiment
    stops in ``REQUIRES_USER_INPUT`` with a question. ``Policy(explore=False)`` or ``--read-once`` omits the second
-   reading. A database whose
+   reading. If the user can answer, two readings are shown to the user, and not to the model, with patterns that only
+   one of them returns (``choose``). A database whose
    kind the family cannot read, such as a transactional database given to the family ``subgraphMining`` or a graph
    database given to the family ``frequentPattern``, stops the experiment in ``REQUIRES_USER_INPUT`` with the reason.
+#. **Intent.** A certificate proves that a result fits its specification, but only the user can say whether the
+   specification fits the intention. The agent therefore keeps an *intent record*: the conditions of the request in the words
+   of the user, each with the place of the specification that expresses it. The model proposes the pairs, and software checks
+   them. Quoted words must be in the request, a quoted number must be the value of its place, and nothing may be left over: a
+   condition of the request without a place is ``not expressed``, and a part of the specification without words of the user is
+   ``not stated``. Before the mining, the agent then says in everyday words what it will search for, and shows patterns of the
+   database that are in the answer, or missing from it, only because of this reading (``confirm``). They are found by running
+   the nearest other specifications, such as closed instead of maximal patterns. The user agrees, or says in a sentence what
+   is different; the correction is read together with the request, at most twice. The record is kept in
+   ``result.extra["intent"]`` and in the report. In the mode ``full``, with ``Policy(confirm=False)`` or with
+   ``--no-confirm``, nobody is asked, and the record is still made.
 #. **Discovery.** The Algorithm Discovery agent finds in the registry (:func:`~PAMI.agent.registry`,
    :func:`~PAMI.agent.compatible`) the available algorithms that return exactly the requested patterns on the
    allowed backends, excluding those that the correctness benchmark lists as known failures. The registry is built
-   from the code, by importing every algorithm module in a separate process, and it records for each of the 159
+   from the code, by importing every algorithm module in a separate process, and it records for each of the 158
    algorithm classes its family, kind of database, variant, output, backend, constructor parameters, arguments of
    ``mine()`` and thresholds. The thresholds are the required parameters of the constructor and of ``mine()``.
    Hence ``minSup`` of Muse, which ``mine()`` takes, is a threshold that the specification must give, whereas the
