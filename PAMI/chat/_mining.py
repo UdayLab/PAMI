@@ -746,7 +746,7 @@ def checkAnswer(chat, start):
         return {"status": "unsupported", "text": "; ".join(wrong)} if wrong else None
     text = _domain.withoutCitations(text, documents)
     known = [number for message in messages if message["role"] == "user" for number in
-             _explain.numbersIn(message["content"])]
+             _explain.numbersIn(message["content"].replace(message.get("note") or "\0", ""))]     # not those of the facts
     known += [number for message in turn if message["role"] == "tool" and message["name"] != "get_patterns"
               for number in _explain.numbersIn(message["content"])]
     known += [number for name in names[:20000] for number in _explain.numbersIn(name)]

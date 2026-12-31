@@ -89,14 +89,20 @@ def manifest(experiment, profile, parameters, algorithm, provider):
 
 
 def write(experiment, profile, spec, parameters, selection, algorithm, run, evaluation, validation, entries,
-          provider=None, goal=None, significance=None, preparation=None, conditions=None):
+          provider=None, goal=None, significance=None, preparation=None, conditions=None,
+          intent=None):
     """Write ``report.md`` and ``manifest.json`` into the experiment folder; returns the path of the report."""
     def cite(name):
         return f"[{entries[name]}]"
 
     short = algorithm.rsplit(".", 1)[-1]
-    lines = [f"# Experiment {experiment.id}", "", f"Request: {experiment.objective}", "",
-             "## Database " + cite("profile"), "",
+    lines = [f"# Experiment {experiment.id}", "", f"Request: {experiment.objective}", ""]
+    if intent:
+        from PAMI.agent._intent import recordText, summary
+
+        lines += ["## Intent", "", summary(spec), "", "The conditions of the request and the parts of the specification that "
+                  "express them:", "", *recordText(intent, "- "), ""]
+    lines += ["## Database " + cite("profile"), "",
              f"- File: `{profile['file']}` (SHA-256 `{profile['sha256'][:16]}...`)",
              f"- Kind: {profile['kind']}; {profile['transactions']} transactions, {profile['items']} distinct items",
              f"- Transaction length: minimum {profile['minLength']}, average {profile['averageLength']}, maximum "

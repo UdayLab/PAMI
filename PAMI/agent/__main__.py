@@ -210,6 +210,8 @@ def main(argv=None):
                         "0 leaves it out")
     parser.add_argument("--read-once", action="store_true", help="read a request in natural language at once, without "
                         "trying specifications on the database: about a third of the calls of the model, more mistakes")
+    parser.add_argument("--no-confirm", action="store_true", help="do not show how a request in natural language was "
+                        "understood and ask whether it is right; --yes and --autonomy full do not ask either")
     parser.add_argument("--folder", help="where to store the experiment")
     parser.add_argument("--local", action="store_true", help="use an open-weight model of PAMI.assistant on this "
                         "computer: one that is already downloaded, or else the largest that fits in the memory, whose "
@@ -319,7 +321,7 @@ def main(argv=None):
         parser.error("give a request or --family")
 
     from PAMI.agent import AnthropicProvider, LocalProvider, OpenAICompatibleProvider, PAMIAgent, Policy
-    from PAMI.agent._agent import terminalApproval
+    from PAMI.agent._agent import terminalApproval, terminalChoice, terminalConfirm
     from PAMI.agent._database import isAddress
     from PAMI.agent._providers import ProviderError
     from PAMI.agent.teaching import TeachingError
@@ -349,7 +351,8 @@ def main(argv=None):
     try:
         policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
                         backends=backends, maxRounds=args.max_rounds, budgetSeconds=args.budget_seconds,
-                        certifySeconds=args.certify_seconds, explore=not args.read_once)
+                        certifySeconds=args.certify_seconds, explore=not args.read_once,
+                        confirm=not args.no_confirm)
     except ValueError as error:
         parser.error(str(error).replace("maxSeconds=", "--max-seconds ").replace("maxMemoryMB=", "--max-memory ")
                      .replace("maxRounds=", "--max-rounds ").replace("budgetSeconds=", "--budget-seconds ")
@@ -357,7 +360,8 @@ def main(argv=None):
                      .replace(" (or None for no limit)", ""))
     approve = (lambda request: print("\n" + request["summary"] + "\nApproved by --yes.") or True) if args.yes \
         else terminalApproval
-    agent = PAMIAgent(provider, policy, approve, args.folder)
+    asks = {} if args.yes else {"choose": terminalChoice, "confirm": terminalConfirm}
+    agent = PAMIAgent(provider, policy, approve, args.folder, **asks)
     spec = None
     if args.family or args.again:
         spec = {"family": args.family, "output": args.output or "all", "parameters": parameters,

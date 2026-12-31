@@ -36,7 +36,7 @@ from pathlib import Path
 from PAMI import _transactionRules, constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import (_certify, _conditions, _database, _definitions, _deliberate, _domain, _execute, _goal, _interpret, _memory,
+from PAMI.agent import (_certify, _conditions, _database, _definitions, _deliberate, _domain, _execute, _goal, _intent, _interpret, _memory,
                         _prepare, _profile, _report, _search, _select, _significance, _terms, _understand, _validate)
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now, sha256, thisProcess
@@ -99,6 +99,9 @@ class Policy:
         Whether a request is also read in steps, in which the model tries specifications on the database, and whether
         patterns of the database decide between two readings. It needs about three times as many calls of the model.
         False reads the request at once.
+    confirm : bool
+        Whether the user is shown, before the mining, how a request in natural language was understood, in everyday words
+        and with patterns of the database, and can correct it. Nobody is asked in the mode ``'full'``.
 
     Raises
     ------
@@ -120,6 +123,7 @@ class Policy:
     budgetSeconds: float = 1200
     certifySeconds: float = 60
     explore: bool = True
+    confirm: bool = True
 
     def __post_init__(self):
         # a NumPy number (numpy.int64(300), numpy.float64(60.0)) stands for the Python int or float
@@ -175,6 +179,16 @@ def terminalChoice(asked):
     return int(answer) if answer in ("1", "2") else None
 
 
+def terminalConfirm(asked):
+    """Show in the terminal how the request was understood: True if the user agrees or nobody can answer, otherwise what the
+    user corrects."""
+    if not sys.stdin or not sys.stdin.isatty():
+        return True
+    print("\n" + _intent.questionText(asked))
+    answer = input("Enter if it is right; otherwise say what is different: ").strip()
+    return True if answer.lower() in ("", "y", "yes") else answer
+
+
 class Found(dict):
     """Patterns that a search has found, ``{tuple(items): [values]}``; ``terms`` says how its terms were read."""
 
@@ -219,6 +233,8 @@ class Result:
         Further results; after a full run, ``extra["evaluation"]`` holds the statistics of the patterns and,
         if a goal was given, ``extra["goal"]`` the goal, whether it is ``met``, why the search ended and its rounds;
         if the request has conditions, ``extra["conditions"]`` holds how many patterns satisfy them;
+        if the request was given in natural language, ``extra["intent"]`` holds its intent record, that is, the conditions
+        of the request with their places in the specification;
         if significant patterns were requested, ``extra["significance"]`` holds alpha, the numbers of tested and
         significant patterns and the names of both files; if a raw table was prepared, ``extra["preparation"]`` lists
         the steps, and ``database.txt`` in ``folder`` is the database.
@@ -293,6 +309,9 @@ class Result:
                 self.spec.get("parameters") or {}).items())
             lines.append(f"Understood as: {self.spec.get('output', 'all')} patterns of the family "
                          f"{self.spec['family']}, with " + (stated or "no threshold given"))
+        doubts = [row for row in self.extra.get("intent") or [] if row["status"] not in ("expressed", "remark")]
+        if doubts:
+            lines += ["Please check how the request was read:", *_intent.recordText(doubts)]
         if self.algorithm:
             lines.append(f"Algorithm: {self.algorithm}")
         if self.run and self.run.get("status") == "ok":
@@ -459,6 +478,13 @@ class PAMIAgent:
         ``full``. The question has the two readings in words (``options``), the ``numbers`` of patterns that they return
         and ``cases``, patterns that only one of them returns. None means that the user is not sure; the language model
         then decides. By default the terminal is asked if ``approve`` is not given, and nobody otherwise.
+    confirm : collections.abc.Callable or None
+        ``confirm(question) -> True, None or str`` is asked before the mining whether a request in natural language was
+        understood, unless the autonomy is ``full``. The question has a ``summary`` in everyday words, the ``record`` of the
+        conditions of the request with their places in the specification, and ``examples``, patterns of the database that are
+        shown or not shown only because of this reading. A text is a correction, which is read together with the request, at
+        most twice; True or None continues. By default the terminal is asked if ``approve`` is not given, and nobody
+        otherwise.
     folder : str or None
         Where experiments are stored; default ``<PAMI cache>/experiments``.
 
@@ -471,11 +497,12 @@ class PAMIAgent:
     >>> print(result.summary())  # doctest: +SKIP
     """
 
-    def __init__(self, provider=None, policy=None, approve=None, folder=None, choose=None):
+    def __init__(self, provider=None, policy=None, approve=None, folder=None, choose=None, confirm=None):
         self.provider = provider
         self.policy = policy or Policy()
         self.approve = approve or terminalApproval
         self.choose = choose or (None if approve else terminalChoice)
+        self.confirm = confirm or (None if approve else terminalConfirm)
         self.folder = Path(folder) if folder else _memory.defaultFolder()
 
     # -- helpers ---------------------------------------------------------------------------------------------------
@@ -522,7 +549,7 @@ class PAMIAgent:
         return approved
 
     def _specification(self, experiment, objective, spec, profileOf, overrides=None, kept=None,
-                       database=None):
+                       database=None, corrections=0):
         """The mining specification: the user's, or one the model derives from the request; the thresholds of
         ``overrides`` replace those of the model. ``kept`` is the last experiment, to which a request may refer,
         and ``database`` the file and the separator of a database that is no raw table."""
@@ -588,6 +615,8 @@ class PAMIAgent:
             """Why a specification does not fit the database, for the model that has chosen it."""
             needs, kind = FAMILIES[found["family"]][1], profileOf.get("kind")
             why = []
+            if _understand._reading(found) in experiment.rejected:
+                why.append(_intent.refusal(found, self.policy.backends))
             if kind != "raw table" and needs in _READABLE and kind not in _READABLE[needs]:
                 why.append(f"{found['family']} reads {needs} databases, but the kind of this database is {kind}: "
                            "choose the family whose definition and whose kind of database fit")
@@ -601,7 +630,10 @@ class PAMIAgent:
             answer = plain(answer)
             return dict(answer, parameters=dict(answer["parameters"], **(overrides or {})))
 
-        request = objective + "".join(f" {value}" for value in (overrides or {}).values())
+        # the thresholds that the user gave apart from the request stand before a correction, which may replace them
+        said, mark, later = objective.partition(_intent.CORRECTION)
+        request = said + "".join(f" {value}" for value in (overrides or {}).values()) + mark + later
+        experiment.traces, experiment.results = {}, {}
 
         def direct():
             """The reading of the request at once."""
@@ -637,9 +669,48 @@ class PAMIAgent:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
             experiment.ledger.record("user", "thresholds", {"overrides": dict(overrides)}, found)
+        rows = experiment.traces.get(_understand._reading(found)) or next(reversed(experiment.traces.values()), None)
+        experiment.intent = _intent.record(found, rows, request)
+        experiment.ledger.record("orchestrator", "intent", {"matched": rows is not None}, experiment.intent)
+        corrected = self._confirmed(experiment, found, request, database) if spec is None else None
+        if corrected:
+            experiment.rejected.append(_understand._reading(found))     # it is not accepted a second time
+        if corrected and corrections < _intent.CORRECTIONS:
+            objective = f"{objective} {corrected}" if mark else objective + _intent.CORRECTION + corrected
+            return self._specification(experiment, objective, None, profileOf, overrides, kept, database, corrections + 1)
+        if corrected:
+            raise _understand.Ambiguous(f"the request was not understood after {corrections} corrections. State the kind of "
+                                        "patterns and every threshold, or give the specification")
         if limited:                               # the plan of what to read from the company database can say it
             found["selection"] = limited
         return found
+
+    def _confirms(self):
+        """Whether a user reads how the request was understood, and can correct it, before anything is mined."""
+        return bool(self.confirm and self.policy.confirm and self.policy.autonomy != "full" and (
+            self.confirm is not terminalConfirm or sys.stdin and sys.stdin.isatty()))
+
+    def _confirmed(self, experiment, spec, request, database):
+        """What the user corrects after reading how the request was understood, or None."""
+        if not self._confirms():
+            return None
+        mine, others = None, []
+        # in the mode manual, no algorithm runs on the data before it is approved
+        if database and self.policy.autonomy != "manual" and not spec["missing"] and not spec.get("goal"):
+            def tried(one):
+                key = _understand._reading(one)
+                if key not in experiment.results:
+                    experiment.results[key] = self._tried(experiment, one, database, len(experiment.results) + 1)
+                return experiment.results[key]
+            mine = tried(spec)
+            if isinstance(mine, dict):
+                others = [(other, tried(other)) for other in _intent.neighbours(spec, request, self.policy.backends)]
+        shown = _intent.examples(mine, [pair for pair in others if isinstance(pair[1], dict)]) if others else []
+        asked = _intent.question(spec, experiment.intent, shown, len(mine["patterns"]) if isinstance(mine, dict) else None)
+        reply = self.confirm(asked)
+        experiment.ledger.record("user", "confirmation", {key: asked[key] for key in ("summary", "examples", "number")},
+                                 {"reply": reply})
+        return reply.strip() or None if isinstance(reply, str) else None
 
     def _tried(self, experiment, spec, database, number):
         """The patterns of a specification on the whole database, for a comparison of two readings: a dict with
@@ -671,7 +742,7 @@ class PAMIAgent:
         """The answer of the model after a second, stepwise way to it (:mod:`PAMI.agent._deliberate`), and after a
         decision with patterns from the database if the two ways lead to different specifications."""
         note = lambda action, arguments, result: experiment.ledger.record("explorer", action, arguments, result)
-        backends, results, raised = self.policy.backends, {}, []
+        backends, results, raised = self.policy.backends, experiment.results, []
 
         def tried(spec):
             key = _understand._reading(spec)
@@ -713,15 +784,19 @@ class PAMIAgent:
         answer = self._settled(direct, ask, fresh, note, tried, trial, problemsOf, request, database, repeated)
         if answer.get("previous") and repeated:
             return answer                               # it states only what changes in the last experiment
-        return self._reviewed(answer, fresh, note, tried, trial, problemsOf, request, database)
+        return self._reviewed(answer, fresh, note, tried, trial, problemsOf, request, database, experiment.traces)
 
-    def _reviewed(self, answer, fresh, note, tried, trial, problemsOf, request, database):
-        """The answer after two checks: every condition of the request has its place in the specification, and a case
-        confirms the choice between closed and maximal patterns."""
+    def _reviewed(self, answer, fresh, note, tried, trial, problemsOf, request, database, traces):
+        """The answer after two checks: every condition of the request has its place in the specification, and no condition
+        of the specification lacks words in the request; and a case confirms the choice between closed and maximal
+        patterns. ``traces`` receives what the model has matched, for the intent record."""
         spec, wrong, open_ = problemsOf(answer)
         if spec is None or wrong or open_:
             return answer                               # the reason is reported, or the user is asked
         for rival in _deliberate.rivals(spec, request, self.policy.backends) if database else ():
+            if problemsOf(dict(answer, family=rival["family"], parameters=[
+                    {"name": name, "value": value} for name, value in rival["parameters"].items()]))[1]:
+                continue                                # such as a reading that the user has rejected
             results = [tried(one) for one in (spec, rival)]
             if not all(isinstance(result, dict) for result in results) or \
                     results[0]["patterns"].keys() == results[1]["patterns"].keys():
@@ -734,14 +809,22 @@ class PAMIAgent:
                     {"name": name, "value": value} for name, value in rival["parameters"].items()])
                 spec = problemsOf(answer)[0] or spec
             break                                       # only the nearest one: every judgement costs two requests
-        traced = lambda one: _deliberate.trace(fresh, one, lambda found: note("trace", {}, found)) or []
+
+        def traced(one):
+            rows = _deliberate.traceRows(fresh, one, lambda found: note("trace", {}, found))
+            traces[_understand._reading(one)] = rows
+            return [row["quote"] for row in rows or [] if row["place"] == "nowhere"]
+
         left = traced(spec) + [f"the number {number}" for number in _understand.unused(spec, request)]
-        if left:
+        added = _intent.additions(spec, traces[_understand._reading(spec)], request)
+        if left or added:
             other, theirs, wrong = None, (None, [], False), []
             for _ in range(2):                          # the second time with the reason why the first cannot be run
                 try:
-                    other = fresh("The request was read as the specification " + json.dumps(answer) + "\nThese conditions of "
+                    other = fresh("The request was read as the specification " + json.dumps(answer) + ("\nThese conditions of "
                                   "the request have no place in it: " + "; ".join(map(repr, left)) + ". " + _understand.PLACES
+                                  if left else "") + ("\nThese parts of it have no words in the request: " + "; ".join(added)
+                                  + ". Leave out what the user has not asked for." if added else "")
                                   + " Answer with the complete JSON object of the specification that fulfils them as well, or "
                                   "with the same one if they follow from the definition of the family." + "".join(
                                       f" Your last answer {json.dumps(other)} cannot be run: {'; '.join(wrong)}."
@@ -752,28 +835,32 @@ class PAMIAgent:
                     theirs = (None, [], False)
                     break
                 wrong = theirs[1]
-                note("correction", {"conditions": left, "problems": wrong}, other)
+                note("correction", {"conditions": left, "additions": added, "problems": wrong}, other)
                 if not wrong:
                     break
             if theirs[0] and not theirs[1] and not theirs[2] and trial(other)[0] is not False and \
                     _understand._reading(theirs[0]) != _understand._reading(spec):
                 chosen = self._judged((spec, theirs[0]), (None, None), fresh, note, tried, database)
+                if chosen is None and not left:
+                    chosen = 0                          # nothing that the user has said is lost
                 if chosen is None and len(traced(theirs[0]) + _understand.unused(theirs[0], request)) < len(left):
                     chosen = 1                          # it fulfils more of the request
                 note("decision", {"reason": "a condition had no place", "conditions": left},
                      {"chosen": {0: "unchanged", 1: "corrected", None: "none"}[chosen]})
-                if chosen is None:
+                if chosen is None and not self._confirms():
                     raise _understand.Ambiguous(f"the request can be read in more than one way: it is not clear whether "
                                                 f"{'; '.join(left)!r} is fulfilled by " + _understand.meaning(
                                                     spec["family"], spec["output"], spec["parameters"], spec.get("conditions")))
                 if chosen:
                     answer, spec = other, theirs[0]
         idle = _understand.unused(spec, request)
-        if idle:                                        # an answer without this number would look complete
+        if idle and not self._confirms():               # an answer without this number would look complete
             raise _understand.Ambiguous(f"the request has the number{'s' * (len(idle) > 1)} {', '.join(idle)}, but the "
                                         "specification does not use it: " + _understand.meaning(
                                             spec["family"], spec["output"], spec["parameters"], spec.get("conditions"))
                                         + " State what the number means, or leave it out")
+        if _intent.CORRECTION in request:               # the user has seen the output, and a correction may exclude a term
+            return answer
         named = [output for output in _deliberate.SIBLING if _deliberate.says(request, output)]
         if len(named) == 1 and spec["output"] in _deliberate.SIBLING:       # the request has the term itself
             answer = dict(answer, output=named[0])
@@ -877,6 +964,11 @@ class PAMIAgent:
             if None not in left and len(left[0]) != len(left[1]):       # the one that fulfils more of the request
                 chosen = int(len(left[1]) < len(left[0]))
         note("decision", {"reason": "the readings differ"}, {"chosen": {0: "direct", 1: "stepwise", None: "none"}[chosen]})
+        if chosen is None and self._confirms():         # the user reads one of them in plain words and corrects it
+            for one, stop, value in ((mine, stops[0], answer), (theirs, stops[1], other)):
+                if one[0] and not one[1] and not one[2] and not stop:
+                    note("decision", {"reason": "neither reading is clearly right"}, {"chosen": "shown to the user"})
+                    return value
         if chosen is None:
             raise _understand.Ambiguous("the request can be read in more than one way: " + "; or: ".join(
                 _deliberate.reading(one[0], stop) for one, stop in zip((mine, theirs), stops)))
@@ -1677,6 +1769,7 @@ class PAMIAgent:
                                                 "significance": significanceEntry, "preparation": preparationEntry,
                                                 "conditions": conditionsEntry},
                                    goal=outcome, significance=significance, preparation=steps, conditions=selected,
+                                   intent=experiment.intent,
                                    provider=self.provider.metadata() if self.provider else None)
         used, scale = dict(parameters), given.pop("scale", 1)
         if scale != 1 and "minUtil" in used:
@@ -1684,7 +1777,7 @@ class PAMIAgent:
         _memory.remember(experiment, spec=asked, databaseScale=databaseScale, parameters=used,
                          algorithm=chosen, patterns=result["patterns"], **given)
         experiment.move(state, reason)
-        extra = {"evaluation": evaluation, **({"goal": outcome} if outcome else {}),
+        extra = {"evaluation": evaluation, **({"intent": experiment.intent} if experiment.intent else {}), **({"goal": outcome} if outcome else {}),
                  **({"significance": significance} if significance else {}),
                  **({"conditions": selected} if selected else {}),
                  **({"preparation": steps} if steps is not None else {})}
