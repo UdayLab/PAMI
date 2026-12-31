@@ -5,7 +5,7 @@ import queue
 import threading
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
-from PAMI.chat import _intent, _knowledge, _mining, _studies, _teaching, _tools
+from PAMI.chat import _intent, _knowledge, _mining, _request, _studies, _teaching, _tools
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import newId, notes as remembered, now
 
@@ -359,6 +359,10 @@ def _understood(chat, provider, model, text, start, allowed):
                                                                for run in chat.data["runs"] if run["status"] == "ok"][-5:])
         if reading is None or chat.stopped():
             return None
+        if reading["kind"] == "data" and chat.data["datasets"]:
+            stated = _request.merged(chat.data.get("stated"), _request.read(_asker(chat, provider, model, allowed), text))
+            with chat.lock:
+                chat.data["stated"] = stated
         facts, work = "", any(chat.data.get(kind) for kind in ("datasets", "documents", "runs"))
         if reading["kind"] in _intent._HOW or reading["kind"] == "data" and not work:
             facts = _intent.lookup(reading, text) if reading["kind"] != "data" else ""

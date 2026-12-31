@@ -26,7 +26,7 @@ from PAMI.assistant._discover import findModels
 from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
                                      plan, plans)
 from PAMI.assistant.find import machineLines, modelLine
-from PAMI.chat import _knowledge, _mining, _studies, _teaching, _terminal, _tools
+from PAMI.chat import _knowledge, _mining, _record, _studies, _teaching, _terminal, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import Store, addNote, deleteNote, notes
@@ -569,6 +569,10 @@ class _Handler(BaseHTTPRequestHandler):
         if rest[1] == "significance" and method == "POST":
             _mining.significance(chat, run, self._body().get("alpha", 0.05))
             return self._view(chat)
+        if rest[1] == "record" and method == "GET":
+            name, data = _record.bundle(chat, run)
+            self._send(200, data, "application/zip", [("Content-Disposition", f"attachment; filename={quote(name)}")])
+            return None
         if rest[1] == "why" and method == "GET":
             items = _terminal.itemsIn(query["items"]) if query.get("items") else None
             return {"text": _studies.explanationText(_studies.explain(

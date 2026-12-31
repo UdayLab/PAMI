@@ -55,3 +55,23 @@ The exact checker covers 34 of the 47 kinds of patterns: those that are sets of 
 1. **Before the run**, read the kind of pattern and the thresholds.
 2. **After the run**, look for *certified*, or for the line that the result agrees with the definition.
 3. **Before you act**, test important patterns for significance, and try your idea on a small scale.
+
+## From your request to a result that can be repeated
+
+In the chat, PAMI keeps the steps between your words and the result visible:
+
+1. **Your conditions.** PAMI lists the limits that you have stated, such as "at least 5%" or "without beer". It keeps a
+   condition only if the words and the number are really in your message. The card of a run shows for each one whether the run
+   keeps it.
+2. **The values that you have not given.** Each comes from trial runs on a sample, from your data, or is only a usual value to
+   begin with, and PAMI says which. If only you can know a value, PAMI asks for it.
+3. **The algorithm.** The algorithms for the same patterns are compared by runtime and memory on a sample.
+4. **Your approval.** Nothing is mined before you agree. The trial runs for a recommendation use short samples of your data on
+   your own computer.
+5. **The result.** PAMI checks it against the definition of the patterns, and counts the patterns that satisfy your conditions.
+6. **Chance and stability.** One test asks whether the items occur together more often than by chance. Another one asks whether
+   a pattern falls below your threshold in one half of the data, by more than chance explains.
+7. **The record.** *Save the record* gives a zip file with the values, versions, times, checksums, patterns, the limits of the
+   result and a program that repeats the run and compares it. The database is not in it, but the names of your files are.
+
+A language model reads your conditions, and it can overlook one. Therefore read the card before you agree.
