@@ -21,12 +21,17 @@ Copyright (C)  2026 Rage Uday Kiran
 """
 
 import warnings
-import matplotlib.pyplot as plt
 import numpy as np
 from urllib.request import urlopen as _urlopen
 from collections import Counter
 from itertools import combinations
 from typing import Dict, List, Tuple
+from PAMI.extras.graph._style import INK, SEQUENTIAL_MAP, figureStyle, finishFigure, plainText, styleAxes
+
+
+def _supportText(support) -> str:
+    """Return a support as text: a count without decimals, a proportion with three significant digits."""
+    return str(int(support)) if float(support).is_integer() else f"{support:.3g}"
 
 
 class plotItemCooccurrenceHeatmap:
@@ -41,10 +46,10 @@ class plotItemCooccurrenceHeatmap:
     ----------
     iFile : dict or str
         Either patterns, e.g. the result of ``getPatterns()`` of a frequent-pattern miner, whose keys are tuples of
-        items and whose values are supports (only the patterns of one and two items are used); or the name or URL of
+        items, or strings of items separated by ``sep``, and whose values are supports (only the patterns of one and two items are used); or the name or URL of
         a transactional database in which every line is a transaction whose items are separated by ``sep``.
     sep : str, default='\t'
-        Separator of the items in a line of a database file.
+        Separator of the items in a line of a database file, or in a pattern that is a string.
     maxItems : int, default=20
         Number of the most frequent items shown; must be at least 1.
 
@@ -117,7 +122,10 @@ class plotItemCooccurrenceHeatmap:
         singles: Dict[str, int] = {}
         pairs: Dict[frozenset, int] = {}
         for pattern, support in self._iFile.items():
-            items = tuple(pattern) if isinstance(pattern, (tuple, list, frozenset)) else (pattern,)
+            if isinstance(pattern, str):
+                items = tuple(item for item in pattern.split(self._sep) if item.strip())
+            else:
+                items = tuple(pattern) if isinstance(pattern, (tuple, list, frozenset)) else (pattern,)
             if len(items) == 1:
                 singles[str(items[0])] = support
             elif len(items) == 2:
@@ -189,39 +197,56 @@ class plotItemCooccurrenceHeatmap:
             return True
         return self._buildMatrix()
 
-    def _renderFigure(self) -> bool:
-        """
-        Create a matplotlib figure from the current matrix.
-        Returns False when there is nothing to draw.
-        """
+    def _renderFigure(self):
+        """Return the figure of the current matrix, or None if there is nothing to draw."""
         if not self._ensureMatrix():
-            return False
+            return None
 
         n = len(self._items)
-        plt.figure(figsize=(max(6, n * 0.5), max(5, n * 0.5)))
-        im = plt.imshow(self._matrix, cmap='YlOrRd')
-        plt.colorbar(im, label='Co-occurrence support')
-        plt.xticks(range(n), self._items, rotation=90)
-        plt.yticks(range(n), self._items)
-        plt.title("Item Co-occurrence Heatmap")
-        if n <= 15:
-            for i in range(n):
-                for j in range(n):
-                    value = self._matrix[i][j]
-                    if value:
-                        plt.text(j, i, int(value), ha='center', va='center', fontsize=7)
-        plt.tight_layout()
-        return True
+        labels = [plainText(item) for item in self._items]
+        with figureStyle() as plt:
+            size = max(5, 0.45 * n)
+            figure, axes = plt.subplots(figsize=(size + 1.5, size + 0.5), layout="constrained")
+            image = axes.imshow(self._matrix, cmap=SEQUENTIAL_MAP, vmin=0)
+            colorBar = figure.colorbar(image, ax=axes, shrink=0.8, label="Support of the pair (diagonal: of the item)")
+            colorBar.outline.set_visible(False)
+            axes.set_xticks(range(n), labels, rotation=90)
+            axes.set_yticks(range(n), labels)
+            axes.set_title("Item co-occurrence heat map")
+            styleAxes(axes, None)
+            axes.tick_params(length=0)
+            for side in ("left", "bottom"):
+                axes.spines[side].set_visible(False)
+            axes.set_xticks([k - 0.5 for k in range(1, n)], minor=True)      # white lines between the cells
+            axes.set_yticks([k - 0.5 for k in range(1, n)], minor=True)
+            axes.grid(True, which="minor", color="white", linewidth=1)
+            axes.tick_params(which="minor", length=0)
+            if n <= 15:
+                darkest = self._matrix.max()
+                for i in range(n):
+                    for j in range(n):
+                        value = self._matrix[i][j]
+                        if value:
+                            axes.text(j, i, _supportText(value), ha="center", va="center", fontsize=9,
+                                      color="white" if value > 0.55 * darkest else INK)
+        return figure
 
-    def plot(self) -> None:
+    def plot(self, *, oFile: str = None, show: bool = True):
         """Draw the heat map and show it with matplotlib.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file; the extension selects the format, e.g. png, svg or pdf.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or matplotlib.figure.Figure if ``show`` is False
         """
-        if self._renderFigure():
-            plt.show()
+        figure = self._renderFigure()
+        return None if figure is None else finishFigure(figure, oFile, show)
 
     def save(self, oFile: str = 'cooccurrence.png') -> None:
         """Draw the heat map and save it to a file.
@@ -229,15 +254,15 @@ class plotItemCooccurrenceHeatmap:
         Parameters
         ----------
         oFile : str, default='cooccurrence.png'
-            Name of the output file; its extension selects the image format.
+            Name of the output file; its extension selects the image format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        if self._renderFigure():
-            plt.savefig(oFile)
-            plt.close()
+        figure = self._renderFigure()
+        if figure is not None:
+            finishFigure(figure, oFile, show=False)
             print(f"Co-occurrence heatmap saved as {oFile}!")
 
     def getMatrix(self) -> Tuple[List[str], "np.ndarray"]:
@@ -270,7 +295,7 @@ class plotItemCooccurrenceHeatmap:
         print("Statistics:")
         print(f"  Items shown: {len(items)}")
         if bestPair:
-            print(f"  Strongest pair: {bestPair[0]} & {bestPair[1]} (support {int(best)})")
+            print(f"  Strongest pair: {bestPair[0]} & {bestPair[1]} (support {_supportText(best)})")
 
 
 if __name__ == "__main__":

@@ -25,14 +25,31 @@ import pandas as pd
 import re
 import sys
 from typing import List, Tuple
+from PAMI.extras.graph._style import PALETTE
 from PAMI.extras.neighbours._points import parsePoint as _parsePoint
+
+
+def _drawPoints(points: pd.DataFrame) -> folium.Map:
+    """Return a map with a circle for every row (patternId, latitude, longitude); a pattern has one colour."""
+    mmap = folium.Map(location=[35.39, 139.44], zoom_start=4)
+    for patternId, latitude, longitude in zip(points['patternId'], points['latitude'], points['longitude']):
+        folium.CircleMarker(
+            location=[latitude, longitude], radius=6, weight=1.5, color='white', fill=True, fill_opacity=0.9,
+            fill_color=PALETTE[(int(patternId) - 1) % len(PALETTE)], tooltip=f'Pattern {int(patternId)}',
+            popup=folium.Popup(f'Pattern {int(patternId)}<br>latitude {latitude}<br>longitude {longitude}', max_width=250),
+        ).add_to(mmap)
+    if len(points):
+        mmap.fit_bounds([[float(points['latitude'].min()), float(points['longitude'].min())],
+                         [float(points['latitude'].max()), float(points['longitude'].max())]], max_zoom=10)
+    return mmap
+
 
 class plotPointOnMap:
     r"""Map of the spatial points of the longest patterns, drawn with folium.
 
     The class selects the ``k`` patterns with the most items from the output of a miner of geo-referenced (spatial)
-    patterns, whose items are points, and draws every point as a circle on a folium map centred on Japan; the points
-    of one pattern have one colour.
+    patterns, whose items are points, and draws every point as a circle on a folium map; the points of one
+    pattern have one colour.
 
     Parameters
     ----------
@@ -41,7 +58,7 @@ class plotPointOnMap:
         ``sep``; a dictionary whose keys are the patterns (strings of items separated by ``sep``, or lists of items);
         or a data frame with a ``Patterns`` column (see Notes). Every item is a point ``Point(<latitude> <longitude>)``.
     k : int, default=10
-        Number of patterns shown; the 15 colours are reused from the sixteenth pattern on.
+        Number of patterns shown; the seven colours are reused from the eighth pattern on.
     sep : str, default='\t'
         Separator of the items of a pattern.
 
@@ -139,31 +156,19 @@ class plotPointOnMap:
         return pd.DataFrame(rows, columns=['patternId', 'latitude', 'longitude'])
 
 
-
     def plotPointInMap(self) -> folium.Map:
         """Draw the points of the ``k`` longest patterns on a folium map.
+
+        The map opens at the area of the points; without points it shows Japan. A click on a point shows its pattern
+        and coordinates.
 
         Returns
         -------
         folium.Map
             The map, which a notebook displays and ``folium.Map.save`` writes to HTML.
         """
-        topKPatterns = self.findTopKPatterns()
-        df = self.convertPOINT(topKPatterns)
-        mmap = folium.Map(location=[35.39, 139.44], zoom_start=4)
-        # df = pd.read_csv(inputFile)
-        colors = ['red', 'blue', 'green', 'purple', 'orange', 'darkred', 'beige', 'darkblue', 'darkgreen',
-                  'cadetblue', 'darkpurple', 'white', 'pink','gray', 'black']
-        for i, row in df.iterrows():
-            mmap.add_child(folium.CircleMarker(
-                location=[row['latitude'], row['longitude']],
-                popup=row['patternId'],
-                radius=3,
-                color=colors[(int(row['patternId']) - 1) % len(colors)],
-                fill=True,
-                fill_color=colors[(int(row['patternId']) - 1) % len(colors)],
-            ))
-        return mmap
+        return _drawPoints(self.convertPOINT(self.findTopKPatterns()))
+
 
 if __name__ == '__main__':
     if len(sys.argv) not in (3, 4, 5):

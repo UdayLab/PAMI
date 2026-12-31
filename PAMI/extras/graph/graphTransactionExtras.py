@@ -3,8 +3,8 @@
 The graphs are read by the class :class:`GraphTransactionExtras`.
 """
 
-import matplotlib.pyplot as plt
 import networkx as nx
+from PAMI.extras.graph._style import drawLabelledGraph, figureStyle, finishFigure
 from PAMI.subgraphMining.basic import abstract as _ab
 
 
@@ -126,7 +126,7 @@ class GraphTransactionExtras:
         """
         return self.graphs
 
-    def plotGraphById(self, graphId):
+    def plotGraphById(self, graphId, *, oFile=None, show=True):
         """Plot a graph with networkx and matplotlib, with its vertex and edge labels, and show it.
 
         If no graph has the identifier, a message is printed.
@@ -135,10 +135,14 @@ class GraphTransactionExtras:
         ----------
         graphId : int
             Identifier of the graph.
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file; the extension selects the format, e.g. png, svg or pdf.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or matplotlib.figure.Figure if ``show`` is False
         """
         graph = self.getGraphById(graphId)
         if not graph:
@@ -146,29 +150,13 @@ class GraphTransactionExtras:
             return
 
         G = nx.Graph()
-
         for vertex in graph.getAllVertices():
             G.add_node(vertex.getId(), label=vertex.getLabel())
             for edge in vertex.getEdgeList():
                 G.add_edge(edge.v1, edge.v2, label=edge.getEdgeLabel())
 
-        pos = nx.spring_layout(G)  # You can use other layouts like circular_layout, shell_layout, etc.
-        labels = nx.get_node_attributes(G, 'label')
-        edge_labels = nx.get_edge_attributes(G, 'label')
-
-        # Draw nodes
-        nx.draw_networkx_nodes(G, pos, node_size=700, node_color='lightblue')
-
-        # Draw edges
-        nx.draw_networkx_edges(G, pos, width=2)
-
-        # Draw node labels
-        nx.draw_networkx_labels(G, pos, labels, font_size=12, font_color='black')
-
-        # Draw edge labels
-        nx.draw_networkx_edge_labels(G, pos, edge_labels=edge_labels, font_color='red', font_size=10)
-
-        plt.title(f"Graph ID {graphId}")
-        plt.axis('off')  # Hide the axes
-        plt.show()
-
+        with figureStyle() as plt:
+            figure, axes = plt.subplots(figsize=(6, 5), layout="constrained")
+            drawLabelledGraph(axes, G, nx.get_node_attributes(G, 'label'), nx.get_edge_attributes(G, 'label'),
+                              f"Graph ID {graphId}")
+            return finishFigure(figure, oFile, show)

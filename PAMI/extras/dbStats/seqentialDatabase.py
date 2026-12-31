@@ -14,7 +14,7 @@ import numpy as np
 from urllib.request import urlopen
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import FREQUENCY_RANGES, SEQUENCE_LENGTHS, plotStatistics, runProgram
 
 
 def _splitSequence(tokens, seqSep='-1'):
@@ -467,28 +467,25 @@ class sequentialDatabase:
         print(f'Variance in Transaction Sizes : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
 
-
-    def plotGraphs(self):
+    def plotGraphs(self, oFile: str = None) -> None:
         """Plot the item frequency ranges and the sequence-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
+
+        Parameters
+        ----------
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf.
 
         Returns
         -------
         None
         """
-        itemFrequencies = self.getFrequenciesInRange()
-        transactionLength = self.getSequentialLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'No of items', 'frequency')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length',
-                                        'frequency')
+        plotStatistics([(self.getFrequenciesInRange(), FREQUENCY_RANGES),
+                        (self.getSequentialLengthDistribution(), SEQUENCE_LENGTHS)], oFile)
 
 
 if __name__ == '__main__':
-    import sys
-
-    if len(sys.argv) not in (2, 3):
-        print("Usage: python -m PAMI.extras.dbStats.seqentialDatabase inputFile [sep]")
-        sys.exit(1)
-    obj = sequentialDatabase(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else '\t')
-    obj.run()
-    obj.printStats()
-    obj.plotGraphs()
+    runProgram(sequentialDatabase, 'PAMI.extras.dbStats.seqentialDatabase')

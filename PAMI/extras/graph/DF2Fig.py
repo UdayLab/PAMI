@@ -20,10 +20,11 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-import sys
-
-import plotly.express as _px
 import pandas as _pd
+import plotly.graph_objects as go
+from PAMI.extras.graph._style import (PALETTE, PLOTLY_DASHES, PLOTLY_SYMBOLS, columnLabel, finishInteractive,
+                                      plotlyTemplate)
+
 
 class DF2Fig:
     """Interactive line graphs of the results of experiments stored in a data frame.
@@ -58,10 +59,13 @@ class DF2Fig:
     def __init__(self, dataFrame: _pd.DataFrame) -> None:
         self._dataFrame = dataFrame
 
-    def plot(self, xColumn, yColumn, algorithm=None) -> None:
+    def plot(self, xColumn, yColumn, algorithm=None, *, title: str = None, width: int = None, height: int = None,
+             oFile: str = None, show: bool = True):
         """Show an interactive line graph of one column against another, one line per algorithm.
 
-        The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser.
+        The points of a line are sorted by the x column. The unit in which PAMI reports a column is added to the label
+        of the axis: seconds for ``runtime``, bytes for ``memoryRSS`` and ``memoryUSS``. The figure is shown with
+        ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser.
 
         Parameters
         ----------
@@ -71,23 +75,33 @@ class DF2Fig:
             Name of the column on the y axis.
         algorithm : str or None, default=None
             Name of the column whose values distinguish the lines; None uses the first column of the data frame.
+        title : str or None, default=None
+            Title of the graph; by default ``<yColumn> vs <xColumn>``.
+        width, height : int or None, default=None
+            Size of the figure, in pixels; None adapts it to the page.
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file: ``.html``, or png, svg or pdf, for which plotly needs the
+            package kaleido.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or plotly.graph_objects.Figure if ``show`` is False
         """
         if algorithm is None:
-            fig = _px.line(self._dataFrame, x=self._dataFrame[xColumn] , y=self._dataFrame[yColumn], color=self._dataFrame.iloc[:, 0], labels={'x': xColumn, 'y': yColumn})
-        else:
-            fig = _px.line(self._dataFrame, x=self._dataFrame[xColumn], y=self._dataFrame[yColumn],
-                           color=self._dataFrame[algorithm], labels={'x': xColumn, 'y': yColumn})
-
-        fig.show()
-
-
-# if __name__ == '__main__':
-#     ab = DF2Fig(result)
-#     # user can change x and y columns
-#     ab.plot("minSup", "patterns")
-
-
+            algorithm = self._dataFrame.columns[0]
+        figure = go.Figure()
+        for number, (name, group) in enumerate(self._dataFrame.groupby(algorithm, sort=False)):
+            group = group.sort_values(xColumn, kind="stable")
+            color = PALETTE[number % len(PALETTE)]
+            figure.add_scatter(
+                x=group[xColumn], y=group[yColumn], name=str(name), mode="lines+markers",
+                line=dict(color=color, width=2, dash=PLOTLY_DASHES[number // len(PALETTE) % len(PLOTLY_DASHES)]),
+                marker=dict(symbol=PLOTLY_SYMBOLS[number % len(PLOTLY_SYMBOLS)], size=8))
+        figure.update_layout(
+            title=f"{yColumn} vs {xColumn}" if title is None else title, template=plotlyTemplate(),
+            xaxis_title=columnLabel(xColumn, self._dataFrame[xColumn]),
+            yaxis_title=columnLabel(yColumn, self._dataFrame[yColumn]),
+            legend_title=str(algorithm), showlegend=True, width=width, height=height, hovermode="x unified")
+        return finishInteractive(figure, oFile, show)

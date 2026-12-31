@@ -20,7 +20,6 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-import sys
 import statistics
 import pandas as pd
 import validators
@@ -32,7 +31,7 @@ from PAMI.extras.dbStats._temporalStats import readTemporalDatabase as _readTemp
     interArrivalPeriods as _interArrivalPeriods, itemPeriodicities as _itemPeriodicities, \
     timeStampCounts as _timeStampCounts
 from typing import Dict, Union
-import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+from PAMI.extras.dbStats._plots import FREQUENCY_RANGES, TRANSACTION_LENGTHS, plotStatistics, runProgram
 
 class TemporalDatabase:
     r"""Statistics of a temporal database.
@@ -121,7 +120,7 @@ class TemporalDatabase:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.dbStats.TemporalDatabase inputFile sep
+       $ python -m PAMI.extras.dbStats.TemporalDatabase inputFile [sep]
     """
 
     def __init__(self, inputFile: Union[str, pd.DataFrame], sep: str = '\t') -> None:
@@ -461,34 +460,28 @@ class TemporalDatabase:
         print(f'Variance : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
 
-    def plotGraphs(self, *, interactive=False) -> None:
+    def plotGraphs(self, *, interactive: bool = False, oFile: str = None) -> None:
         """Plot the item frequency ranges and the transaction-length distribution.
+
+        The graphs are matplotlib figures. A notebook displays them; in a script, call ``matplotlib.pyplot.show()``
+        afterwards or pass ``oFile``.
 
         Parameters
         ----------
         interactive : bool, default=False
             If True, draw notebook graphs with hover and zoom through
             :class:`PAMI.extras.graph.plotLineGraphFromDictionary.plotLineGraphFromDictionary`.
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.png`` gives ``statistics_frequency.png`` and
+            ``statistics_length.png``. The extension selects the format, e.g. png, svg or pdf; interactive graphs need the extension ``.html``.
 
         Returns
         -------
         None
         """
-        itemFrequencies = self.getFrequenciesInRange()
-        transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'no of items', 'frequency', interactive=interactive)
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length',
-                                        'frequency', interactive=interactive)
+        plotStatistics([(self.getFrequenciesInRange(), FREQUENCY_RANGES),
+                        (self.getTransanctionalLengthDistribution(), TRANSACTION_LENGTHS)], oFile, interactive)
 
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (2, 3):
-        print("Usage: python -m PAMI.extras.dbStats.TemporalDatabase inputFile [sep]")
-        sys.exit(1)
-    obj = TemporalDatabase(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else '\t')
-    obj.run()
-    if obj.getDatabaseSize() > 0:
-        obj.printStats()
-        obj.plotGraphs()
-    else:
-        print("No data found in the database.")
+    runProgram(TemporalDatabase, 'PAMI.extras.dbStats.TemporalDatabase')

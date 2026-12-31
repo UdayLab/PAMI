@@ -197,5 +197,5 @@ if __name__ == "__main__":
         sys.exit(1)
     obj = certainGraphTransactions(*[int(value) for value in sys.argv[1:6]], sys.argv[6],
                                    sys.argv[7] if len(sys.argv) == 8 else 'old')
-    vis = graphs.graphDatabase(sys.argv[6])
-    vis.plot()
+    if obj.format != 'new':                       # the plots read the traditional format only
+        graphs.graphDatabase(sys.argv[6]).plot()

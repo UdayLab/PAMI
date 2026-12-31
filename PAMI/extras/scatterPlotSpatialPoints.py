@@ -20,10 +20,10 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-import matplotlib.pyplot as _plt
 import pandas as _pd
 from urllib.request import urlopen as _urlopen
 from typing import Dict, List
+from PAMI.extras.graph._style import PALETTE, figureStyle, finishFigure, styleAxes
 
 
 class scatterPlotSpatialPoints:
@@ -97,21 +97,39 @@ class scatterPlotSpatialPoints:
                     points.append((float(temp[0]), float(temp[1])))
         return points
 
-    def scatterPlotSpatialPoints(self) -> None:
-        """Read the points and show their scatter plot with matplotlib.
+    def scatterPlotSpatialPoints(self, *, title: str = "Spatial points", xlabel: str = "x", ylabel: str = "y",
+                                 oFile: str = None, show: bool = True):
+        """Read the points and show their scatter plot with matplotlib, in a figure of its own.
+
+        Parameters
+        ----------
+        title : str, default='Spatial points'
+            Title of the plot.
+        xlabel : str, default='x'
+            Label of the x axis, e.g. ``'Longitude (degrees)'``.
+        ylabel : str, default='y'
+            Label of the y axis.
+        oFile : str or None, default=None
+            If given, the graph is also saved to this file; the extension selects the format, e.g. png, svg or pdf.
+        show : bool, default=True
+            If False, the graph is not shown but returned.
 
         Returns
         -------
-        None
+        None, or matplotlib.figure.Figure if ``show`` is False
         """
         points = self._scanningPoints()
-        keys = [x for x, y in points]
-        values = [y for x, y in points]
-        _plt.scatter(keys, values, c="Red")
-        _plt.xlabel("X-axis")
-        _plt.ylabel("Y-axis")
-        _plt.show()
+        with figureStyle() as plt:
+            figure, axes = plt.subplots(figsize=(6.5, 5), layout="constrained")
+            axes.scatter([x for x, _ in points], [y for _, y in points], s=36, color=PALETTE[0], alpha=0.75,
+                         edgecolors="white", linewidths=0.6)
+            axes.set_title(title)
+            axes.set_xlabel(xlabel)
+            axes.set_ylabel(ylabel)
+            styleAxes(axes, "both")
+            result = finishFigure(figure, oFile, show)
         print("Scatter Plot is generated")
+        return result
 
 
 if __name__ == '__main__':

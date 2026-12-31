@@ -22,7 +22,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import os
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
-import sys
+from PAMI.extras.dbStats._plots import runProgram
 import statistics
 import pandas as pd
 import validators
@@ -111,7 +111,7 @@ class TransactionalDatabase:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.dbStats.TransactionalDatabase inputFile sep
+       $ python -m PAMI.extras.dbStats.TransactionalDatabase inputFile [sep]
     """
 
     def __init__(self, inputFile: Union[str, pd.DataFrame], sep: str='\t') -> None:
@@ -365,7 +365,8 @@ class TransactionalDatabase:
         print(f'Variance in Transaction Sizes : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
   
-    def plotGraphs(self, allTicks: bool = False, *, interactive: bool = False, minSup=None, patternCount=None) -> None:
+    def plotGraphs(self, allTicks: bool = False, *, interactive: bool = False, minSup=None, patternCount=None,
+                   oFile: str = None) -> None:
         """Plot the item frequencies and the transaction-length distribution with plotly.
 
         Parameters
@@ -379,68 +380,64 @@ class TransactionalDatabase:
             In interactive mode, a mining threshold shown in the hover text of the item frequency graph.
         patternCount : int or None, default=None
             In interactive mode, the number of patterns found with ``minSup``, shown in the hover text.
+        oFile : str or None, default=None
+            If given, the graphs are also saved: ``statistics.html`` gives ``statistics_frequency.html`` and
+            ``statistics_length.html``. Without ``interactive``, the extensions png, svg and pdf are possible as well,
+            for which plotly needs the package kaleido.
 
         Returns
         -------
         None
         """
+        from PAMI.extras.graph._style import MARKER_LIMIT, finishInteractive, namedPath, plotlyTemplate
+
+        itemFrequencies = self.getSortedListOfItemFrequencies()
+        lengthDistribution = self.getTransanctionalLengthDistribution()
+        frequencyFile, lengthFile = (None, None) if oFile is None else (namedPath(oFile, 'frequency'),
+                                                                        namedPath(oFile, 'length'))
         if interactive:
             from PAMI.extras.graph.plotLineGraphFromDictionary import plotLineGraphFromDictionary
 
-            frequencies = self.getSortedListOfItemFrequencies()
-            plotLineGraphFromDictionary(
-                frequencies, title='Item frequency', xlabel='Item rank',
-                ylabel='Frequency', interactive=True, minSup=minSup, patternCount=patternCount)
-            plotLineGraphFromDictionary(
-                self.getTransanctionalLengthDistribution(), title='Transaction length distribution',
-                xlabel='Transaction length', ylabel='Number of transactions',
+            itemGraph = plotLineGraphFromDictionary(
+                itemFrequencies, title='Item frequencies', xlabel='Item rank',
+                ylabel='Frequency (number of transactions)', interactive=True, minSup=minSup,
+                patternCount=patternCount)
+            lengthGraph = plotLineGraphFromDictionary(
+                lengthDistribution, title='Transaction length distribution',
+                xlabel='Transaction length (number of items)', ylabel='Number of transactions',
                 interactive=True, allTicks=allTicks)
+            if oFile is not None:
+                itemGraph.save(frequencyFile)
+                lengthGraph.save(lengthFile)
             return
 
         import plotly.express as px
-        # itemFrequencies = self.getFrequenciesInRange()
-        itemFrequencies = self.getSortedListOfItemFrequencies()
-        items = list(itemFrequencies.keys())
-        frequencies = list(itemFrequencies.values())
-        ranks = list(range(1, len(items) + 1))
-        itemDf = pd.DataFrame({'Rank': ranks, 'Item': items, 'Frequency': frequencies})
-        itemFig = px.line(
-            itemDf, x='Rank', y='Frequency', markers=True, title='Item frequencies',
-            hover_name='Item', hover_data={'Item': False, 'Rank': True, 'Frequency': True},
-        )
-        itemFig.update_layout(xaxis_title='No of items (rank)', yaxis_title='Frequency')
-        itemFig.show()
 
-        trx_len_dist = self.getTransanctionalLengthDistribution()
-        lengths = list(trx_len_dist.keys())  # real X values: 6, 10, 11, …
-        counts = list(trx_len_dist.values())  # Y values:      1,  1,  1, …
-        lengthDf = pd.DataFrame({'Length': lengths, 'Frequency': counts})
-        lengthFig = px.line(
-            lengthDf, x='Length', y='Frequency', markers=True, title='Transaction length',
-            hover_data={'Length': True, 'Frequency': True},
+        items = list(itemFrequencies.keys())
+        itemDf = pd.DataFrame({'Rank': list(range(1, len(items) + 1)), 'Item': items,
+                               'Frequency': list(itemFrequencies.values())})
+        itemFig = px.line(
+            itemDf, x='Rank', y='Frequency', markers=len(items) <= MARKER_LIMIT, title='Item frequencies',
+            hover_name='Item', hover_data={'Item': False, 'Rank': True, 'Frequency': True}, template=plotlyTemplate(),
         )
-        lengthFig.update_layout(xaxis_title='Length (#items)', yaxis_title='Frequency')
+        itemFig.update_layout(xaxis_title='Item rank', yaxis_title='Frequency (number of transactions)')
+        itemFig.update_yaxes(rangemode='tozero')
+        finishInteractive(itemFig, frequencyFile)
+
+        lengths = list(lengthDistribution.keys())
+        lengthDf = pd.DataFrame({'Length': lengths, 'Frequency': list(lengthDistribution.values())})
+        lengthFig = px.line(
+            lengthDf, x='Length', y='Frequency', markers=len(lengths) <= MARKER_LIMIT,
+            title='Transaction length distribution', hover_data={'Length': True, 'Frequency': True},
+            template=plotlyTemplate(),
+        )
+        lengthFig.update_layout(xaxis_title='Transaction length (number of items)',
+                                yaxis_title='Number of transactions')
+        lengthFig.update_yaxes(rangemode='tozero')
         if allTicks:
             lengthFig.update_xaxes(tickmode='array', tickvals=lengths)  # show every actual length
-        lengthFig.show()
+        finishInteractive(lengthFig, lengthFile)
+
 
 if __name__ == '__main__':
-    data = {'tid': [1, 2, 3, 4, 5, 6, 7],
-
-            'Transactions': [['a', 'd', 'e'], ['b', 'a', 'f', 'g', 'h'], ['b', 'a', 'd', 'f'], ['b', 'a', 'c'],
-                             ['a', 'd', 'g', 'k'],
-
-                             ['b', 'd', 'g', 'c', 'i'], ['b', 'd', 'g', 'e', 'j']]}
-
-    # data = pd.DataFrame.from_dict('transactional_T10I4D100K.csv')
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-    import pandas as pd
-    # obj = TransactionalDatabase(data)
-    obj = TransactionalDatabase(sys.argv[1], sys.argv[2])
-    #obj = TransactionalDatabase(pd.DataFrame(data))
-    obj.run()
-    obj.printStats()
-    obj.plotGraphs()
-
-
-
+    runProgram(TransactionalDatabase, 'PAMI.extras.dbStats.TransactionalDatabase')
