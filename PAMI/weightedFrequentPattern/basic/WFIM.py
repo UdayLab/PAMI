@@ -25,7 +25,7 @@ from typing import List, Dict, Tuple, Union, Generator
 import pandas as pd
 from fractions import Fraction as _Fraction
 from PAMI import _databaseIO as _dbIO
-from PAMI._thresholds import proportion as _proportion
+from PAMI._thresholds import exactProportion as _exactProportion, proportion as _proportion
 
 
 _fp._sys.setrecursionlimit(20000)
@@ -40,8 +40,7 @@ def _reaches(value, threshold, support, weights, exact):
 
 def _exactThreshold(given, size):
     """The threshold as a fraction: an int or a decimal number that is a proportion of the size."""
-    number = _Fraction(str(given))
-    return number * size if isinstance(given, float) or '.' in str(given) else number
+    return _exactProportion(given, size) if isinstance(given, float) or '.' in str(given) else _Fraction(str(given))
 
 
 class _Node:

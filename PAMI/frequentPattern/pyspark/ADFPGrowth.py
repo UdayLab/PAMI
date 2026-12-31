@@ -23,7 +23,6 @@ Copyright (C)  2026 Rage Uday Kiran
 from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import math as _math
-from fractions import Fraction as _Fraction
 import heapq as _heapq
 import pandas as _pd
 from collections import defaultdict as _defaultdict
@@ -45,6 +44,7 @@ from bisect import bisect_left as _bisect_left
 from pyspark import SparkContext, SparkConf, StorageLevel as _StorageLevel
 from pyspark.accumulators import AccumulatorParam as _AccumulatorParam
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI._thresholds import exactProportion as _exactProportion
 
 
 _DEFAULT_TIMEOUT = 45 * 60.0                             # seconds
@@ -3072,9 +3072,9 @@ class ADFPGrowth(_frequentPatterns):
         if type(value) is int:
             return value
         if type(value) is float:
-            return _math.ceil(_Fraction(repr(value)) * self._dbSize)
+            return _math.ceil(_exactProportion(value, self._dbSize))
         if type(value) is str:
-            return _math.ceil(_Fraction(value) * self._dbSize) if '.' in value else int(value)
+            return _math.ceil(_exactProportion(value, self._dbSize)) if '.' in value else int(value)
         raise TypeError("minSup must be int, float or str")
 
     def _readTransactions(self, sc):

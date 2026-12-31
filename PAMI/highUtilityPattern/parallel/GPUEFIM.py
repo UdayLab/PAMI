@@ -607,12 +607,13 @@ class GPUEFIM(_TabularPatternMiner):
 
 
 if __name__ == "__main__":
+    from PAMI._thresholds import argumentNumber as _number
     import sys
     if len(sys.argv) == 4 or len(sys.argv) == 5:
         if len(sys.argv) == 5:
-            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]), sys.argv[4])
+            _ap = GPUEFIM(sys.argv[1], _number(sys.argv[3]), sys.argv[4])
         else:
-            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]))
+            _ap = GPUEFIM(sys.argv[1], _number(sys.argv[3]))
         _ap.mine()
         print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(sys.argv[2])

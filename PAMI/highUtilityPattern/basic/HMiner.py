@@ -356,7 +356,7 @@ class HMiner(_ab._utilityPatterns):
         :rtype: tuple
         """
         try:
-            return 0, int(item), ''
+            return 0, int(item), str(item)                      # 2 and 02 are two items
         except (TypeError, ValueError):
             return 1, 0, str(item)
 
@@ -742,12 +742,13 @@ class HMiner(_ab._utilityPatterns):
 
 
 if __name__ == "__main__":
+    from PAMI._thresholds import argumentNumber as _number
     _ap = str()
     if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
         if len(_ab._sys.argv) == 5:  # includes separator
-            _ap = HMiner(_ab._sys.argv[1], int(_ab._sys.argv[3]), _ab._sys.argv[4])
+            _ap = HMiner(_ab._sys.argv[1], _number(_ab._sys.argv[3]), _ab._sys.argv[4])
         if len(_ab._sys.argv) == 4:  # to consider "\t" as a separator
-            _ap = HMiner(_ab._sys.argv[1], int(_ab._sys.argv[3]))
+            _ap = HMiner(_ab._sys.argv[1], _number(_ab._sys.argv[3]))
         _ap.mine()
         print("Total number of huis:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

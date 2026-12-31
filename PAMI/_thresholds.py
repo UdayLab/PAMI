@@ -278,6 +278,26 @@ def proportion(value, size):
     return product
 
 
+def argumentNumber(text):
+    """The number of a command-line argument, such as minUtil: an int, or a float if it is not a whole number."""
+    try:
+        return int(text)
+    except ValueError:
+        return float(text)
+
+
+def exactProportion(value, size):
+    """The product of a proportion, a float or a str holding one, and the size it refers to, as a Fraction.
+
+    As in :func:`proportion`, a proportion computed as ``i / size``, such as 7 / 30, stands for the support i, although
+    its float is slightly larger than 7 / 30.
+    """
+    nearest = round(float(value) * size)
+    if nearest and float(value) == nearest / size:
+        return Fraction(nearest)
+    return Fraction(value.strip() if isinstance(value, str) else repr(float(value))) * size
+
+
 def commonUnit(*values):
     """The smallest unit u for which every threshold times u is a whole number, and these whole numbers.
 
