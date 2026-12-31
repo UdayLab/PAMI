@@ -1,0 +1,6 @@
+     Patterns  Support
+        bread        4
+         milk        4
+       butter        3
+  bread\tmilk        3
+bread\tbutter        3

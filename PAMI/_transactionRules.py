@@ -130,9 +130,11 @@ def _itemsOfLine(line, sep, layout, temporal):
     return items[1:] if temporal else items
 
 
-def checkRepeated(path, sep, family, binary=False):
-    """Raise the :class:`RepeatedItemError` that a miner of the family would raise for a file, before a run."""
-    layout = "binary" if binary else _LAYOUTS.get(family)
+def checkRepeated(path, sep, family, binary=False, fuzzy=False):
+    """Raise the :class:`RepeatedItemError` that a miner of the family would raise for a file, before a run.
+
+    ``fuzzy`` says that the lines hold membership values, although the other miners of the family read plain items."""
+    layout = "binary" if binary else _LAYOUTS["fuzzyFrequentPattern"] if fuzzy else _LAYOUTS.get(family)
     if layout is not None:
         findings = _Findings(family, f"the file {str(path)!r}", "line")
         with _dbIO.openDatabase(str(path), sep) as lines:

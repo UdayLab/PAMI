@@ -66,7 +66,7 @@ __global__ void supportAndPeriod(uint64_t *bitArray, // one bit per transaction,
                                 )
 
 
-from PAMI._minerBase import PatternMiner as _PatternMiner
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
@@ -80,7 +80,7 @@ from PAMI._thresholds import proportion as _proportion
                        periodInput='_periodInput', periodicSupport='_periodicSupport',
                        periodicSupportInput='_periodicSupportInput', sep='_sep',
                        supportAndPeriod='_supportAndPeriod', timeStamps='_timeStamps')
-class gPPMiner(_PatternMiner):
+class gPPMiner(_TabularPatternMiner):
 
     r"""Partial periodic pattern mining on a GPU with gPPMiner (PyCUDA).
 
@@ -144,9 +144,9 @@ class gPPMiner(_PatternMiner):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``filePath`` (use ``iFile``), ``periodicSupport`` (use ``minPS``) and
-       ``maxPeriod`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and will be removed in a
-       future version.
+       Deprecated parameter names: ``filePath`` (use ``iFile``), ``periodicSupport`` (use ``minPS``), ``maxPeriod``
+       (use ``maxPer``) and ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -176,8 +176,8 @@ class gPPMiner(_PatternMiner):
     transactions that contain the pattern. The timestamps must be non-negative integers. A pattern of any length is kept
     if its periodic support is at least ``minPS``. The keys of :meth:`getPatterns` are tuples of str (sorted
     for patterns of two or more items). The class needs an NVIDIA GPU and PyCUDA (``pycuda``); its module cannot be
-    imported without it. It has no ``getPatternsAsDataFrame`` or ``save`` method. The example below was not run on a
-    GPU; it shows the calls only.
+    imported without it. The example below needs a GPU, so the automatic tests skip it; it was run on an
+    NVIDIA RTX A6000.
 
     The module gives no credits.
 
@@ -240,7 +240,12 @@ class gPPMiner(_PatternMiner):
     >>> from PAMI.partialPeriodicPattern.cuda.gPPMiner import gPPMiner  # doctest: +SKIP
     >>> miner = gPPMiner(db, minPS=2, maxPer=2)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
-    >>> patterns = miner.getPatterns()  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame()  # doctest: +SKIP
+         Patterns  periodicSupport
+    0        milk                3
+    1       bread                4
+    2  bread milk                3
+    >>> miner.save("patterns.txt")  # doctest: +SKIP
 
     From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
 
@@ -249,6 +254,8 @@ class gPPMiner(_PatternMiner):
        $ python -m PAMI.partialPeriodicPattern.cuda.gPPMiner inputFile periodicSupport maxPer [sep]
     """
     _resultsTitle = 'Total number of Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _frameStyle, _textStyle = 'spaceJoined', 'tabJoined'
     _supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
     @_renamedParameters('filePath', 'periodicSupport', 'maxPeriod')

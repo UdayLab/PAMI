@@ -1,5 +1,12 @@
 # 🌱 Beginner: a conversation in the browser
 
+<!-- video: browser -->
+??? example "Watch the video: PAMI in the browser (0:43)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/008_browser.jpg" aria-label="Video: PAMI in the browser"><source src="../videos/008_browser.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/008_browser.vtt" default></video>
+
+<!-- /video -->
+
 **You will** find out what the customers of a shop buy together, by asking.
 **You need** [PAMI and a language model](setup.md), and the practice data [baskets.csv](../files/baskets.csv): 60 receipts of an invented shop.
 

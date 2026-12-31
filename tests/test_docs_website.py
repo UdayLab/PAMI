@@ -55,6 +55,7 @@ def test_the_links_within_the_repository_exist(path):
     text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.S)
     targets = re.findall(r"\]\(([^)\s]+)", text) + re.findall(r"(?:href|src)=\"([^\"]+)\"", text)
     shared, missing = build_site.shared(), []
+    videos = {item["file"] for item in json.loads((ROOT / "multimedia/videos.json").read_text(encoding="utf-8"))}
     for target in targets:
         # a notebook or a file of the main branch, also when it is opened in Google Colab
         found = re.match(r"https://(?:colab\.research\.google\.com/github|github\.com)/UdayLab/PAMI/blob/main/([^#?]+)",
@@ -64,6 +65,10 @@ def test_the_links_within_the_repository_exist(path):
                 missing.append(target)
             continue
         if re.match(r"(https?|mailto):", target):
+            continue
+        if target.startswith("../videos/"):                               # copied by build_site.py from multimedia/videos
+            if target.split("/")[-1].rsplit(".", 1)[0] not in videos:
+                missing.append(target)
             continue
         name, _, anchor = target.partition("#")
         file = (path.parent / name).resolve() if name else path
@@ -131,3 +136,14 @@ def test_the_buttons_of_the_readme_open_tabs_of_the_start_page():
     tabs = {name.lower().replace(" ", "-") for name in re.findall(r'^=== "(.+)"$', (ROOT / "docs/index.md").read_text(encoding="utf-8"), re.M)}
     buttons = re.findall(r"udaylab\.github\.io/PAMI/index\.html#([\w-]+)", (ROOT / "README.md").read_text(encoding="utf-8"))
     assert len(buttons) == 6 and set(buttons) <= tabs
+
+
+def test_every_algorithm_has_a_video_and_the_pages_show_it():
+    """The list of the videos names every algorithm once, and the pages were made from it."""
+    import notebooks
+    import videos
+    listed = videos.byAlgorithm()
+    assert set(listed) == {f"{entry.module}.{entry.cls}" for entry in notebooks.algorithmEntries()}
+    for path, text in (videos.pages() | videos.places()).items():
+        assert path.read_text(encoding="utf-8") == text, f"run python tools/docs/videos.py: {path}"
+    assert all((ROOT / "multimedia/scripts" / (item["file"] + ".md")).exists() for item in videos.videos())

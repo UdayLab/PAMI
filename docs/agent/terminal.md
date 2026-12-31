@@ -1,5 +1,12 @@
 # 🚀 Intermediate: the agent in the terminal
 
+<!-- video: agent -->
+??? example "Watch the video: The agent and the terminal chat (0:47)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/010_agent.jpg" aria-label="Video: The agent and the terminal chat"><source src="../videos/010_agent.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/010_agent.vtt" default></video>
+
+<!-- /video -->
+
 **You will** use two commands: `PAMI.chat` for a conversation, and `PAMI.agent` for one task from beginning to end.
 **You need** [PAMI](setup.md) and [baskets.csv](../files/baskets.csv) in your folder.
 

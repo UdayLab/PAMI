@@ -54,6 +54,7 @@ nav:
       - start/index.md
       - Install PAMI: start/install.md
       - First patterns in Python: start/python.md
+      - Videos: start/videos.md
       - Your data: data/index.md
       - Rules for creating a database: data/rules.md
       - Datasets to download: data/datasets.md

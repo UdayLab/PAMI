@@ -819,8 +819,9 @@ gPPMiner (cuda)
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
-Deprecated parameter names: ``filePath`` (use ``iFile``), ``periodicSupport`` (use ``minPS``) and ``maxPeriod`` (use
-``maxPer``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
+Deprecated parameter names: ``filePath`` (use ``iFile``), ``periodicSupport`` (use ``minPS``), ``maxPeriod`` (use
+``maxPer``) and ``oFile`` of save() (use ``outFile``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 gdscuGPPMiner (cuda)
 ~~~~~~~~~~~~~~~~~~~~

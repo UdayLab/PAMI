@@ -1,5 +1,12 @@
 # First patterns in Python
 
+<!-- video: firstPatterns -->
+??? example "Watch the video: Your first patterns in Python (0:48)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/005_firstPatterns.jpg" aria-label="Video: Your first patterns in Python"><source src="../videos/005_firstPatterns.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/005_firstPatterns.vtt" default></video>
+
+<!-- /video -->
+
 You know a little Python: this page is for you. [Install PAMI](install.md) first, and put [baskets.csv](../files/baskets.csv) and [sales.csv](../files/sales.csv) into your folder.
 
 ![Animation: a short Python program is typed, and its output shows the patterns of the shop](../img/tutorial/intermediate.gif)

@@ -1459,6 +1459,9 @@ class PAMIAgent:
             if reason:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", f"no significance test: {reason}", spec=spec)
         databaseKind = FAMILIES[family][1]
+        if profileOf["kind"] not in _READABLE.get(databaseKind, {profileOf["kind"]}):      # an algorithm may differ from its family
+            databaseKind = next((entry["database"] for entry in compatible(family, output, self.policy.backends)
+                                 if profileOf["kind"] in _READABLE.get(entry["database"], ())), databaseKind)
         if databaseKind == "temporal" and profileOf["kind"] == "transactional or temporal":
             # the miners of the family read the first column as timestamps: the items, the lengths and the sampling
             # (by a prefix) are those of a temporal database
@@ -1495,10 +1498,11 @@ class PAMIAgent:
                               f"{family} reads {databaseKind} databases, but the database looks "
                               f"{profileOf['kind']}; give kind= if the profile is wrong", spec=spec)
         try:
-            _transactionRules.checkRepeated(database, separator, family, output == "binary")
+            _transactionRules.checkRepeated(database, separator, family, output == "binary", databaseKind == "fuzzy")
         except _transactionRules.RepeatedItemError as error:
             return self._stop(experiment, "REQUIRES_USER_INPUT", f"{error}\nCorrect the database first.", spec=spec)
         candidates = compatible(family, output, self.policy.backends)
+        candidates = [entry for entry in candidates if entry["database"] == databaseKind] or candidates
         if not candidates:
             return self._stop(experiment, "REQUIRES_USER_INPUT",
                               f"no available algorithm returns {output} {family} patterns on "

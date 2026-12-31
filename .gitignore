@@ -11,3 +11,5 @@ finalSphinxDocs/api/generated/
 tools/**/__pycache__/
 __pycache__/
 *.pyc
+# The tutorial videos: a release on GitHub holds them (tools/docs/videos.py)
+multimedia/videos/

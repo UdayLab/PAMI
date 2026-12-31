@@ -1,5 +1,12 @@
 # Install PAMI and get a model
 
+<!-- video: languageModel -->
+??? example "Watch the video: Get a language model (0:52)"
+
+    <video controls preload="none" crossorigin="anonymous" width="100%" poster="../videos/009_languageModel.jpg" aria-label="Video: Get a language model"><source src="../videos/009_languageModel.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="../videos/009_languageModel.vtt" default></video>
+
+<!-- /video -->
+
 ## 1. Install PAMI
 
 Follow [Install PAMI](../start/install.md), if you have not done so. All commands on this page are typed in the same terminal, after the line with `activate`.

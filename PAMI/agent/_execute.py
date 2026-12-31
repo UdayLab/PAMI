@@ -22,6 +22,7 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._parameterNames import ALIASES, DATABASE_PARAMETERS
 from PAMI._thresholds import _plain
+from PAMI.agent._profile import detectSeparator
 from PAMI.agent._registry import registry
 from PAMI.assistant._environment import samePAMI
 
@@ -192,6 +193,60 @@ def mineArguments(entry, parameters):
     return {name: _plain(value) for name, value in parameters.items() if name in ofMine}
 
 
+#: parameters that name another file, whose items the algorithm splits at the same ``sep`` as those of the database
+SECOND_FILES = ("nFile", "wFile", "MIS")
+
+
+def separatorOf(entry, parameters, sep):
+    """The separator that the algorithm must be given, so that it also reads the second file, such as that of the neighbours.
+
+    An algorithm has one ``sep`` for all of its files. In a sequence database the items are always separated by white
+    space, and ``sep`` is only that of the neighbours. In another database both files must agree: with the wrong separator
+    every line of the second file would be one item, and patterns would be missing without a warning.
+
+    Raises
+    ------
+    ExecutionError
+        If a second file is written with another separator than the database.
+    """
+    for name in SECOND_FILES:
+        path = Path(str(parameters.get(name) or ""))
+        if not path.is_file() or path.suffix.lower() not in ("", ".txt", ".csv", ".tsv"):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as file:
+            lines = [line for _, line in zip(range(1000), file) if line.strip()]
+        found = detectSeparator(lines)
+        divides = lambda mark: any(mark in line.strip() for line in lines)
+        if found == sep or not divides(found) or (divides(sep) and sep != " "):
+            continue
+        if entry["database"] == "sequence" or form(entry) == "sequence":
+            return found
+        names = {"\t": "a tab", " ": "a space", ",": "a comma"}
+        raise ExecutionError(f"the items of the database are separated by {names.get(sep, repr(sep))}, but those of {name} "
+                             f"by {names[found]}; write both files with the same separator")
+    return sep
+
+
+def checkSequences(entry, database):
+    """Refuse a file of sequences whose itemsets are separated by a colon, unless the algorithm reads this format.
+
+    Every miner of sequences reads ``a b -1 c -2``. Files of earlier versions of PAMI hold ``a b:c`` instead, which only
+    PrefixSpan reads; another miner would take ``b:c`` for one item, and return wrong patterns without a warning.
+
+    Raises
+    ------
+    ExecutionError
+        If the algorithm cannot read the file.
+    """
+    if form(entry) != "sequence" or entry["name"] == "PrefixSpan" or not Path(str(database)).is_file():
+        return
+    with open(database, encoding="utf-8", errors="replace") as file:
+        lines = [line.split() for _, line in zip(range(1000), file) if line.strip()]
+    if lines and not any("-1" in line for line in lines) and sum(":" in "".join(line) for line in lines) > len(lines) / 2:
+        raise ExecutionError(f"{entry['name']} does not read sequences whose itemsets are separated by a colon, such as "
+                             "a b:c; write them as a b -1 c -1 -2, or use PrefixSpan")
+
+
 def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB=None):
     """The keyword arguments of the algorithm's constructor.
 
@@ -225,12 +280,13 @@ def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB
         known = f" and the arguments of mine() {sorted(mineNames)}" if mineNames else ""
         raise ExecutionError(f"{entry['name']} has no parameter(s) {unknown}; its parameters are {sorted(names)}"
                              + known)
+    checkSequences(entry, database)
     result = {}
     fileParameter = next((name for name in names if name in DATABASE_PARAMETERS), None)
     if fileParameter:
         result[fileParameter] = str(database)
     if "sep" in names:
-        result["sep"] = sep
+        result["sep"] = separatorOf(entry, given, sep)
     result.update(given)
     # the limits are passed as floats: int() would turn a limit below 1 into 0, which the constructors reject
     if timeout is not None and "timeout" in names:

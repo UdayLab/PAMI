@@ -26,7 +26,7 @@ from PAMI.chat._store import now, thisProcess
 KINDS = ("transactional", "temporal", "utility", "temporalUtility", "fuzzy", "temporalFuzzy", "uncertain",
          "temporalUncertain", "sequence", "graph", "auxiliary", "table")
 _TEXT = ("txt", "csv", "tsv")
-_FILES = ("nFile", "wFile", "dbFile")                                  # parameters that name another input file
+_FILES = ("nFile", "wFile", "dbFile", "MIS")                            # parameters that name another input file
 _RESERVED = ("iFile", "sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates", "outFile", "recordPath",
              "outputDir", "sparkConf", "stopContext")
 DEFAULT_SECONDS, DEFAULT_MEMORY = 300, 4096
@@ -318,13 +318,18 @@ def algorithms(database=None):
     families = {}
     for entry in registry().values():
         title, kind, definition = FAMILIES[entry["family"]]
-        if entry["available"] and not entry["knownFailure"] and database in (None, kind) and not (
-                set(entry["thresholds"]) & set(_RESERVED)):            # HUPMS needs the name of an output file
+        if entry["available"] and not entry["knownFailure"] and database in (None, kind):
             family = families.setdefault(entry["family"], {"title": title, "database": kind,
                                                            "definition": definition, "algorithms": []})
             family["algorithms"].append({"id": entry["id"], "name": entry["name"], "patterns": entry["output"],
                                          "runsOn": entry["backend"], "parameters": _parameters(entry)})
     return families
+
+
+def outputFile(entry):
+    """The argument of the miners that ask for an output file (HUPMS and SHUGrowth): it is only used by save()."""
+    return {"outFile": "patterns.txt"} if any(item["name"] == "outFile" and item["required"]
+                                              for item in entry["parameters"]) else {}
 
 
 def _parameters(entry):
@@ -375,7 +380,7 @@ def _checked(chat, dataset, entry, parameters):
     if forbidden:
         raise MiningError(f"{', '.join(forbidden)} cannot be set here: the dataset, its separator and the limits "
                           "belong to the run")
-    arguments = dict(parameters)
+    arguments = {**parameters, **outputFile(entry)}
     for name in parameters:
         if name in _FILES:
             other = chat.find("datasets", parameters[name])
