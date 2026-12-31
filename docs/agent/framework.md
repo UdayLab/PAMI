@@ -22,10 +22,11 @@ There is nothing to install or to switch on: every run of `PAMI.agent` with a re
 |---|---|---|
 | You bring | any question or request | a request to mine one dataset |
 | Intent | the needs of the message are read before the answer. The draft is compared with them and corrected once | the request is read twice, and patterns of your data decide between the readings |
+| Before a run | your conditions, such as *at least 10 %* or *without fish*, are listed. Missing thresholds come from trial runs, and the card of the run says where each value comes from | thresholds and algorithm are planned from trial runs |
 | ReAct | up to 12 rounds with tools, such as the search in the documentation, exact calculation and the proposal of a run | up to 8 steps, for the second reading only |
-| After a run | the result is checked, and you see the outcome | the result is checked. If it is refuted, the agent tries up to two other algorithms |
+| After a run | the result is checked and compared with your conditions, and you see the outcome. You can test whether the patterns hold in both halves of the data, and save a record that repeats the run | the result is checked. If it is refuted, the agent tries up to two other algorithms |
 
-The sections below follow a request through the agent.
+[From your request to a result that can be repeated](trust.md#from-your-request-to-a-result-that-can-be-repeated) describes the steps of the chats. The sections below follow a request through the agent.
 
 ## Your request is read twice
 

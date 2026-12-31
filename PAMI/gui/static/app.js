@@ -651,7 +651,8 @@ async function showDataset(item) {
   dialog(`${item.id} ${item.name}`,
     el("p", {textContent: "transactions" in facts ? `${facts.transactions} transactions, ${facts.items} items, ` +
       `${facts.averageLength} items per transaction on average` : facts.kind === "table"
-      ? `A table with ${facts.rows} rows. It must be prepared before a run.` : `${facts.lines || ""} lines`}),
+      ? `A table with ${facts.rows} rows, ${facts.missingCells || 0} empty cells and ${facts.repeatedRows || 0} repeated rows. ` +
+        "It must be prepared before a run." : `${facts.lines || ""} lines`}),
     el("pre", {textContent: lines.join("\n")}),
     el("p", {className: "note", textContent: "Change the kind if PAMI has not recognised it. A file of neighbours or " +
       "weights is auxiliary. Remove deletes the copy of the dataset; the patterns of its runs stay until the chat is " +
@@ -685,6 +686,16 @@ function card(run) {
   const box = el("div", {className: "card", id: `run-${run.id}`}, el("h2", {textContent: `${run.id}: ${run.name}`}),
     el("div", {className: "note", textContent: `${run.family} in ${run.dataset}`}));
   if (run.reason) box.append(el("p", {textContent: run.reason}));
+  if ((run.request || []).length) {
+    const said = {expressed: "in this run", result: "applied to the patterns after the run", "not expressed": "NOT in this run"};
+    box.append(el("div", {className: "note", textContent: "What you asked for:"}), el("ul", {}, ...run.request.map(row => {
+      const text = `\u201c${row.quote}\u201d: ${said[row.status] || `different, ${row.name} = ${row.used}`}`;
+      return el("li", {}, ["expressed", "result"].includes(row.status) ? text : el("strong", {className: "error", textContent: text}));
+    })));
+  }
+  const advice = Object.entries(run.advice || {});
+  if (advice.length && run.status === "proposed") box.append(el("ul", {className: "note"}, ...advice.map(([name, item]) =>
+    el("li", {textContent: `${name} = ${item.value}, from ${item.source}: ${item.reason}`}))));
   if (run.status === "ok" || active(run))
     box.append(el("p", {className: "note", textContent: Object.entries(run.parameters)
       .map(([name, value]) => `${name} = ${value}`).join(", ")}));
@@ -696,7 +707,8 @@ function card(run) {
     box.append(el("p", {}, `${run.patterns} patterns in ${run.runtime} s. `,
       check === "validated" ? el("span", {className: "good", textContent: "The result agrees with the definition."})
         : check === "failed" ? el("strong", {className: "error", textContent: "The result does not agree with the " +
-          "definition of the patterns; do not rely on it."}) : null));
+          "definition of the patterns; do not rely on it."}) : null,
+      run.fulfilled ? ` ${run.fulfilled.kept} of them satisfy your conditions on the patterns.` : null));
     const key = chat.id + run.id + JSON.stringify([run.significance || null, chat.documents.map(item => item.id)]);         // a test adds a measure
     if (run.patterns) box.append(tables[key] ||= patternTable(run));
     const others = chat.runs.filter(other => other.status === "ok" && other.id !== run.id);
@@ -849,7 +861,13 @@ function patternTable(run) {
     `Only the ${tested.significant} significant of ${tested.tested} tested patterns (at ${tested.alpha}, corrected ` +
     `for multiple testing)` + (tested.untested ? `; ${tested.untested} were not tested` : "")) : null,
   body, pages, el("div", {className: "row"}, explain, why, test,
-    el("span", {className: "space"}), format, el("button", {textContent: "Save", onclick: guard(async () => {
+    el("span", {className: "space"}), el("button", {textContent: "Save the record", title: "A zip file with all values, versions and " +
+      "checksums, the patterns and a program that repeats the run. It does not hold the database.", onclick: guard(async () => {
+      const response = await request("GET", `${path}/record`);
+      const link = el("a", {href: URL.createObjectURL(await response.blob()), download: `${run.name}_${run.id}_record.zip`});
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000); })}),
+    format, el("button", {textContent: "Save", onclick: guard(async () => {
       const response = await request("GET", `${path}/export?${query()}&format=${format.value}`);
       const link = el("a", {href: URL.createObjectURL(await response.blob()),
         download: `${run.name}_${run.id}.${format.value}`});

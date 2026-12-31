@@ -55,8 +55,8 @@ def _distribution():
     return distribution.version, running
 
 
-def manifest(experiment, profile, parameters, algorithm, provider):
-    """The reproducibility manifest: versions, machine, database checksum, parameters, samples and provider.
+def environment():
+    """What a run depends on besides the data and the parameters: PAMI, Python, the packages and the machine.
 
     The git commit is recorded only when PAMI runs from a git checkout, and None in an installed layout. The version
     is ``PAMI.__version__``; the version of the installed ``pami`` distribution is recorded besides it, with whether
@@ -74,14 +74,21 @@ def manifest(experiment, profile, parameters, algorithm, provider):
     import psutil
 
     return {
-        "experiment": experiment.id, "algorithm": algorithm, "parameters": parameters,
-        "database": {"file": profile["file"], "sha256": profile["sha256"], "bytes": profile["bytes"]},
         "pami": {"version": getattr(PAMI, "__version__", None) or distributionVersion, "path": str(root),
                  "commit": commit, "distribution": distributionVersion, "distributionIsRunning": installed},
         "python": sys.version.split()[0],
         "packages": {name: _version(name) for name in ("numpy", "pandas", "psutil", "pyspark", "cupy")},
         "machine": {"system": platform.platform(), "processor": platform.processor(),
                     "cores": psutil.cpu_count(), "memoryGB": round(psutil.virtual_memory().total / 2 ** 30, 1)},
+    }
+
+
+def manifest(experiment, profile, parameters, algorithm, provider):
+    """The reproducibility manifest: versions, machine, database checksum, parameters, samples and provider."""
+    return {
+        "experiment": experiment.id, "algorithm": algorithm, "parameters": parameters,
+        "database": {"file": profile["file"], "sha256": profile["sha256"], "bytes": profile["bytes"]},
+        **environment(),
         "samples": {"seed": 7, "method": "prefix for temporal databases, random lines otherwise"},
         "provider": provider,
         "ledgerVerified": experiment.ledger.verify(),
