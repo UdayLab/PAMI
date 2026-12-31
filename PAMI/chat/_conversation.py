@@ -5,7 +5,7 @@ import queue
 import threading
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
-from PAMI.chat import _knowledge, _mining, _studies, _teaching, _tools
+from PAMI.chat import _intent, _knowledge, _mining, _studies, _teaching, _tools
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import newId, notes as remembered, now
 
@@ -235,11 +235,16 @@ def _turn(chat, provider, model, text, allowed):
             line = " ".join(text.split())
             chat.data["title"] = line[:_TITLE] + ("..." if len(line) > _TITLE else "")
         chat.save()
-    written = []
+    written, silent = [], False
     try:
+        intent = yield from _understood(chat, provider, model, text, start, allowed)
         for round_ in range(_ROUNDS + 1):
             written, reply = [], None
             sent, shortened = _fit(messages, provider.contextCharacters)
+            if silent and sent:                                        # some models say nothing after the result of a tool
+                more = "[PAMI note: your last reply was empty. Call the next tool, or answer the user now.]"
+                sent = [*sent, {"role": "user", "content": more}] if sent[-1]["role"] == "tool" else [
+                    *sent[:-1], dict(sent[-1], content=f"{sent[-1]['content']}\n\n{more}")]
             if shortened and round_ == 0:
                 yield {"type": "notice", "text": "The chat is long: its oldest messages are not sent to the model."}
             # the tools are always listed, since a conversation with calls of tools is invalid without them
@@ -259,13 +264,18 @@ def _turn(chat, provider, model, text, allowed):
                 raise ChatError("The model gave no answer.")
             calls = reply.get("toolCalls") or []
             if not calls and not reply["content"].strip():
+                if not silent and round_ < _ROUNDS:
+                    silent = True
+                    continue
                 raise ChatError("The model gave an empty answer; send the message again or choose another model.")
+            silent = False
             with chat.lock:
                 messages.append(dict(reply, time=now(), model=model))
                 written = []
                 if not calls:
                     chat.save()
             if not calls:
+                yield from _revised(chat, provider, model, text, intent, allowed)
                 yield from _checked(chat, start)
                 yield {"type": "end"}
                 return
@@ -310,6 +320,83 @@ def _turn(chat, provider, model, text, allowed):
         _takeBack(chat, start, notes)
         message = str(error) if isinstance(error, ChatError) else f"{type(error).__name__}: {error}"
         yield {"type": "error", "text": message[:600]}
+
+
+def _asker(chat, provider, model, allowed):
+    """A function that sends one prompt without tools, outside the conversation, and returns the reply."""
+    def ask(prompt, messages=None):
+        if not allowed():
+            raise ChatError("The permission to send this chat to the model was withdrawn.")
+        sent = messages or [{"role": "user", "content": prompt}]
+        text = ""
+        for event in _streamed(chat, lambda cancelled: provider.stream(
+                model, chat.data["system"] if messages else "You read and check texts carefully.", sent,
+                chat.data["tools"] if messages else [], cancelled)):
+            if event["type"] == "text" and not messages:
+                text += event.get("text", "")
+                if len(text) > _intent.LONGEST:
+                    return ""
+            elif event["type"] == "restart":
+                text = ""
+            elif event["type"] == "done":
+                text = "" if event["message"].get("toolCalls") else event["message"]["content"]
+        return text
+    return ask
+
+
+def _understood(chat, provider, model, text, start, allowed):
+    """Read what the message asks for and look the facts up (:mod:`PAMI.chat._intent`); both go to the model with the message."""
+    if not _intent.ENABLED or not text.strip():
+        return None
+    messages = chat.data["messages"]
+    earlier = "\n".join(f"{message['role']}: {str(message.get('shown') or message['content'])[:300]}"
+                        for message in messages[max(0, start - 6):start] if message["role"] != "tool" and message.get("content"))
+    yield {"type": "status", "text": "Reading the message"}
+    try:
+        reading = _intent.read(_asker(chat, provider, model, allowed), text,
+                               [f"{item['id']} ({item['name']})" for item in chat.data["datasets"]], earlier,
+                               _teaching.documentNames(chat), [f"{run['id']} ({run['name']} on {run['dataset']})"
+                                                               for run in chat.data["runs"] if run["status"] == "ok"][-5:])
+        if reading is None or chat.stopped():
+            return None
+        facts, work = "", any(chat.data.get(kind) for kind in ("datasets", "documents", "runs"))
+        if reading["kind"] in _intent._HOW or reading["kind"] == "data" and not work:
+            facts = _intent.lookup(reading, text) if reading["kind"] != "data" else ""
+            with chat.lock:
+                messages[start]["note"] = _intent.note(reading, facts, work)
+                messages[start]["content"] = messages[start]["note"] + messages[start]["content"]
+        with chat.lock:
+            messages[start]["intent"] = {key: reading[key] for key in ("kind", "parts")}
+            chat.save()
+        return dict(reading, facts=facts)
+    except Exception:                                                  # noqa: BLE001 - the answer does not depend on it
+        return None
+
+
+def _revised(chat, provider, model, text, intent, allowed):
+    """Compare the answer with what the message asks for, and let the model correct it once."""
+    if not intent or intent["kind"] not in _intent._HOW or chat.stopped():
+        return
+    messages, ask = chat.data["messages"], _asker(chat, provider, model, allowed)
+    yield {"type": "status", "text": "Checking the answer"}
+    try:
+        faults = _intent.problems(ask, intent, text, intent["facts"], messages[-1]["content"])
+        if not faults or chat.stopped():
+            return
+        sent, _ = _fit(messages, provider.contextCharacters)
+        better = ask(None, [*sent, {"role": "user", "content": _intent.request(faults)}]).strip()
+    except Exception:                                                  # noqa: BLE001 - the first answer stands
+        return
+    if not better or chat.stopped() or sum(map(len, (
+            _intent.wrongNames(better), _intent.codeFaults(better)))) > sum(map(len, (
+                _intent.wrongNames(messages[-1]["content"]), _intent.codeFaults(messages[-1]["content"])))):
+        return
+    with chat.lock:
+        messages[-1].update(content=better, faults=faults)
+        messages[-1].pop("native", None)                               # it belongs to the first answer
+        chat.save()
+    yield {"type": "restart"}
+    yield {"type": "text", "text": better}
 
 
 def _checked(chat, start):

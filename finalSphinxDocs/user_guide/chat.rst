@@ -56,6 +56,19 @@ An algorithm can also be run without a language model, with *Run an algorithm* i
    A language model can be wrong. The patterns and their measures are computed by PAMI, whereas the advice and the
    explanations are text of the model, which the user should compare with the table.
 
+What the chat does with a message
+---------------------------------
+
+#. **It reads the intent.** The model first says of which kind the message is (a question, a fact of PAMI, a calculation, code, work on
+   your data, a lesson, or talk) and lists every part that the answer must contain.
+#. **PAMI looks the facts up.** For a question, a calculation or code, PAMI itself searches the names in the message, the documentation of every
+   class, the guides and the list of datasets, and gives the model what it finds. If PAMI has nothing of a name, the
+   model is told so. Sums are computed by the tool ``calculate``.
+#. **It checks the answer.** PAMI looks for module paths that do not exist, and the model compares its draft with the parts. If something is
+   wrong or missing, the answer is written once more; it then replaces the first one on the screen.
+
+This needs up to three more calls of the model for a message. If the reading fails, the chat answers without it.
+
 Studies, comparisons and reasons
 --------------------------------
 
