@@ -61,9 +61,10 @@ def test_the_notebooks_are_valid_and_say_where_they_were_not_run():
         assert printed or gpu or entry.family is None, entry.name
 
 
-def test_the_readme_has_a_button_for_every_notebook():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert all(notebooks.button(entry) in readme for entry in ENTRIES + TOOLS)
+def test_the_menu_has_a_button_for_every_notebook():
+    readme = (ROOT / "notebooks/README.md").read_text(encoding="utf-8")
+    assert all(f"{notebooks.COLAB}/{entry.path.relative_to(ROOT).as_posix()}" in readme for entry in ENTRIES + TOOLS)
+    assert "(notebooks/README.md)" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_the_markdown_of_a_docstring():
