@@ -4,8 +4,8 @@
 
    <div class="pami-hero">
 
-PAMI Agent-AI: From Data to Discovery
-=====================================
+PAMI Agent-AI: Pattern Mining and Knowledge Discovery
+=====================================================
 
 .. rst-class:: lead
 

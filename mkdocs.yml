@@ -2,7 +2,7 @@
 #   pip install -r docs/requirements.txt && python tools/docs/build_site.py --serve
 site_name: PAMI Agent-AI
 site_url: https://udaylab.github.io/PAMI/
-site_description: From Data to Discovery. Pattern mining in Python, by yourself, with an agent, or in a conversation with a language model
+site_description: Pattern Mining and Knowledge Discovery in Python, by yourself, with an agent, or in a conversation with a language model
 repo_url: https://github.com/UdayLab/PAMI
 repo_name: UdayLab/PAMI
 edit_uri: edit/main/docs/
