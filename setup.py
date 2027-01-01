@@ -45,6 +45,7 @@ setuptools.setup(
     packages=setuptools.find_packages(),
     package_data={'PAMI.gui': ['static/*'],
                   'PAMI.assistant': ['guides.json'],
+                  'PAMI.extras.tuning': ['knowledge.json'],
                   'PAMI.agent.benchmark': ['README.md'],
                   'PAMI.benchmark': ['README.md', 'registry.json', 'expected/*/*', 'expected/*/*/*', 'data/*', 'data/*/*',
                                      'data/*/*/*', 'results/*']},

@@ -122,5 +122,6 @@ nav:
       - code/index.md
       - How Agent-AI is built: code/agent.md
       - Your first algorithm: code/algorithm.md
+      - Choose the fastest algorithm: code/tuning.md
       - Contribute: code/contribute.md
       - Notebooks of the algorithms: code/notebooks.md

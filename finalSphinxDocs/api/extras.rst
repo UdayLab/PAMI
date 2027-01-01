@@ -202,6 +202,18 @@ syntheticDataGenerator
    PAMI.extras.syntheticDataGenerator.UncertainTransactionalDatabase
    PAMI.extras.syntheticDataGenerator.UtilityDatabase
 
+tuning
+------
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/module.rst
+   :nosignatures:
+
+   PAMI.extras.tuning.databases
+   PAMI.extras.tuning.experiments
+   PAMI.extras.tuning.tuner
+
 visualize
 ---------
 

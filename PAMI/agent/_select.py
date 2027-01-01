@@ -5,13 +5,20 @@ Selection (the Algorithm Discovery and Optimization agents):
 1. the candidates are the available algorithms that return exactly the requested patterns (same family and output)
    on the allowed backends, from the registry; algorithms that the correctness benchmark lists as known failures are
    excluded;
-2. every candidate runs on a small sample; when the candidates disagree, those whose patterns differ from the
+2. every candidate runs on a small sample, with its thresholds adapted to the sample: a count, such as minSup=300 in
+   100,000 transactions, becomes the same share of the sample, since it would otherwise leave no pattern to find
+   (:func:`inSample`); when the candidates disagree, those whose patterns differ from the
    patterns of a strict majority are dropped, since a fast but wrong algorithm must never be chosen; without a strict
    majority (for example, one against one) no candidate is dropped, since the samples cannot tell which is right, and
    the disagreement is recorded so that the Validation agent decides;
-3. successive halving: the faster half (by runtime, then memory) moves on to a sample twice as large, until one
-   candidate is left or the largest sample is reached; the samples are smaller than the database, since the full run
-   follows anyway, except for a database of at most 500 transactions, which is itself the only sample;
+3. successive halving: the faster half (by runtime, then memory) moves on to a sample four times as large, until one
+   candidate is left or the largest sample is reached; the first sample holds at least a twentieth of the database and
+   is so large that the smallest count is at least 10 in it; a trial is stopped after FIRST seconds, or after four
+   times the runtime of the fastest candidate so far (at least 5 seconds); if no candidate finishes on the first
+   sample, for example because its beginning is denser than the rest, the minimum thresholds of the trials are raised,
+   in at most two steps, so that the candidates are compared on an easier task instead of not at all; the samples hold
+   at most half the database, since the full run follows anyway, except for a database of at most 500 transactions,
+   which is itself the only sample;
 4. the result is the ranking at the last fidelity at which at least one candidate finished, and its Pareto front of
    runtime against peak memory, since the fastest algorithm is not always the one that fits in memory; a ranked
    candidate that failed on a larger sample is then listed in ``failedLater``, not in ``dropped``.
@@ -27,6 +34,7 @@ fails with an error stops the advice, since an error says nothing about the numb
 
 from pathlib import Path
 
+from PAMI import constraints
 from PAMI.agent._execute import readPatterns, run
 from PAMI.agent._profile import sample
 from PAMI.agent._registry import compatible
@@ -35,6 +43,76 @@ from PAMI.agent._registry import compatible
 def _signature(path):
     """The patterns of a result, rounded so that implementations that differ in float formatting agree."""
     return frozenset((items, tuple(round(v, 6) for v in values)) for items, values in readPatterns(path).items())
+
+
+FIRST, EASIER = 10, 4                                  # seconds of a trial without a comparison; raised thresholds
+
+
+def _number(value):
+    """An int or a float; a str is read as PAMI reads it, with a ``.`` as a proportion; None for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        return value if not isinstance(value, str) else float(value) if "." in value else int(value)
+    except ValueError:
+        return None
+
+
+def _kind(algorithm, name):
+    try:
+        return constraints.rule(algorithm, name).kind
+    except Exception:                                      # an algorithm or a parameter without a catalogued rule
+        return None
+
+
+def inSample(algorithm, parameters, fraction, profile, easier=0):
+    """The thresholds of a trial on a sample that holds ``fraction`` of the transactions of a database.
+
+    A count of transactions (an int of kind ``countOrFraction``, such as minSup or minPS) and a total utility (minUtil,
+    minWS) are multiplied by the fraction, and a count is at least 1. A duration given as a proportion, such as
+    maxPer=0.05, refers to the largest timestamp of the database and is turned into the same duration for the sample,
+    which is a prefix. Everything else, such as a proportional minSup, an absolute maxPer or k, keeps its value.
+
+    With ``easier`` > 0, a minimum number of transactions moves that many times halfway towards all transactions, and a
+    minimum utility is doubled that many times.
+    """
+    if fraction >= 1 and not easier:
+        return dict(parameters)
+    n = profile["transactions"]
+    adapted = dict(parameters)
+    for name, value in parameters.items():
+        number, kind = _number(value), _kind(algorithm, name)
+        if number is None:
+            continue
+        if kind == "countOrFraction" and easier:
+            share = min(1.0, number / n if isinstance(number, int) else number)
+            adapted[name] = max(1, round((1 - (1 - share) / 2 ** easier) * n * fraction))
+        elif kind == "countOrFraction" and isinstance(number, int):
+            adapted[name] = max(1, round(number * fraction))
+        elif name in ("minUtil", "minWS") and kind == "positive":
+            scaled = number * fraction * 2 ** easier
+            adapted[name] = max(1, round(scaled)) if isinstance(number, int) else scaled
+        elif kind == "duration" and isinstance(number, float) and (profile.get("temporal") or {}).get("last"):
+            adapted[name] = max(1, round(number * profile["temporal"]["last"]))
+    return adapted
+
+
+def sampleSizes(candidates, parameters, n, first=500, least=10, levels=3):
+    """The sizes of the samples: the first is large enough for the smallest count to be at least ``least`` in it."""
+    first = max(first, n // 20)
+    for name, value in parameters.items():
+        number = _number(value)
+        if number and any(_kind(a, name) == "countOrFraction" for a in candidates):
+            share = number / n if isinstance(number, int) else number
+            if 0 < share < 1:
+                first = max(first, round(least / share))
+    if n <= 500:
+        return []
+    sizes, size = [], min(first, max(n // 2, 1))
+    while size <= n // 2 and len(sizes) < levels:
+        sizes.append(size)
+        size *= 4
+    return sizes
 
 
 def paretoFront(rows):
@@ -86,12 +164,12 @@ def _outcome(candidates, trials, dropped, rankings, results, fraction, disagreem
 
 
 def select(database, profile, family, parameters, folder, output="all", backends=("cpu",), fractions=None,
-           timeout=60, memoryLimitMB=4096, record=None, candidates=None):
+           timeout=60, memoryLimitMB=4096, record=None, candidates=None, levels=3):
     """Choose an algorithm for the task; returns the candidates, every trial, the ranking and its Pareto front.
 
     ``record(action, arguments, result)`` is called for every trial, to put it in the ledger. ``candidates`` (a list
     of registry ids) replaces the compatible algorithms of the registry, for example after the orchestrator has left
-    out those whose parameters do not match.
+    out those whose parameters do not match. ``levels`` is the largest number of samples.
 
     ``disagreement`` is None when the candidates of the returned ranking return the same patterns; otherwise it is
     the list of the groups of candidates (lists of ids) that agree with each other, the candidates of the ranking
@@ -107,33 +185,40 @@ def select(database, profile, family, parameters, folder, output="all", backends
                 "disagreement": None, "disagreements": [],
                 "message": f"no available algorithm returns {output} patterns of {family} on {', '.join(backends)}"}
     n = profile["transactions"]
-    if fractions is None:                                  # samples of about 500, 1000, 2000, ... transactions
-        fractions, size = [], 500
-        while size < n and len(fractions) < 4:
-            fractions.append(size / n)
-            size *= 2
-        fractions = fractions or [1.0]                     # a small database is its own (only) sample
+    if fractions is None:                                  # a small database is its own (only) sample
+        fractions = [size / n for size in sampleSizes(candidates, parameters, n, levels=levels)] or [1.0]
     samples = sample(database, folder, [f for f in fractions if f < 1], profile) if any(f < 1 for f in fractions) \
         else {}
     samples[1.0] = str(database)
     trials, dropped, alive, rankings, disagreements = [], {}, list(candidates), [], []
     best = None                                            # the outcome of the last fidelity with a result
+    easier = 0
     for level, fraction in enumerate(fractions):
         results = {}
-        for algorithm in alive:
-            target = folder / f"trial-{level}-{algorithm.rsplit('.', 1)[-1]}.jsonl"
-            result = run(algorithm, samples[fraction], parameters, target, profile["separator"], timeout,
-                         memoryLimitMB)
-            result["fraction"] = fraction
-            trials.append(result)
-            if record:
-                record("trial", {"algorithm": algorithm, "fraction": fraction, "parameters": parameters},
-                       {key: result.get(key) for key in ("status", "patterns", "seconds", "peakMemoryMB",
-                                                          "candidates", "message")})
-            if result["status"] == "ok":
-                results[algorithm] = result
-            else:
-                dropped[algorithm] = f"{result['status']} on {fraction:.0%} of the database: {result.get('message')}"
+        while True:
+            failed = {}
+            for algorithm in alive:
+                target = folder / f"trial-{level}-{algorithm.rsplit('.', 1)[-1]}.jsonl"
+                used = inSample(algorithm, parameters, fraction, profile, easier)
+                limit = max(5, 4 * min(row["seconds"] for row in results.values())) if results else FIRST
+                result = run(algorithm, samples[fraction], used, target, profile["separator"], min(timeout, limit),
+                             memoryLimitMB)
+                result["fraction"] = fraction
+                trials.append(result)
+                if record:
+                    record("trial", {"algorithm": algorithm, "fraction": fraction, "parameters": used},
+                           {key: result.get(key) for key in ("status", "patterns", "seconds", "peakMemoryMB",
+                                                              "candidates", "message")})
+                if result["status"] == "ok":
+                    results[algorithm] = result
+                else:
+                    failed[algorithm] = f"{result['status']} on {fraction:.0%} of the database: {result.get('message')}"
+            slow = [a for a, r in zip(alive, trials[-len(alive):]) if r["status"] in ("timeout", "memory")]
+            if results or best or not slow or easier == EASIER:
+                break
+            alive, easier = slow, easier + 2               # an error is not cured by an easier task
+            dropped.update({a: why for a, why in failed.items() if a not in slow})
+        dropped.update(failed)
         # agreement: drop the algorithms whose patterns differ from those of a strict majority
         groups = {}
         for algorithm, result in results.items():
