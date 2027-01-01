@@ -1,0 +1,23 @@
+name: Feedback
+description: Tell us in a minute how well PAMI works for you.
+title: "Feedback on PAMI"
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: This page is public. Please write no confidential data, such as names of customers or parts of your data.
+  - type: input
+    id: rating
+    attributes:
+      label: How well does PAMI work for you?
+      placeholder: bad, fine or good
+    validations:
+      required: true
+  - type: textarea
+    id: comment
+    attributes:
+      label: What should we keep or improve?
+  - type: input
+    id: system
+    attributes:
+      label: Program, versions and operating system

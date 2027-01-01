@@ -9,3 +9,6 @@ __author__ = 'RAGE Uday Kiran'
 __credits__ = 'The University of Aizu'
 from PAMI._thresholds import InvalidThresholdError  # noqa: E402,F401
 from PAMI._transactionRules import EmptyTransactionWarning, RepeatedItemError  # noqa: E402,F401
+from PAMI._feedbackHook import watch as _watch  # noqa: E402
+
+_watch()                                   # an algorithm in a terminal may ask for feedback; does nothing elsewhere

@@ -3,6 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **Feedback in a minute.** After a completed run, the programs of PAMI sometimes ask how well it works for you: the algorithms in a terminal, `PAMI.agent`, `PAMI.chat` and `PAMI.gui`. You can skip the question with Enter, or ignore it. An answer opens a page on GitHub that is filled in; you check it and submit it with your own account. It never holds your data. The question comes at most once in 30 days, and never in scripts or notebooks. Say something at any time with `python -m PAMI.feedback`, and switch the question off with `never` or `PAMI_FEEDBACK=off`.
   - **Miners and checker, after an audit of all algorithms.**
     - HMiner and HDSHUIM lost patterns that hold two items with the same number, such as `2` and `02`.
     - VBFTMine, WFIM and ADFPGrowth read a proportion that was computed from a support, such as `7/30`, as this support.

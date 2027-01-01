@@ -75,3 +75,14 @@ In the chat, PAMI keeps the steps between your words and the result visible:
    result and a program that repeats the run and compares it. The database is not in it, but the names of your files are.
 
 A language model reads your conditions, and it can overlook one. Therefore read the card before you agree.
+
+## Your feedback
+
+After a completed run, PAMI sometimes asks how well it works for you. You can skip the question, or simply go on.
+
+- **Nothing is sent by itself.** An answer opens a page on GitHub that is already filled in. You check it there and submit it with your own GitHub account. The page is public.
+- **It holds no data of yours:** only your answer, the program, such as `PAMI.gui`, the versions of PAMI and Python, and the operating system.
+- **It is rare:** after the third completed run at the earliest, then at most once in 30 days. Scripts and notebooks are never interrupted.
+- **You decide:** choose *Do not ask again*, answer `never` in a terminal, or set `PAMI_FEEDBACK=off`.
+
+To say something at any time, press *Feedback* in the browser chat, write `/feedback` in the terminal chat, or run `python -m PAMI.feedback`.

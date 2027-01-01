@@ -5,6 +5,7 @@ import shlex
 import time
 from pathlib import Path
 
+from PAMI import feedback
 from PAMI.agent import _search
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.agent.teaching import _learner
@@ -53,6 +54,7 @@ HELP = """Write what you want to know, or a command:
   /section [NAME]         list the sections, or move this chat into one (a new name makes a new section);
                           /section none takes it out
   /delete                 delete this chat with its datasets and results
+  /feedback               tell the authors how well PAMI works for you
   /quit                   leave; the chat is kept
 Ctrl-C stops an answer or a run."""
 
@@ -420,6 +422,7 @@ class Terminal:
         if run["patterns"] and self._chat.data["model"] and self._yes("Shall the model explain them?"):
             self._inquire(run)
             self._ask(f"Explain the most interesting patterns of {run['id']}.")
+        feedback.afterRun("PAMI.chat", self._read, self._write)
 
     def _table(self, run, search="", limit=15, significant=False):
         notes, texts = [], _knowledge.meanings(self._chat, run)
@@ -481,7 +484,8 @@ class Terminal:
                     "/memory": (0, 0, self._memory), "/forget": (1, 1, self._forget),
                     "/remember": (1, 999, self._remember),
                     "/chats": (0, 99, self._chats), "/section": (0, 99, self._section),
-                    "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
+                    "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete),
+                    "/feedback": (0, 0, lambda: feedback.give("PAMI.chat", self._read, self._write))}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
         if name in ("/add", "/example", "/kind", "/prepare", "/run", "/recommend", "/neighbours", "/significant", "/study", "/learn", "/quiz", "/knowledge", "/lookup"):
