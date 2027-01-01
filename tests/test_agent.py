@@ -765,7 +765,7 @@ def test_ranked_candidates_from_an_earlier_sample_are_not_dropped(tmp_path, monk
                                                                     "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"])
     ranked = {row["algorithm"] for row in found["ranking"]}
     assert ranked and not ranked & set(found["dropped"]) and set(found["failedLater"]) == ranked
-    agent, _ = _agent(tmp_path / "agent", autonomy="full")
+    agent, _ = _agent(tmp_path / "agent", autonomy="full", tuner=False)  # the tuner would take one sample
     result = agent.run(database=str(path), spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
     assert result.state == "COMPLETED", result.reason
     assert result.algorithm not in result.selection["dropped"]
@@ -1241,4 +1241,4 @@ def test_an_easier_task_is_tried_when_no_candidate_finishes(tmp_path, database, 
     n = profile(database)["transactions"]
     found = _select.select(database, profile(database), "frequentPattern", {"minSup": 0.5}, tmp_path, candidates=[growth])
     assert [row["algorithm"] for row in found["ranking"]] == [growth]
-    assert tried == [0.5, max(1, round(0.75 * n)), max(1, round(0.875 * n))]
+    assert tried == [0.5, max(1, round(0.875 * n)), max(1, round(0.96875 * n))]

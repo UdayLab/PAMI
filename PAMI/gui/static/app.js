@@ -467,10 +467,39 @@ async function refresh() {
   if (document.hidden) { poll = setTimeout(guard(refresh), 4000); return; }
   const id = chat.id, next = await api("GET", chatPath());
   if (chat.id !== id || busy) return;
-  const changed = JSON.stringify(next) !== JSON.stringify(chat);
+  const changed = JSON.stringify(next) !== JSON.stringify(chat), before = chat;
   chat = next;
+  if (next.runs.some(run => run.status === "ok" && before.runs.some(old => old.id === run.id && active(old))))
+    afterRun().catch(() => {});                                // a question must never disturb the work
   if (changed) render();
   else poll = setTimeout(guard(refresh), chat.answering || working() ? 700 : 4000);
+}
+
+// ---- feedback: a small question that can be ignored, and never a dialog
+
+async function afterRun() {
+  if ($("feedback").hidden && (await api("POST", "feedback", {})).ask) showFeedback();
+}
+
+function showFeedback() {
+  const place = $("feedback"), hide = () => { place.hidden = true; place.replaceChildren(); };
+  const rate = rating => guard(async () => {
+    const answer = await api("POST", "feedback", {rating});
+    const text = el("textarea", {rows: 2, maxLength: 2000, placeholder: "What should we keep or improve? (optional)",
+      "aria-label": "What should we keep or improve?"});
+    const link = el("a", {href: answer.address, target: "_blank", rel: "noopener noreferrer", className: "button",
+      textContent: "Continue on GitHub", onclick: () => setTimeout(hide, 500)});
+    text.oninput = () => { link.href = answer.address + (text.value.trim() ? "&comment=" + encodeURIComponent(text.value.trim()) : ""); };
+    place.replaceChildren(text, el("p", {className: "note", textContent: answer.note}),
+      el("div", {className: "row"}, link, el("button", {textContent: "Close", onclick: hide})));
+    text.focus();
+  });
+  place.replaceChildren(el("div", {className: "row"}, el("span", {textContent: "How well does PAMI work for you?"}),
+    ...["bad", "fine", "good"].map(rating => el("button", {textContent: rating[0].toUpperCase() + rating.slice(1), onclick: rate(rating)})),
+    el("span", {className: "space"}), el("button", {className: "quiet", textContent: "Not now", onclick: hide}),
+    el("button", {className: "quiet", textContent: "Do not ask again",
+      onclick: guard(async () => { await api("POST", "feedback", {never: true}); hide(); })})));
+  place.hidden = false;
 }
 
 function welcome() {
@@ -1476,6 +1505,7 @@ $("memory").onclick = guard(showMemory);
 $("learn").onclick = guard(learnDialog);
 $("progress").onclick = guard(showProgress);
 $("manageModels").onclick = guard(manageModels);
+$("giveFeedback").onclick = showFeedback;
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 $("toggle").onclick = event => { event.stopPropagation(); $("sidebar").classList.toggle("closed"); };
 document.querySelector("main").onclick = () => { if (narrow()) $("sidebar").classList.add("closed"); };

@@ -28,6 +28,8 @@ import json
 import sys
 from pathlib import Path
 
+from PAMI import feedback
+
 
 def _value(text):
     for kind in (int, float):
@@ -408,6 +410,8 @@ def main(argv=None):
         except (TeachingError, ValueError, ProviderError) as error:
             print(error, file=sys.stderr)
             return 2
+    if result.state == "COMPLETED" and not args.yes:
+        feedback.afterRun("PAMI.agent")
     return 0 if result.state == "COMPLETED" else 1
 
 

@@ -19,6 +19,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from PAMI import feedback
 from PAMI.agent import _domain, _prepare, _search
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.agent.teaching import KINDS, _documents, _learner
@@ -249,6 +250,16 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ---- routes
 
+    @staticmethod
+    def _feedback(body):
+        """Whether to ask after a completed run, the page on GitHub for an answer, or the wish not to be asked again."""
+        if body.get("never") is True:
+            feedback.never()
+            return {}
+        if "rating" in body:
+            return {"address": feedback.address(body["rating"], part="PAMI.gui"), "note": feedback.PUBLIC}
+        return {"ask": feedback.due()}
+
     def _route(self, parts, query):
         if parts[0] != "api" or len(parts) < 2:
             raise KeyError(self.path)
@@ -259,6 +270,8 @@ class _Handler(BaseHTTPRequestHandler):
         if kind == "terms" and method == "POST":
             acceptTerms(self._body().get("accept") is True)
             return {}
+        if kind == "feedback" and not rest and method == "POST":
+            return self._feedback(self._body())
         if kind == "algorithms" and method == "GET":
             return _mining.algorithms(query.get("database"))
         if kind == "notes":
