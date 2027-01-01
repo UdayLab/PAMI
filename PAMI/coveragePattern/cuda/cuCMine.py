@@ -109,7 +109,7 @@ class cuCMine(_ab._coveragePatterns):
     subset of :math:`I`. Let :math:`T^{i}` be the set of transactions that contain an item :math:`i`. The relative
     frequency of :math:`i` is :math:`RF(i) = |T^{i}| / |TDB|`, and :math:`i` is a coverage item if
     :math:`RF(i) \geq minRF`. For a pattern :math:`X = \{i_1, \ldots, i_k\}` whose items are sorted by decreasing
-    :math:`|T^{i}|`, the coverage set is :math:`CSet(X) = T^{i_1} \cup \cdots \cup T^{i_k}`, the coverage support is
+    :math:`|T^{i}|`, ties by name, the coverage set is :math:`CSet(X) = T^{i_1} \cup \cdots \cup T^{i_k}`, the coverage support is
     :math:`CS(X) = |CSet(X)| / |TDB|`, and the overlap ratio is
 
     .. math::
@@ -357,7 +357,8 @@ extern "C" __global__ void unionBits(
             lno += 1
         self._lno = lno
         coverageTidData = {k: v for k, v in tidData.items() if len(v) / lno >= self._minRF}
-        coverageTidData = dict(sorted(coverageTidData.items(), reverse=True, key=lambda x: len(x[1])))
+        # ties by name, so that the patterns do not depend on the order of the transactions
+        coverageTidData = dict(sorted(coverageTidData.items(), key=lambda x: (-len(x[1]), str(x[0]))))
         return coverageTidData
 
     def tidToBitset(self, itemSet: Dict[str, List[int]]) -> _ab._cp.ndarray:

@@ -376,13 +376,13 @@ def test_cfmr19_deprecation_message_names_startMine(make):
 # ----------------------------------------------------------------------------------------------------------------
 
 def _coverage(db, minRF, minCS, maxOR):
-    """Coverage patterns with proportions minRF and minCS; items sorted by decreasing support, ties by first occurrence."""
+    """Coverage patterns with proportions minRF and minCS; items sorted by decreasing support, ties by name."""
     n, first = len(db), {}
     for t in db:
         for i in t:
             first.setdefault(i, len(first))
     tids = {i: {k for k, t in enumerate(db) if i in t} for i in first}
-    items = sorted([i for i in tids if len(tids[i]) >= minRF * n], key=lambda i: (-len(tids[i]), first[i]))
+    items = sorted([i for i in tids if len(tids[i]) >= minRF * n], key=lambda i: (-len(tids[i]), i))
     out = {}
     for k in range(1, len(items) + 1):
         for c in itertools.combinations(items, k):

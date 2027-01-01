@@ -64,8 +64,8 @@ def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPe
     still open after it ends at tsMax, but this period opens no interval. An interval is kept if its
     end minus its start is at least minDur; the reported end is the end used for this duration test.
 
-    As in the earlier PAMI implementations, soPer is set to maxSoPer when an interval opens (before the opening
-    period is added), so the spillover a pattern can absorb is built up by periods shorter than maxPer.
+    When an interval opens, soPer is set to maxSoPer before the opening period is added, as in Definition 7 and
+    Algorithm 3 of the paper, so the spillover a pattern can absorb is built up by periods shorter than maxPer.
     """
     PTL = set()
     if not stamps:
@@ -268,9 +268,8 @@ class LPPGrowth(_ab._localPeriodicPatterns):
     An interval opens at :math:`ts^X_{k-1}` when :math:`per_k \leq maxPer`, and closes at the last occurrence before
     the period that makes the spillover exceed maxSoPer; the period from the last occurrence to the last timestamp
     of the database is processed in the same way, except that it opens no interval, and an interval that is still
-    open ends at that last timestamp. As
-    in the earlier PAMI implementations, the spillover is set to maxSoPer (not 0) when an interval opens, so that
-    the spillover a pattern can absorb is built up by periods shorter than maxPer.
+    open ends at that last timestamp. By
+    Definition 7 of [1]_, the spillover is set to maxSoPer (not 0) when an interval opens, so that the spillover a pattern can absorb is built up by periods shorter than maxPer.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, maxSoPer = 1 and minDur = 3, bread

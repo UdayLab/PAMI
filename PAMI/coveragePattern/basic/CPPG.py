@@ -115,7 +115,7 @@ class CPPG(_ab._coveragePatterns):
     subset of :math:`I`. Let :math:`T^{i}` be the set of transactions that contain an item :math:`i`. The relative
     frequency of :math:`i` is :math:`RF(i) = |T^{i}| / |TDB|`, and :math:`i` is a coverage item if
     :math:`RF(i) \geq minRF`. For a pattern :math:`X = \{i_1, \ldots, i_k\}` whose items are sorted by decreasing
-    :math:`|T^{i}|`, the coverage set is :math:`CSet(X) = T^{i_1} \cup \cdots \cup T^{i_k}`, the coverage support is
+    :math:`|T^{i}|`, ties by name, the coverage set is :math:`CSet(X) = T^{i_1} \cup \cdots \cup T^{i_k}`, the coverage support is
     :math:`CS(X) = |CSet(X)| / |TDB|`, and the overlap ratio is
 
     .. math::
@@ -299,7 +299,8 @@ class CPPG(_ab._coveragePatterns):
                     data[tr[i]].append(count)
         self._recordCandidates((item,) for item in data)
         data = {k: v for k, v in data.items() if len(v)/len(self._Database) >= self._minRF}
-        pfList = [i for i in sorted(data, key=lambda k: len(data[k]), reverse=True)]
+        # ties by name, so that the patterns do not depend on the order of the transactions
+        pfList = sorted(data, key=lambda k: (-len(data[k]), str(k)))
         return data, pfList
 
     def _updateDatabases(self, dict1: List[str]) -> List[List[str]]:

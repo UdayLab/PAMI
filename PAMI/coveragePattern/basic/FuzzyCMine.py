@@ -123,7 +123,7 @@ class FuzzyCMine(_coveragePatterns):
 
     1. *Membership columns.* One scan of the database stores, for every item, the positive memberships per transaction
        (a column) and their sum :math:`M(i)`. The items with :math:`M(i) < minRF \cdot n` are removed, and the remaining
-       items are ordered by decreasing :math:`M`, ties broken by their first positive appearance.
+       items are ordered by decreasing :math:`M`, ties broken by name.
     2. *Depth-first extension.* Starting from the empty pattern with the empty coverage vector, a pattern :math:`X` is
        extended by every item :math:`j` that follows its last item; every such extension, including the single items,
        is a candidate. The fuzzy overlap :math:`\sum_t \min(c_t(X), \mu_t(j))` is summed over the column of :math:`j`.
@@ -168,7 +168,7 @@ class FuzzyCMine(_coveragePatterns):
     ...     print(pattern, coverage)
     ('bread',) 4.0
     ('bread', 'jam') 4.5
-    ('milk', 'butter') 4.0
+    ('butter', 'milk') 4.0
     >>> miner.getPatternsAsDataFrame().shape
     (3, 2)
 
@@ -233,7 +233,7 @@ class FuzzyCMine(_coveragePatterns):
 
         totals = {item: sum(column.values()) for item, column in columns.items()}
         items = sorted((i for i in columns if totals[i] >= min_rf * size),
-                       key=totals.get, reverse=True)
+                       key=lambda item: (-totals[item], item))
         min_mass = min_cs * size
         patterns = {}
         self._resetCandidatePatterns()

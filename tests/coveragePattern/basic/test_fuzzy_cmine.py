@@ -16,7 +16,7 @@ def exhaustive(rows, min_rf, min_cs, max_or):
     rows = [row for row in rows if row]                           # a transaction without items is none
     labels = dict.fromkeys(i for row in rows for i in row if row[i] > 0)
     totals = {i: sum(row.get(i, 0) for row in rows) for i in labels}
-    order = sorted(labels, key=totals.get, reverse=True)
+    order = sorted(labels, key=lambda i: (-totals[i], i))
     results = {}
     for length in range(1, len(order) + 1):
         for pattern in combinations(order, length):
@@ -46,7 +46,7 @@ def test_fuzzy_full_outputs():
 
 
 def test_binary_full_outputs():
-    # B precedes A on equal positive mass. Zero entries are absent in CMine.
+    # A precedes B on equal positive mass, although B comes first in the rows. Zero entries are absent in CMine.
     for bits in product((0, 1), repeat=6):
         rows = [dict(zip('BAC', row)) for row in (bits[:3], bits[3:]) if any(row)] + [{}]
         transactions = [[i for i in row if row[i]] for row in rows]
@@ -67,7 +67,7 @@ def test_decimal_thresholds_and_empty_file_rows(tmp_path):
     source.write_text('B A:0.1 0.3\nB:0.2\n\n')
     miner = FuzzyCMine(source, .1, .1, 1, sep=' ')
     miner.mine()
-    assert miner.getPatterns() == {('B',): .3, ('A',): .3, ('B', 'A'): .5}
+    assert miner.getPatterns() == {('B',): .3, ('A',): .3, ('A', 'B'): .5}
     source.write_text('')
     miner.mine()
     assert miner.getPatterns() == {}

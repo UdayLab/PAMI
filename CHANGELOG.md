@@ -3,6 +3,8 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **Coverage patterns no longer depend on the order of the transactions.** Items with the same frequency were ordered by their first appearance, so that a database whose rows were in another order could give other patterns. `CMine`, `CPPG`, `FuzzyCMine`, `cuCMine` and the validation of `PAMI.agent` now order such items by name ([#665](https://github.com/UdayLab/PAMI/issues/665)). Results with such ties can therefore differ from those of earlier versions.
+  - The documentation of the local periodic miners names the definition that they follow: the spillover of a new interval starts at `maxSoPer` (Definition 7 of Fournier-Viger et al., 2020). The results are the same.
   - **Faults found by a check of the whole package.** Every algorithm was compared with the definitions of its patterns on new random databases, and the code was read again.
     - Items that hold spaces, such as `red wine`, stay one item in the files of `save`. Files are read and written as UTF-8 on every system; Windows used the code page of the country. A byte order mark at the beginning of a file is no longer a part of the first item.
     - A binary file whose header holds names such as `01` is read with these names. `minUtil` may be a text, such as `"20"`, in every utility miner.
