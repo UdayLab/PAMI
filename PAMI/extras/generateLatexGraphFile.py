@@ -107,7 +107,7 @@ def generateLatexCode(result: pd.DataFrame) -> None:
         algo = result["algorithm"].values.tolist()
         x_label = "minsup"
         filename = titles[i]
-        with open(filename + "Latexfile.tex", "w") as latexwriter:
+        with open(filename + "Latexfile.tex", "w", encoding='utf-8') as latexwriter:
             latexwriter.write("\\begin{axis}[\n\txlabel={\\Huge{" + latexText(x_label) + "}},")
             latexwriter.write("\n\tylabel={\\Huge{" + latexText(titles[i]) + "}},")
             latexwriter.write("\n\txmin=" + str(min(xaxis)) + ", xmax=" + str(max(xaxis)) + ",]")

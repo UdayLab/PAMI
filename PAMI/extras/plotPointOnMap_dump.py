@@ -76,7 +76,7 @@ class plotPointOnMap:
                 Database.append(pattern)
 
         elif isinstance(self.inputPatterns, str):
-            with open(self.inputPatterns, 'r') as f:
+            with open(self.inputPatterns, 'r', encoding='utf-8-sig') as f:
                 for line in f:
                     pattern = [s for s in line.strip().split(':')][0]
                     pattern = [item for item in pattern.strip().split(self.sep) if item.strip()]

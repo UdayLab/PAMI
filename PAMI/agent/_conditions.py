@@ -76,12 +76,12 @@ def absent(conditions, database, sep="\t"):
     names = _namesOf(database, sep)
 
     def known(term):
-        wanted = _search.normal(term.lstrip('"'))
+        wanted = _search.normal(term.removeprefix('"'))
         pattern = f"*{wanted}*"
         return wanted in names or any(fnmatchcase(name, pattern) for name in names) or (
             " " in wanted and all(known(part) for part in wanted.split()))
 
-    return [term.lstrip('"') for terms in needed if not any(map(known, terms)) for term in terms]
+    return [term.removeprefix('"') for terms in needed if not any(map(known, terms)) for term in terms]
 
 
 def _namesOf(database, sep):
@@ -115,7 +115,7 @@ def select(source, target, conditions, entry, database=None, sep="\t", meanings=
         def strict(term, meanings=None):
             """An item of the database that no pattern has is not taken for a part of another name."""
             items, how = read(term, meanings)
-            absent = how != "name" and _search.normal(term.lstrip('"')) in known
+            absent = how != "name" and _search.normal(term.removeprefix('"')) in known
             return ([], "nothing") if absent else (items, how)
 
         held.read = strict

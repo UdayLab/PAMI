@@ -47,7 +47,7 @@ def _keyed(chat, run):
     names, rows = _mining.patterns(chat, run)
     if form not in _ORDERED:
         return {frozenset(items): (items, values) for _, items, values in rows}, names
-    with open(chat.folder / f"{run['id']}.jsonl") as file:             # the items alone lose the order of the events
+    with open(chat.folder / f"{run['id']}.jsonl", encoding='utf-8-sig') as file:             # the items alone lose the order of the events
         keys = [json.dumps(json.loads(line)["key"], ensure_ascii=False) for line in file]
     return {keys[number - 1]: ([_events(keys[number - 1])] if form == "sequence" else items, values)
             for number, items, values in rows}, names
@@ -190,7 +190,7 @@ def explain(chat, run, number=None, rows=False, items=None):
     _, arguments = _mining._checked(chat, dataset, entry, run["parameters"])
     separator = run.get("separator") or dataset["profile"]["separator"]      # as it was read in the run
     try:
-        header, records = _definitions.read(entry, chat.folder / dataset["file"], separator)
+        header, records = _definitions.read(entry, _mining.databaseOf(chat, dataset, entry), separator)
         reported = {tuple(parts): values for _, parts, values in _mining._read(chat, dict(run, significance=None))} \
             if entry["output"] == "topk" else None
         model = _definitions.model(entry, header, records, arguments, separator, reported)
@@ -372,6 +372,7 @@ def start(chat, study):
         (chat.folder / f"{study['id']}.cancel").unlink(missing_ok=True)
         chat.save()
     thread = threading.Thread(target=_execution, args=(chat, study, waiting), daemon=True)
+    _mining._threads.add(thread)
     thread.start()
     return thread
 
@@ -379,7 +380,7 @@ def start(chat, study):
 def _execution(chat, study, waiting):
     try:
         for run in waiting:
-            if chat.stopped(study["id"]):
+            if chat.stopped(study["id"]) or _mining._ending.is_set():
                 break
             try:
                 thread = _mining.start(chat, run)
@@ -388,11 +389,14 @@ def _execution(chat, study, waiting):
                     if chat.stopped(study["id"]):
                         chat.requestStop(run["id"])
             except Exception as error:                                 # the other runs do not depend on this one
+                if _mining._ending.is_set():
+                    break
                 with chat.lock:
                     run.update(status="error", error=type(error).__name__, message=str(error)[:500])
     finally:
         done = sum(_runOf(chat, name)["status"] == "ok" for name in study["runs"])
-        stopped = chat.stopped(study["id"])
+        stopped = chat.stopped(study["id"]) or _mining._ending.is_set()
+        _mining._threads.discard(threading.current_thread())
         with chat.lock:
             study.update(status="stopped" if stopped else "ended", ended=now())
             chat.data["notes"].append(f"The study {study['id']} was {'stopped' if stopped else 'completed'}: {done} of "

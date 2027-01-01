@@ -136,7 +136,7 @@ class createDatabase:
         -------
         None
         """
-        writeFile = open(outputFile, 'w')
+        writeFile = open(outputFile, 'w', encoding='utf-8')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
@@ -158,7 +158,7 @@ class createDatabase:
         -------
         None
         """
-        writeFile = open(outputFile, 'w')
+        writeFile = open(outputFile, 'w', encoding='utf-8')
 
         for i in range(len(self.itemList)):
             if self.itemList[i]:
@@ -183,7 +183,7 @@ class createDatabase:
         -------
         None
         """
-        writeFile = open(outputFile, 'w')
+        writeFile = open(outputFile, 'w', encoding='utf-8')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
@@ -207,7 +207,7 @@ class createDatabase:
         -------
         None
         """
-        writeFile = open(outputFile, 'w')
+        writeFile = open(outputFile, 'w', encoding='utf-8')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
@@ -232,7 +232,7 @@ class createDatabase:
         -------
         None
         """
-        writeFile = open(outputFile, 'w')
+        writeFile = open(outputFile, 'w', encoding='utf-8')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
@@ -256,7 +256,7 @@ class createDatabase:
         -------
         None
         """
-        writeFile = open(outputFile, 'w')
+        writeFile = open(outputFile, 'w', encoding='utf-8')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
@@ -268,7 +268,7 @@ def _readDetections(iFile: str, sep: str) -> list:
     """Read one image per line, every detection written as ``objectClass:score`` and the detections separated by
     ``sep``."""
     images = []
-    with open(iFile, 'r') as f:
+    with open(iFile, 'r', encoding='utf-8-sig') as f:
         for line in f:
             detections = []
             for field in line.strip().split(sep):

@@ -20,6 +20,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+from PAMI._databaseIO import cellItems as _cellItems
 import os
 from PAMI.extras.fuzzyTransformation import abstract as _ab
 
@@ -126,18 +127,19 @@ class temporalToFuzzy(_ab._convert):
             i = self._iFile.columns.values.tolist()
             if 'Transactions' not in i or 'fuzzyValues' not in i or ('ts' not in i and 'TS' not in i):
                 raise ValueError("the data frame needs the columns 'ts', 'Transactions' and 'fuzzyValues'; found " + str(i))
-            self._transactionsDB = [list(x) for x in self._iFile['Transactions']]
-            self._fuzzyValuesDB = [list(x) for x in self._iFile['fuzzyValues']]
+            self._transactionsDB = [_cellItems(x, self._sep) for x in self._iFile['Transactions']]
+            self._fuzzyValuesDB = [[float(v) if isinstance(v, str) else v for v in _cellItems(x, self._sep)]
+                                   for x in self._iFile['fuzzyValues']]
             self._tsDB = [int(x) for x in self._iFile['ts' if 'ts' in i else 'TS']]
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _ab._urlopen(self._iFile)
                 for line in data:
-                    self._parseLine(line.decode("utf-8"))
+                    self._parseLine(line.decode('utf-8-sig'))
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with open(self._iFile, 'r', encoding='utf-8-sig') as f:
                         for line in f:
                             self._parseLine(line)
                 except FileNotFoundError as error:
@@ -149,7 +151,7 @@ class temporalToFuzzy(_ab._convert):
         """
         self._RegionsCal, self._RegionsLabel, self._LabelKey = [], [], {}
         try:
-            with open(self._fuzFile, 'r', encoding='utf-8') as f:
+            with open(self._fuzFile, 'r', encoding='utf-8-sig') as f:
                 count = 0
                 for line in f:
                     line = line.split("\n")[0]
@@ -202,7 +204,7 @@ class temporalToFuzzy(_ab._convert):
         self._dbLen = 0
         self._creatingItemSets()
         self._fuzzyMembershipFunc()
-        with open(self._oFile, 'w') as _writer:
+        with open(self._oFile, 'w', encoding='utf-8') as _writer:
             for line in range(len(self._transactionsDB)):
                 item_list = self._transactionsDB[line]
                 fuzzyValues_list = self._fuzzyValuesDB[line]

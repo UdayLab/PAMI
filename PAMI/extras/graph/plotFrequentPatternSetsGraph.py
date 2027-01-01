@@ -172,7 +172,7 @@ if __name__ == "__main__":
         sys.exit(1)
     _sep = sys.argv[2] if len(sys.argv) == 3 else '\t'
     _patterns = {}
-    with open(sys.argv[1]) as _f:
+    with open(sys.argv[1], encoding='utf-8-sig') as _f:
         for _line in _f:
             if _line.strip():
                 _pattern, _, _support = _line.strip().rpartition(':')

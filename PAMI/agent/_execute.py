@@ -146,16 +146,15 @@ try:
             file.write(json.dumps(record) + "\n")
             count += 1
     summary = {"status": "ok", "patterns": count, "seconds": round(seconds, 6)}
-    if spec.get("keepKeys"):
-        try:                               # the names of the measures, from the data frame of a few patterns
-            if isinstance(patterns, dict) and hasattr(miner, "_finalPatterns") and miner._finalPatterns is patterns:
-                miner._finalPatterns = dict(list(patterns.items())[:2])
-            elif count > 100000:
-                raise ValueError("too many patterns for a data frame")
-            with contextlib.redirect_stdout(io.StringIO()):
-                summary["columns"] = [str(name) for name in miner.getPatternsAsDataFrame().columns]
-        except Exception:
-            pass
+    try:                                   # the names of the measures, from the data frame of a few patterns
+        if isinstance(patterns, dict) and hasattr(miner, "_finalPatterns") and miner._finalPatterns is patterns:
+            miner._finalPatterns = dict(list(patterns.items())[:2])
+        elif count > 100000:
+            raise ValueError("too many patterns for a data frame")
+        with contextlib.redirect_stdout(io.StringIO()):
+            summary["columns"] = [str(name) for name in miner.getPatternsAsDataFrame().columns]
+    except Exception:
+        pass
     for getter, key in (("getNumberOfCandidates", "candidates"), ("getMemoryRSS", "memoryRSS"),
                         ("getMemoryUSS", "memoryUSS"), ("getRuntime", "reportedRuntime")):
         if hasattr(miner, getter):
@@ -320,8 +319,8 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
         keepKeys=False, cancelled=None):
     """Run ``algorithm`` (a registry id) on ``database`` and write its patterns to ``output``.
 
-    With ``keepKeys``, every record of ``output`` also holds ``key``, the pattern as the algorithm writes it, and the
-    result ``columns``, the names of the columns of its data frame. ``cancelled``, a function without arguments, is
+    With ``keepKeys``, every record of ``output`` also holds ``key``, the pattern as the algorithm writes it. The result
+    holds ``columns``, the names of the columns of the data frame of the algorithm. ``cancelled``, a function without arguments, is
     called at every poll; when it returns True the run is stopped with the status cancelled.
 
     Returns
@@ -440,7 +439,7 @@ def _kill(process, watched):
 def readPatterns(path):
     """{tuple(items): [values]} of a pattern artifact."""
     patterns = {}
-    with open(path) as file:
+    with open(path, encoding='utf-8-sig') as file:
         for line in file:
             record = json.loads(line)
             patterns[tuple(record["items"])] = record["values"]
@@ -448,7 +447,7 @@ def readPatterns(path):
 
 
 def patternCount(path):
-    with open(path) as file:
+    with open(path, encoding='utf-8-sig') as file:
         return sum(1 for _ in file)
 
 

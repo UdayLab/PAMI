@@ -558,6 +558,7 @@ class efimParallel(_ab._utilityPatterns):
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._start = time.time()
         self._patterns = {}
         self._rename = {}
@@ -588,10 +589,10 @@ class efimParallel(_ab._utilityPatterns):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
+        writer = open(self._oFile, 'w+', encoding='utf-8')
         for x, y in self._patterns.items():
             patternsAndSupport = x.strip() + ":" + str(y)
             writer.write("%s \n" % patternsAndSupport)

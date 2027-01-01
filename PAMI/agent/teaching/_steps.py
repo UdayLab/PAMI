@@ -266,21 +266,24 @@ def periods(timestamps, last):
 def periodic(rows, minSup, maxPer):
     """``rows`` is [(timestamp, items)]."""
     lists = defaultdict(set)
-    for timestamp, items in rows:
+    for number, (_, items) in enumerate(rows):                         # several transactions may have the same timestamp
         for item in items:
-            lists[item].add(timestamp)
+            lists[item].add(number)
     last = max(timestamp for timestamp, _ in rows)
     patterns = {}
 
-    def judged(times):
-        gaps = periods(times, last)
-        reasons = [f"support below {minSup}"] * (len(times) < minSup) + [f"a gap above {maxPer}"] * (max(gaps) > maxPer)
+    def times(held):
+        return [rows[number][0] for number in held]
+
+    def judged(held):
+        gaps = periods(set(times(held)), last)
+        reasons = [f"support below {minSup}"] * (len(held) < minSup) + [f"a gap above {maxPer}"] * (max(gaps) > maxPer)
         return gaps, "no: " + " and ".join(reasons) if reasons else "yes"
 
     lines, kept = [], []
     for item in sorted(lists):
         gaps, verdict = judged(lists[item])
-        lines.append([item, _numbers(lists[item]), ", ".join(map(str, gaps)), len(lists[item]), max(gaps), verdict])
+        lines.append([item, _numbers(times(lists[item])), ", ".join(map(str, gaps)), len(lists[item]), max(gaps), verdict])
         if verdict == "yes":
             kept.append(item)
             patterns[frozenset([item])] = (len(lists[item]), max(gaps))
@@ -289,15 +292,15 @@ def periodic(rows, minSup, maxPer):
               f"them. The first gap starts at time 0, and the last one ends at the last timestamp of the data, {last}. "
               "The largest gap is the **periodicity**.\n\n" + table(header, lines)}]
 
-    def grow(prefix, times, rest, into):
+    def grow(prefix, held, rest, into):
         for index, item in enumerate(rest):
-            common = times & lists[item]
+            common = held & lists[item]
             pattern = prefix | {item}
             if not common:
                 into.append([name(pattern), "none", "-", 0, "-", f"no: support below {minSup}"])
                 continue
             gaps, verdict = judged(common)
-            into.append([name(pattern), _numbers(common), ", ".join(map(str, gaps)), len(common), max(gaps), verdict])
+            into.append([name(pattern), _numbers(times(common)), ", ".join(map(str, gaps)), len(common), max(gaps), verdict])
             if verdict == "yes":
                 patterns[pattern] = (len(common), max(gaps))
                 _limited(patterns)

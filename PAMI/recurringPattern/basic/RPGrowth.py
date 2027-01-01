@@ -745,10 +745,10 @@ class RPGrowth(_ab._recurringPatterns):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
+        writer = open(self._oFile, 'w+', encoding='utf-8')
         for x, y in self._finalPatterns.items():
             s = x.rstrip('\t')
             str1 = '{'

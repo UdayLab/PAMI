@@ -127,9 +127,9 @@ class sequentialDatabase:
         if not isinstance(self.inputFile, str):
             raise ValueError("inputFile must be the name or URL of a text file; found " + type(self.inputFile).__name__)
         if validators.url(self.inputFile):
-            lines = [line.decode('utf-8') for line in urlopen(self.inputFile)]
+            lines = [line.decode('utf-8-sig') for line in urlopen(self.inputFile)]
         else:
-            with open(self.inputFile, 'r') as f:
+            with open(self.inputFile, 'r', encoding='utf-8-sig') as f:
                 lines = f.readlines()
         rowNum = 0
         self.database, self.seqLengthList, self.subSeqLengthList = {}, [], []

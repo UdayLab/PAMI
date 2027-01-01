@@ -22,6 +22,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import os
 import statistics
 import pandas as pd
+from PAMI._databaseIO import cellItems as _cellItems
 import validators
 import numpy as np
 from urllib.request import urlopen
@@ -138,15 +139,16 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
                 raise ValueError("the data frame needs the columns 'Transactions' and 'fuzzyValues'; found " + str(i))
             for items, quantities in zip(self.inputFile['Transactions'], self.inputFile['fuzzyValues']):
                 numberOfTransaction += 1
-                self._transactions.append(list(items))
-                self._fuzzyValues.append([float(x) for x in quantities])
-                self.database[numberOfTransaction] = list(items)
+                items = _cellItems(items, self.sep)
+                self._transactions.append(items)
+                self._fuzzyValues.append([float(x) for x in _cellItems(quantities, self.sep)])
+                self.database[numberOfTransaction] = items
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
-                lines = [line.decode("utf-8") for line in urlopen(self.inputFile)]
+                lines = [line.decode('utf-8-sig') for line in urlopen(self.inputFile)]
             else:
                 try:
-                    with open(self.inputFile, 'r', encoding='utf-8') as f:
+                    with open(self.inputFile, 'r', encoding='utf-8-sig') as f:
                         lines = f.readlines()
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
@@ -363,7 +365,7 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for key, value in data.items():
                 f.write(f'{key}\t{value}\n')
                    

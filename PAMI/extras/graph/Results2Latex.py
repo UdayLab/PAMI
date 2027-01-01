@@ -177,6 +177,6 @@ class Results2Latex:
         None
         """
         self.generateLatexCode(result, xaxis, yaxis, label)
-        with open(oFile, "w") as latexWriter:
+        with open(oFile, "w", encoding='utf-8') as latexWriter:
             latexWriter.write(self.latexCode)
         print(f"LaTeX file saved as {oFile}")

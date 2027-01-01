@@ -579,7 +579,7 @@ class Model:
         for name, value in self.parameters.items():
             if name == "MIS":
                 scaled[name] = str(folder / f"validation-MIS-{size}.txt")
-                with open(scaled[name], "w") as file:
+                with open(scaled[name], "w", encoding='utf-8') as file:
                     file.writelines(f"{item}{self.sep}{max(1, math.ceil(least * share))}\n"
                                     for item, least in self.MIS.items())
                 continue

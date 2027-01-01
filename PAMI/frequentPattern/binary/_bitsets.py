@@ -30,6 +30,7 @@ Copyright (C)  2026 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import re as _re
 import os as _os
 from itertools import chain as _chain
 
@@ -54,11 +55,8 @@ def _peekHeader(path, sep):
         return False
     tokens = first.split() if sep in ('\t', ' ', '') else first.split(sep)
     for token in tokens:
-        try:
-            value = float(token)
-        except ValueError:
-            return True
-        if value not in (0.0, 1.0):
+        # 01 and +1 are names of items, whereas numpy.savetxt writes 1 as 1.000000000000000000e+00
+        if not _re.fullmatch(r'[01](\.0*)?([eE][+-]?0+)?', token.strip()):
             return True
     return False
 

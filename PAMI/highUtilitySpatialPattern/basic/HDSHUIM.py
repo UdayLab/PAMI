@@ -409,6 +409,7 @@ class HDSHUIM(_ab._utilityPatterns):
         """
         self._resetCandidatePatterns()
         minUtil = self._minUtil
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._startTime = _ab._time.time()
         self._huiCount = 0
         self._candidates = 0

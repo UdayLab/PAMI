@@ -1082,7 +1082,7 @@ class SHUGrowth(_hus._highUtilityPatternStreamMining):
             # one row for every pattern of every window
             _dbIO.saveTable(self.getPatternsAsDataFrame(), self._oFile, fileFormat)
             return
-        with open(self._oFile, 'w+') as writer:
+        with open(self._oFile, 'w+', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():
                 writer.write("Window Start Index : %s , End Index : %s \n" % (x[0], x[1]))
                 for pattern in y:

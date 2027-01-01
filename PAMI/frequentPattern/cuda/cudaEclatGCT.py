@@ -230,7 +230,7 @@ class cudaEclatGCT(_TabularPatternMiner):
         data = []
         if not os.path.isfile(data_path):
             raise ValueError('Invalid data path.' + data_path)
-        with open(data_path, 'r') as f:
+        with open(data_path, 'r', encoding='utf-8-sig') as f:
             file = csv.reader(f, delimiter=sep, quotechar='\r')
             lineNo = 1
             for row in file:
@@ -369,9 +369,9 @@ class cudaEclatGCT(_TabularPatternMiner):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
-        with open(outFile, 'w') as writer:
+        with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, support in self._finalPatterns.items():
                 writer.write("%s:%s\n" % (pattern, int(support)))
 

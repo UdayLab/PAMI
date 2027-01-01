@@ -189,7 +189,7 @@ def levelOf(level):
 def readRows(path, kind, sep="\t", limit=_steps.MAX_ROWS):
     """The first ``limit`` transactions of a file in the format of PAMI, and whether there are more."""
     rows, more = [], False
-    with open(path, encoding="utf-8", errors="replace") as file:
+    with open(path, encoding="utf-8-sig", errors="replace") as file:
         for line in file:
             line = line.strip("\r\n")
             if not line.strip():
@@ -433,8 +433,8 @@ def teach(topic, level="beginner", database=None, sep="\t", algorithm=None, **th
         values = dict(_advised(key, algorithm, rows), **values)
     for threshold, value in values.items():
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 or (
-                threshold == "minSup" and not isinstance(value, int)):
-            raise TeachingError(f"{threshold} must be a {'whole ' if threshold == 'minSup' else ''}number above 0")
+                threshold in ("minSup", "maxPer") and not isinstance(value, int)):
+            raise TeachingError(f"{threshold} must be a {'whole ' if threshold in ('minSup', 'maxPer') else ''}number above 0")
     steps, patterns = _taught(key, algorithm, rows, values)
     found = minedByPAMI(key, algorithm, rows, values)
     agrees = found == patterns

@@ -317,7 +317,7 @@ class TKG(_ab._TKG):
         outFile : str or os.PathLike
             Name of the output file.
         """
-        with open(outFile, 'w') as bw:
+        with open(outFile, 'w', encoding='utf-8') as bw:
             # one blank line after every subgraph
             bw.write("".join(block + "\n\n" for block in self._subgraphBlocks()))
 

@@ -342,7 +342,7 @@ class GeoreferencedTemporalDatabase:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for key, value in data_.items():
                 f.write(f'{key}\t{value}\n')
 

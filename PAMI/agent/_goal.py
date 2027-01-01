@@ -61,7 +61,7 @@ def describe(goal):
 
 def count(path, minLength=1):
     """The number of patterns with at least ``minLength`` items in a file of patterns."""
-    with open(path) as file:
+    with open(path, encoding='utf-8-sig') as file:
         return sum(len(json.loads(line)["items"]) >= minLength for line in file)
 
 

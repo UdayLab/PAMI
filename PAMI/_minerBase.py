@@ -158,12 +158,7 @@ class TabularPatternMiner(PatternMiner):
     def _itemFrame(self):
         """getPatternsAsDataFrame() with every pattern as the list of its items, read from the keys of getPatterns(),
         since the items of a pattern joined by a space cannot be told apart if an item holds a space."""
-        frame, keys = self.getPatternsAsDataFrame(), list(self.getPatterns())
-        tab = self._frameStyle.startswith('spaced') or any(isinstance(k, str) and '\t' in k for k in keys)
-        if keys and len(keys) == len(frame) and all(isinstance(k, tuple) or (tab and isinstance(k, str)) for k in keys):
-            items = [[str(i) for i in k] if isinstance(k, tuple) else [i for i in k.split('\t') if i] for k in keys]
-            frame[frame.columns[0]] = _pd.Series(items, index=frame.index, dtype=object)
-        return frame
+        return _dbIO.patternFrame(self)
 
     @_renamedParameters('oFile')
     def save(self, outFile, fileFormat='csv'):

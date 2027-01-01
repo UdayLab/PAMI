@@ -68,6 +68,14 @@ def _alternatives(hardware, write=print):
     write(f"  {OTHER_PROGRAMS}")
 
 
+def _byName(programs):
+    """``{program: status}``; the statuses of a program that runs more than once are joined."""
+    result = {}
+    for name, status in programs:
+        result[name] = f"{result[name]}; {status}" if name in result else status
+    return result
+
+
 def main(argv=None):
     """Run the command and return the exit status."""
     parser = argparse.ArgumentParser(prog="python -m PAMI.assistant.find", description=__doc__,
@@ -77,7 +85,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     found = findModels(args.folder)
     if args.json:
-        print(json.dumps({"hardware": asdict(found.hardware), "programs": dict(found.programs),
+        print(json.dumps({"hardware": asdict(found.hardware), "programs": _byName(found.programs),
                           "models": [dict(asdict(model), id=model.id) for model in found.models]}, indent=2))
         return 0
     report(found)

@@ -60,7 +60,7 @@ def main(argv=None):
     print(f"\nBest: {report['best']}" + ("" if args.no_record or args.ungrounded
                                          else f" (recorded in {rankingFile()})"))
     if args.report:
-        with open(args.report, "w") as file:
+        with open(args.report, "w", encoding='utf-8') as file:
             json.dump(report, file, indent=2)
     return 0
 

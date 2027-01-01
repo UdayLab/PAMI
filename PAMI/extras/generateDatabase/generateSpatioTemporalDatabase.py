@@ -292,7 +292,7 @@ class generateTemporalDatabase:
 
         self.df = pd.DataFrame({'Timestamp': [i+1 for i in range(self.numOfTransactions)], 'Transactions': database})
         if self.typeOfFile == "database":
-            with open(self.outputFile, "w") as f:
+            with open(self.outputFile, "w", encoding='utf-8') as f:
                 for timestamp, transaction in zip(self.df['Timestamp'], self.df['Transactions']):
                     if len(transaction) > 0:
                         f.write(str(timestamp) + self.sep + transaction + "\n")

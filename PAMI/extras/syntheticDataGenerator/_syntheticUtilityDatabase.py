@@ -52,7 +52,7 @@ class syntheticUtilityDatabase:
             print("Error: avgTransactionLength cannot exceed numOfItems.")
             return
 
-        with open(outputFile, 'w') as writer:
+        with open(outputFile, 'w', encoding='utf-8') as writer:
             for _ in range(self.totalTransactions):
                 length = _rd.randint(1, self.avgTransactionLength + 20)
                 items = [_rd.randint(1, self.numOfItems) for _ in range(length)]
@@ -96,7 +96,7 @@ class syntheticUtilityDatabase:
         Parameters:
             outputFile (str): File name or path to store the CSV file.
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for transaction in self.transactions:
                 f.write('\t'.join(map(str, transaction)) + '\n')
 

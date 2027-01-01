@@ -177,7 +177,7 @@ class FindNeighboursUsingEuclidean:
         if self.coords is None or self.within_dist is None:
             raise ValueError("Run create() before calling save().")
 
-        with open(oFile, "w") as f:
+        with open(oFile, "w", encoding='utf-8') as f:
             for i in tqdm(range(self.coords.shape[0]), desc="Saving"):
                 neighbor_mask = self.within_dist[i]
                 if neighbor_mask.any():

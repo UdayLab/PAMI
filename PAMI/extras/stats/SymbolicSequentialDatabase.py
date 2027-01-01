@@ -67,7 +67,7 @@ class SymbolicSequentialDatabase:
         -------
         None
         """
-        with open(self.filename, 'r') as f:
+        with open(self.filename, 'r', encoding='utf-8-sig') as f:
             self.sequence = ''.join(f.read().splitlines())
 
 

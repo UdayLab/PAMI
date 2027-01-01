@@ -22,9 +22,9 @@ Copyright (C)  2021 Rage Uday Kiran
 import os
 from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 import statistics
-import validators
 from urllib.request import urlopen
 import pandas as pd
+from PAMI._databaseIO import cellItems as _cellItems
 from PAMI.extras.dbStats._plots import FREQUENCY_RANGES, TRANSACTION_LENGTHS, plotStatistics, runProgram
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 
@@ -139,43 +139,38 @@ class FuzzyDatabase:
         """
         self.Database = []
         self.utilityValues = []
+        self._numbers = []
         if isinstance(self.inputFile, pd.DataFrame):
             i = self.inputFile.columns.values.tolist()
             if 'Utility' not in i or ('Transactions' not in i and 'Patterns' not in i):
                 raise ValueError("the data frame needs the columns 'Transactions' (or 'Patterns') and 'Utility'; "
                                  "found " + str(i))
-            if 'Transactions' in i:
-                self.Database = self.inputFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                self.Database = self.inputFile['Patterns'].tolist()
-            if 'Utility' in i:
-                self.utilityValues = self.inputFile['Utility'].tolist()
+            items = self.inputFile['Patterns' if 'Patterns' in i else 'Transactions']
+            for number, (cell, values) in enumerate(zip(items, self.inputFile['Utility']), start=1):
+                self._add(number, _cellItems(cell, self.sep), [_number(s) if isinstance(s, str) else s
+                                                               for s in _cellItems(values, self.sep)])
 
         if isinstance(self.inputFile, str):
-            if validators.url(self.inputFile):
-                _data = urlopen(self.inputFile)
-                for line in _data:
-                    line = line.decode("utf-8")
-                    if not line.strip():
-                        continue
-                    temp = [i.rstrip() for i in line.split(":")]
-                    transaction = [s for s in temp[0].split(self.sep)]
-                    self.Database.append([x for x in transaction if x])
-                    utilities = [_number(s) for s in temp[1].split(self.sep) if s.strip()]
-                    self.utilityValues.append(utilities)
+            if self.inputFile.startswith(("http://", "https://")):
+                lines = [line.decode('utf-8-sig') for line in urlopen(self.inputFile)]
             else:
                 try:
-                    with open(self.inputFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            if not line.strip():
-                                continue
-                            temp = [i.rstrip() for i in line.split(":")]
-                            transaction = [s for s in temp[0].split(self.sep)]
-                            self.Database.append([x for x in transaction if x])
-                            utilities = [_number(s) for s in temp[1].split(self.sep) if s.strip()]
-                            self.utilityValues.append(utilities)
+                    with open(self.inputFile, 'r', encoding='utf-8-sig') as f:
+                        lines = f.readlines()
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
+            for number, line in enumerate(lines, start=1):
+                temp = line.split(":")
+                items = [item for item in (i.strip() for i in temp[0].split(self.sep)) if item]
+                if items:
+                    self._add(number, items, [_number(s) for s in temp[1].split(self.sep) if s.strip()])
+
+    def _add(self, number, items, values):
+        """Keep a transaction and its line number; a transaction without items is none."""
+        if items:
+            self._numbers.append(number)
+            self.Database.append(items)
+            self.utilityValues.append(values)
 
     def readDatabase(self) -> None:
         """Read the input database and compute the total value of every item.
@@ -184,14 +179,12 @@ class FuzzyDatabase:
         -------
         None
         """
-        numberOfTransaction = 0
         self.database, self.utility = {}, {}
         self.creatingItemSets()
         for k in range(len(self.Database)):
-            numberOfTransaction += 1
             transaction = self.Database[k]
             utilities = self.utilityValues[k]
-            self.database[numberOfTransaction] = transaction
+            self.database[self._numbers[k]] = transaction
             for i in range(len(transaction)):
                 self.utility[transaction[i]] = self.utility.get(transaction[i],0)
                 self.utility[transaction[i]] += utilities[i]
@@ -350,7 +343,7 @@ class FuzzyDatabase:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for key, value in data_.items():
                 f.write(f'{key}\t{value}\n')
 

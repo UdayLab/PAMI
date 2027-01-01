@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 from PAMI.agent._definitions import base
 
-_TERM = re.compile(r'"([^"]*)"|([^,|"]+)|([,|])')
+_TERM = re.compile(r'"((?:[^"]|"")*)"(?!")|([^,|"]+)|([,|])')
 CONDITIONS = ("all", "any", "without", "only", "exactly", "then")
 
 
@@ -74,10 +74,11 @@ def _wild(text):
 
 
 def _items(text):
-    """``[[alternative, ...], ...]`` of a comma-separated text; a quoted name is kept as it is, marked with a quote."""
+    """``[[alternative, ...], ...]`` of a comma-separated text; a quoted name is kept as it is, marked with a quote.
+    Inside the quotation marks, ``""`` stands for one of them."""
     groups, fresh = [], True
     for quoted, plain, sign in _TERM.findall(text):
-        term = '"' + quoted if quoted else plain.strip()
+        term = '"' + quoted.replace('""', '"') if quoted else plain.strip()
         if sign:
             fresh = sign == ","
         elif term:
@@ -169,7 +170,7 @@ class Patterns:
 
     def read(self, term, meanings=None):
         """``(items, how)``: the items of the result for which a term stands, and how it was read."""
-        literal, term = term.startswith('"'), term.lstrip('"').strip()
+        literal, term = term.startswith('"'), term.removeprefix('"').strip()
         wanted, meanings = normal(term), meanings or {}
         if wanted in self._names:
             return self._names[wanted], "name"
@@ -214,10 +215,10 @@ class Patterns:
             if term not in known:
                 found, how = self.read(term, meanings)
                 known[term] = frozenset(found)
-                note = {"term": term.lstrip('"'), "items": list(found), "readAs": how}
+                note = {"term": term.removeprefix('"'), "items": list(found), "readAs": how}
                 if not found:
                     note["similar"] = [self._names[name][0] for name in
-                                       difflib.get_close_matches(normal(term.lstrip('"')), self._names, 3, 0.6)]
+                                       difflib.get_close_matches(normal(term.removeprefix('"')), self._names, 3, 0.6)]
                 notes.append(note)
             return known[term]
 

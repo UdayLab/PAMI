@@ -76,7 +76,7 @@ class graphDatabase:
         self.edges_per_graph = None
         self.nodes_per_graph = None
 
-        with open(iFile, 'r') as file:
+        with open(iFile, 'r', encoding='utf-8-sig') as file:
             for line in file:
                 if line.startswith('t #'):
                     if current_graph['vertices'] or current_graph['edges']:

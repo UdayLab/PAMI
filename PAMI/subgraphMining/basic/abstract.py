@@ -81,7 +81,7 @@ def _readGraphLines(path):
         the dict from vertex label to code and the dict from edge label to code
     """
     graphs = []
-    with open(path, 'r') as br:
+    with open(path, 'r', encoding='utf-8-sig') as br:
         for line in br:
             items = line.split()
             if not items:
