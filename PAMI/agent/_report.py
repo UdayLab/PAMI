@@ -87,7 +87,8 @@ def manifest(experiment, profile, parameters, algorithm, provider):
     """The reproducibility manifest: versions, machine, database checksum, parameters, samples and provider."""
     return {
         "experiment": experiment.id, "algorithm": algorithm, "parameters": parameters,
-        "database": {"file": profile["file"], "sha256": profile["sha256"], "bytes": profile["bytes"]},
+        "database": {"file": profile["file"], "sha256": profile["sha256"], "bytes": profile["bytes"],
+                     **({"madeFrom": profile["madeFrom"]} if profile.get("madeFrom") else {})},
         **environment(),
         "samples": {"seed": 7, "method": "prefix for temporal databases, random lines otherwise"},
         "provider": provider,
@@ -110,7 +111,9 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
         lines += ["## Intent", "", summary(spec), "", "The conditions of the request and the parts of the specification that "
                   "express them:", "", *recordText(intent, "- "), ""]
     lines += ["## Database " + cite("profile"), "",
-             f"- File: `{profile['file']}` (SHA-256 `{profile['sha256'][:16]}...`)",
+             f"- File: `{profile['file']}` (SHA-256 `{profile['sha256'][:16]}...`)" + (
+                 f", made from `{profile['madeFrom']['file']}` (SHA-256 `{profile['madeFrom']['sha256'][:16]}...`) without its "
+                 "timestamps" if profile.get("madeFrom") else ""),
              f"- Kind: {profile['kind']}; {profile['transactions']} transactions, {profile['items']} distinct items",
              f"- Transaction length: minimum {profile['minLength']}, average {profile['averageLength']}, maximum "
              f"{profile['maxLength']}; density {profile['density']}"]

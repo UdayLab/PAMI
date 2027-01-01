@@ -270,7 +270,7 @@ def _writeTable(frame, oFile, fileFormat, sep):
     elif fileFormat == 'jsonl':
         frame.to_json(oFile, orient='records', lines=True)
     elif fileFormat == 'xlsx':
-        frame.to_excel(oFile, index=False)
+        _dbIO.saveTable(frame, oFile, fileFormat)
     else:
         raise ValueError("Unknown file format '%s'" % fileFormat)
 

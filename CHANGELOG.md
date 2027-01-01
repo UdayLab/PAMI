@@ -4,10 +4,11 @@ The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
   - **Faults found by a check of the whole package.** Every algorithm was compared with the definitions of its patterns on new random databases, and the code was read again.
-    - Items that hold spaces, such as `red wine`, stay one item in the data frame and in the files of `save`. Files are read and written as UTF-8 on every system; Windows used the code page of the country. A byte order mark at the beginning of a file is no longer a part of the first item.
+    - Items that hold spaces, such as `red wine`, stay one item in the files of `save`. Files are read and written as UTF-8 on every system; Windows used the code page of the country. A byte order mark at the beginning of a file is no longer a part of the first item.
     - A binary file whose header holds names such as `01` is read with these names. `minUtil` may be a text, such as `"20"`, in every utility miner.
     - Statistics and converters: texts that begin with `=` stay text in Excel files, missing cells are skipped, lists in the cells of a data frame are read, and `calculateMISValues` gives whole numbers.
     - `PAMI.agent`: thresholds that are counts are adapted to the size of the sample in the advice for `minSup` and `maxPer` and in the search for a goal. Rows with a negative price are left out, since they hid patterns. A utility is no longer called a support in an explanation, and large numbers are written in full. Timestamps are removed if an algorithm reads only items. Ranges of large numbers keep different names. Two algorithms with the same class name are compared with each other.
+    - The stream miners refuse a window or a pane without transactions, and `TKSHUIM` lists no item whose utility is 0.
     - `PAMI.agent.teaching`: a lesson on periodic patterns counts transactions, also if several have the same timestamp.
     - `PAMI.chat` and `PAMI.gui`: paths with a backslash and names with an apostrophe can be typed in the terminal. A click on an item such as `-5` or `a|b` searches for this item. The page goes on after a lost connection, and a late answer no longer replaces the result of a newer search. The record of a run repeats it also for Excel files. Trying a message again restores the conditions that were stated before it.
   - The banner, the heading of the website and the picture of the architecture carry the title *PAMI Agent-AI: Pattern Mining and Knowledge Discovery*.

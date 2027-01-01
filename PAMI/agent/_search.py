@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 from PAMI.agent._definitions import base
 
-_TERM = re.compile(r'"([^"]*)"|([^,|"]+)|([,|])')
+_TERM = re.compile(r'"((?:[^"]|"")*)"(?!")|([^,|"]+)|([,|])')
 CONDITIONS = ("all", "any", "without", "only", "exactly", "then")
 
 
@@ -74,10 +74,11 @@ def _wild(text):
 
 
 def _items(text):
-    """``[[alternative, ...], ...]`` of a comma-separated text; a quoted name is kept as it is, marked with a quote."""
+    """``[[alternative, ...], ...]`` of a comma-separated text; a quoted name is kept as it is, marked with a quote.
+    Inside the quotation marks, ``""`` stands for one of them."""
     groups, fresh = [], True
     for quoted, plain, sign in _TERM.findall(text):
-        term = '"' + quoted if quoted else plain.strip()
+        term = '"' + quoted.replace('""', '"') if quoted else plain.strip()
         if sign:
             fresh = sign == ","
         elif term:

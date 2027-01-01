@@ -75,9 +75,10 @@ def addDataset(chat, name, source, size, limit):
                 file.write(block)
                 left -= len(block)
         dataset = {"id": identifier, "name": name, "file": path.name, "kind": None, "sep": None, "added": now()}
-        _requireUtf8(path, name)
         if _table(chat, dataset) is not None:
-            dataset["kind"] = "table"
+            dataset["kind"] = "table"                                  # its preparation reads other encodings, too
+        else:
+            _requireUtf8(path, name)
         _profile(chat, dataset)
     except BaseException:
         for leftover in chat.folder.glob(f"{identifier}.*"):
@@ -203,6 +204,8 @@ def changeDataset(chat, dataset, kind=None, sep=None):
     if sep is not None and not (isinstance(sep, str) and 0 < len(sep) <= 5):
         raise MiningError("the separator must have one to five characters")
     changed = dict(dataset, kind=kind or dataset["kind"], sep=sep or dataset["sep"], preparation=None)
+    if changed["kind"] != "table":
+        _requireUtf8(chat.folder / dataset["file"], dataset["name"])
     _profile(chat, changed)
     with chat.lock:
         dataset.update(changed)

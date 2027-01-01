@@ -34,14 +34,15 @@ def _quantile(values, share):
     return values[min(len(values) - 1, int(share * len(values)))]
 
 
-def periods(path, sep="\t"):
+def periods(path, sep="\t", plain=False):
     """``(support, largest period, gaps)`` of every item of a temporal database.
 
-    The periods include the time before the first and after the last occurrence, as in the definition of periodicity."""
+    The periods include the time before the first and after the last occurrence, as in the definition of periodicity. In a ``plain``
+    database, without values, a colon is a part of the name of an item."""
     times, last = {}, 0
     with open(path, encoding="utf-8-sig", errors="replace") as file:
         for line in file:
-            fields = [field.strip() for field in line.split(":")[0].strip().split(sep)]
+            fields = [field.strip() for field in (line if plain else line.split(":")[0]).strip().split(sep)]
             if len(fields) < 2 or not fields[0].lstrip("-").isdigit():
                 continue
             moment = int(fields[0])
@@ -56,9 +57,9 @@ def periods(path, sep="\t"):
     return found
 
 
-def maxPeriod(path, family, sep="\t"):
+def maxPeriod(path, family, sep="\t", plain=False):
     """``(value, reason)`` for maxPer, or None if no item occurs twice."""
-    found = [item for item in periods(path, sep) if item[0] > 1]
+    found = [item for item in periods(path, sep, plain) if item[0] > 1]
     if not found:
         return None
     middle = _quantile([support for support, _, _ in found], 0.5)
@@ -93,7 +94,7 @@ def advise(entry, database, profile, given, folder, target=(20, 1000), trialSeco
 
     for name in missing:
         if name == "maxPer" and "temporal" in str(profile.get("kind")).lower():
-            found = maxPeriod(database, entry["family"], sep)
+            found = maxPeriod(database, entry["family"], sep, profile["kind"] == "temporal")
             if found:
                 put(name, found[0], "data", found[1])
                 continue

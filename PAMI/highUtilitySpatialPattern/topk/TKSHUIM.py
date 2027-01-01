@@ -624,7 +624,7 @@ class TKSHUIM(utilityPatterns):
                 transactionsPe.append(previousTransaction)
             self._temp[prefixLength] = self._newNamesToOldNames[e]
             self._recordCandidate(tuple(self._dataset.intTostr[item] for item in self._temp[:prefixLength + 1]))
-            if utilityPe >= self._minUtil:
+            if utilityPe >= self._minUtil and utilityPe > 0:
                 self.output(prefixLength, utilityPe)
             neighbourhoodList = self.calculateNeighbourIntersection(prefixLength)
             self.useUtilityBinArraysToCalculateUpperBounds(transactionsPe, idx, itemsToKeep, neighbourhoodList)

@@ -4435,7 +4435,8 @@ class ADFPGrowth(_frequentPatterns):
             if len(patterns) > 1048575:
                 raise ValueError("%d patterns exceed the row limit of an Excel worksheet; use another format"
                                  % len(patterns))
-            self.getPatternsAsDataFrame().to_excel(outFile, index=False)
+            from PAMI._databaseIO import saveTable as _saveTable
+            _saveTable(self.getPatternsAsDataFrame(), outFile, "xlsx")
             return
         if fmt == 'rdd':
             sc = self._getSparkContext()

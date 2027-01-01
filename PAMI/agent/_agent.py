@@ -377,7 +377,10 @@ def _number(value):
     try:
         return int(value)
     except ValueError:
-        return float(value)
+        try:
+            return float(value)
+        except ValueError:
+            return value                                   # the check of the thresholds says what is wrong
 
 
 def _whole(value):
@@ -1445,7 +1448,7 @@ class PAMIAgent:
             given["scale"] = scale
             if not isinstance(given["database"], (str, Path)):         # its utilities stay multiplied in database.txt
                 databaseScale = scale
-            if scale != 1 and "minUtil" in spec["parameters"]:          # stated by the step that the user approved
+            if scale != 1 and not isinstance(_number(spec["parameters"].get("minUtil", "")), str):          # stated by the step that the user approved
                 spec["parameters"]["minUtil"] = _whole(_number(spec["parameters"]["minUtil"]) * scale)
                 experiment.ledger.record("preparer", "minUtil", {"scale": scale}, spec["parameters"])
             frame, sep, kind = False, "\t", None if target == "sequence" else target
@@ -1481,7 +1484,7 @@ class PAMIAgent:
             return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
         if "scale" not in given:
             asked = dict(spec, parameters=dict(spec["parameters"]))
-            if databaseScale != 1 and "minUtil" in spec["parameters"]:
+            if databaseScale != 1 and not isinstance(_number(spec["parameters"].get("minUtil", "")), str):
                 spec["parameters"]["minUtil"] = _whole(_number(spec["parameters"]["minUtil"]) * databaseScale)
                 experiment.ledger.record("preparer", "minUtil", {"scale": databaseScale}, spec["parameters"])
                 given["scale"] = databaseScale
@@ -1533,7 +1536,8 @@ class PAMIAgent:
             _profile.withoutTimestamps(database, path, separator)
             kinds = {"temporalUtility": "utility", "temporalFuzzy": "fuzzy", "temporalUncertain": "uncertain",
                      "temporal fuzzy or uncertain": databaseKind, "temporal": "transactional"}
-            profileOf = _profile.profile(path, sep=separator, kind=kinds[profileOf["kind"]])
+            original = {"file": profileOf["file"], "sha256": profileOf["sha256"]}
+            profileOf = dict(_profile.profile(path, sep=separator, kind=kinds[profileOf["kind"]]), madeFrom=original)
             profileEntry = experiment.ledger.record(
                 "profiler", "withoutTimestamps", {"database": str(database), "reason": f"{family} reads no timestamps"}, profileOf)
             database = path

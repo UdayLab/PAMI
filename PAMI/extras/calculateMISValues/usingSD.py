@@ -19,6 +19,7 @@ Copyright (C)  2021 Rage Uday Kiran
      You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
+from PAMI import _databaseIO as _dbIO
 from PAMI._databaseIO import cellItems as _cellItems
 import os
 import sys as _sys
@@ -116,7 +117,7 @@ class usingSD:
             i = self._iFile.columns.values.tolist()
             if 'Transactions' not in i:
                 raise ValueError("the data frame needs the column 'Transactions'; found " + str(i))
-            self._Database = [[str(item) for item in _cellItems(cell, self._sep)] for cell in self._iFile['Transactions']]
+            self._Database = [[_dbIO._toItem(item) for item in _cellItems(cell, self._sep)] for cell in self._iFile['Transactions']]
 
         if isinstance(self._iFile, str):
             if _validators.url(self._iFile):

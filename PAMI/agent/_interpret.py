@@ -179,7 +179,7 @@ def explanationText(found, knowledge=None):
     """The explanations as Markdown, with the facts, the basis and the citations of each."""
     lines = []
     for fact in found:
-        measures = ", ".join(f"{name} {value:g}" if isinstance(value, float) else f"{name} {value}"
+        measures = ", ".join(f"{name} {value:.12g}" if isinstance(value, float) else f"{name} {value}"
                              for name, value in fact["measures"].items())
         lines += [f"### {fact['number']}. {', '.join(fact['items'])}", "", f"Computed by PAMI: {measures}"
                   + (f"; {fact['timesMoreThanIndependent']:g} times as often together as by chance"

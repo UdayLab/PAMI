@@ -47,11 +47,13 @@ _RATIOS = frozenset({'minAllConf', 'minPR', 'minConf', 'minRS', 'maxOR', 'minGTC
 # parameters named min... or max... that may be 0 or negative
 _EXEMPT = frozenset({'minLev'})            # leverage lies in [-0.25, 0.25]; 0 means independence
 _NAME = re.compile(r'^(min|max)[A-Za-z]')
+# sizes of a window over a stream, which are checked as thresholds are
+_SIZES = frozenset({'windowSize', 'paneSize'})
 
 
 def isThreshold(name):
     """Return True if the parameter ``name`` is a threshold that must be greater than 0."""
-    return bool(_NAME.match(name)) and name not in _EXEMPT
+    return name in _SIZES or bool(_NAME.match(name)) and name not in _EXEMPT
 
 
 def checkThreshold(name, value, algorithm='The algorithm'):
@@ -149,11 +151,16 @@ def _plain(value):
 
 def _percentage(algorithm, name, value):
     """A str such as ``'40%'`` as the proportion 0.4, which every algorithm reads, unless the parameter is itself in
-    percent, such as minUR; other values unchanged."""
+    percent, such as minUR, and a str such as ``'20'`` for minUtil as the number; other values unchanged."""
     if isinstance(value, str) and value.strip().endswith("%"):
         from PAMI.constraints import _rule
         if _rule(algorithm, name).kind in ("countOrFraction", "duration", "proportion"):
             return number(value)
+    elif isinstance(value, str):
+        from PAMI.constraints import _rule
+        kind = _rule(algorithm, name).kind
+        if kind == "positive" or kind.endswith("Int"):
+            return float(value) if "." in value else int(value)        # no algorithm reads these as a proportion
     return value
 
 

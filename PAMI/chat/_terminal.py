@@ -1,6 +1,8 @@
 """The chat of PAMI in a terminal. It uses the same chats, models and permissions as the graphical interface."""
 
 import getpass
+import os
+import re
 import time
 from pathlib import Path
 
@@ -66,7 +68,8 @@ def shown(value):
 
 def splitWords(text, most=None):
     """The words of a command, where quotation marks hold a word together. A backslash is a part of a path, and an
-    apostrophe inside a word is a letter. After ``most`` words, the rest follows as it stands."""
+    apostrophe inside a word is a letter. Before a space or a sign, it is the escape of a shell, as terminals write the name of a
+    file that is dropped on them, except on Windows. After ``most`` words, the rest follows as it stands."""
     words, at = [], 0
     while True:
         while at < len(text) and text[at].isspace():
@@ -77,6 +80,9 @@ def splitWords(text, most=None):
             return [*words, text[at:].strip()]
         word = ""
         while at < len(text) and not text[at].isspace():
+            if text[at] == "\\" and os.name != "nt" and re.match(r"[^\w.]", text[at + 1:at + 2]):
+                word, at = word + text[at + 1], at + 2
+                continue
             end = text.find(text[at], at + 1) if text[at] in "\"'" and (not word or word[-1] in "=,") else -1
             word += text[at] if end < 0 else text[at + 1:end]
             at = at + 1 if end < 0 else end + 1

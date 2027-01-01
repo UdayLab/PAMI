@@ -1,5 +1,6 @@
 """Faults found by the check of the whole package in January 2027."""
 import json
+import os
 import re
 from pathlib import Path
 
@@ -173,3 +174,90 @@ def testUtilitiesOfEFIMAreUnchanged(tmp_path):
     miner = EFIM(write(tmp_path, "a\tb:30:10\t20\na:10:10\n"), 20)
     miner.mine()
     assert sorted(miner.getPatterns().values()) == [20, 20, 30]
+
+
+def testASequenceWithAnotherSeparatorIsSavedItemByItem():
+    assert _databaseIO.patternItems("a b,-1,c,-2", True, ",") == ["a b", "-1", "c", "-2"]
+
+
+@pytest.mark.parametrize("size", ["windowSize", "paneSize"])
+def testAWindowWithoutPanesIsRefused(tmp_path, size):
+    from PAMI.highUtilityPatternsInStreams.SHUGrowth import SHUGrowth
+
+    sizes = dict({"windowSize": 2, "paneSize": 2}, **{size: 0})
+    with pytest.raises(ValueError, match=f"{size} must be greater than 0"):
+        SHUGrowth(write(tmp_path, "a:1:1\n"), str(tmp_path / "o.txt"), 1, sep="\t", **sizes)
+
+
+# ---- after the review of the corrections
+
+def testATextThatIsNoNumberIsAskedFor(tmp_path):
+    path = write(tmp_path, "a\tb:30:10\t20\n" * 3)
+    result = agent(tmp_path).run(database=path, spec={"family": "highUtilityPattern", "parameters": {"minUtil": "abc"}})
+    assert result.state == "REQUIRES_USER_INPUT"
+
+
+@pytest.mark.parametrize("expression, value", [("1234567890123/1", 1234567890123.0), ("33333333333333/2", 16666666666666.5), ("0.1+0.2", 0.3)])
+def testACalculationKeepsItsDigits(expression, value):
+    from PAMI.chat._intent import calculate
+
+    assert calculate(expression) == value
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a backslash separates the folders of a path")
+def testAnEscapedPathOfAShell():
+    assert _terminal.splitWords(r"/add /tmp/x/my\ file\'s.txt dataset") == ["/add", "/tmp/x/my file's.txt", "dataset"]
+
+
+def testATableForExcelKeepsTextsWithAnEqualsSign(tmp_path):
+    import pandas
+
+    _databaseIO.saveTable(pandas.DataFrame({"A": ["=1+1", "x"]}), str(tmp_path / "t.xlsx"), "xlsx")
+    assert list(pandas.read_excel(tmp_path / "t.xlsx")["A"]) == ["=1+1", "x"]
+
+
+def testItemsThatAreNumbersGetTheirMinimumSupport():
+    import pandas
+    from PAMI.extras.calculateMISValues.usingBeta import usingBeta
+
+    from PAMI.multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowth import CFPGrowth
+
+    frame = pandas.DataFrame({"Transactions": [[1.0, 2.0], [1.0], [2.0, 1.0]]})
+    found = usingBeta(frame, 0.5, 1, "\t")
+    found.calculateMIS()
+    miner = CFPGrowth(frame, found.getMISDataFrame())
+    miner.mine()
+    assert len(miner.getPatterns()) == 3
+
+
+def testAQuotationMarkInANameIsFound():
+    from PAMI.agent import _search
+
+    assert _search.parse('"5"" pipe", bread').all == ['"5" pipe', "bread"]
+
+
+def testColonsInNamesOfATemporalDatabase(tmp_path):
+    path = write(tmp_path, "1\tbread\tDVD: Alien\n2\tbread\tmilk\n3\tDVD: Alien\tDVD: Brazil\n5\tmilk\n6\tbread\n")
+    assert _profile.profile(path)["items"] == 4
+    assert len(_advise.periods(path, "\t", True)) == 4
+
+
+def testTheReportNamesTheFileOfTheUser(tmp_path):
+    path = write(tmp_path, "1\ta\tb:3:1\t2\n2\ta\tb:3:1\t2\n", "mine.txt")
+    result = agent(tmp_path).run(database=path, spec={"family": "highUtilityPattern", "parameters": {"minUtil": 4}})
+    assert "mine.txt" in (result.experiment.folder / "report.md").read_text(encoding="utf-8")
+
+
+def testTheChatTakesATableInAnotherEncoding(tmp_path, monkeypatch):
+    import io
+
+    from PAMI.chat import _mining, _tools
+    from PAMI.chat._store import Store
+
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    chat = Store().create(_tools.SYSTEM_PROMPT, _tools.TOOLS)
+    data = ("\u4f1d\u7968,\u5546\u54c1\n" + "".join(f"{number},\u9905\n{number},\u725b\u4e73\n" for number in range(5))).encode("cp932")
+    assert _mining.addDataset(chat, "sales.csv", io.BytesIO(data), len(data), 10 ** 6)["profile"]["kind"] == "table"
+    plain = "caf\u00e9\tbread\n".encode("latin-1") * 5
+    with pytest.raises(_mining.MiningError, match="UTF-8"):
+        _mining.addDataset(chat, "plain.txt", io.BytesIO(plain), len(plain), 10 ** 6)

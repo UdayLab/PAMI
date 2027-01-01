@@ -67,7 +67,7 @@ def readsNoTimestamps(entry, kind):
     """Whether an algorithm would take the timestamps of a database of this kind for items."""
     from PAMI import _transactionRules
 
-    return withTimestamps(kind) and entry["database"] in ("transactional", "utility", "fuzzy", "uncertain", "geo") \
+    return withTimestamps(kind) and entry["output"] != "binary" and entry["database"] in ("transactional", "utility", "fuzzy", "uncertain", "geo") \
         and entry["family"] not in _transactionRules.TEMPORAL and _transactionRules._LAYOUTS.get(entry["family"]) in ("items", "sections")
 
 
@@ -126,7 +126,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
     colons = Counter(line.count(":") for line in head if line.strip())
     shape = {0: "plain", 1: "valued", 2: "utility"}.get(colons.most_common(1)[0][0], "unknown")
     if kind in ("transactional", "temporal"):
-        shape = "plain"                                                # a name such as DVD: Alien may hold a colon
+        shape = "plain"
 
     counts = Counter()
     lengths = []
@@ -147,7 +147,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
             if not line.strip():
                 blank += 1
                 continue
-            parts = [line] if shape == "plain" and kind else line.split(":")
+            parts = [line] if shape == "plain" else line.split(":")             # a name such as DVD: Alien may hold a colon
             if (shape == "utility" and len(parts) != 3) or (shape == "valued" and len(parts) != 2):
                 problems["malformed lines"] += 1
                 examples.setdefault("malformed lines", number)

@@ -1130,7 +1130,7 @@ function barChart(title, measure, rows) {
 }
 
 // a name with a sign that the search understands, such as -5 or a|b, must be written in quotation marks
-const quoted = item => /^[\p{L}\p{N}_]([\p{L}\p{N}_ .]*[\p{L}\p{N}_])?$/u.test(item) && !/^(not|only|exactly)\b/i.test(item) ? item : `"${item}"`;
+const quoted = item => /^[\p{L}\p{N}_]([\p{L}\p{N}_ .]*[\p{L}\p{N}_])?$/u.test(item) && !/^(not|only|exactly)\b/i.test(item) ? item : `"${item.replaceAll('"', '""')}"`;
 
 function patternTable(run) {
   const path = chatPath(`runs/${run.id}`), selected = new Set();

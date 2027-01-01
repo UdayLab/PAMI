@@ -471,4 +471,4 @@ def calculate(expression):
         result = value(ast.parse(expression.strip(), mode="eval").body)
     except (SyntaxError, TypeError, ArithmeticError, RecursionError) as error:
         raise ValueError(f"it cannot be computed: {error}") from None
-    return float(f"{result:.12g}") if isinstance(result, float) else result
+    return float(f"{result:.15g}") if isinstance(result, float) else result

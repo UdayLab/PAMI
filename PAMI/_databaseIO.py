@@ -709,14 +709,24 @@ def saveTable(dataFrame, oFile, fileFormat):
     else:
         _require('openpyxl', fileFormat)
         _checkExcelSize(len(dataFrame) + 1, len(dataFrame.columns))
-        dataFrame.to_excel(oFile, index=False)
+        _tableToExcel(dataFrame, oFile)
 
 
-def patternItems(key, sequence=False):
+def _tableToExcel(dataFrame, oFile):
+    """To write a table to an Excel file in which a text that begins with = stays a text"""
+    with _pd.ExcelWriter(oFile, engine='openpyxl') as writer:
+        dataFrame.to_excel(writer, index=False)
+        for row in writer.book.active.iter_rows(min_row=1):
+            for cell in row:
+                if cell.data_type == 'f':
+                    cell.data_type = 's'
+
+
+def patternItems(key, sequence=False, sep=None):
     """
     To give the items of a key of getPatterns() as a list of str. Items are joined by a tab, never by a space, since an
     item may hold spaces. A pattern of the sequence miners may be the text of a list, such as "['a', '-1', 'b']", or
-    items joined by a space.
+    items joined by a space, or by the separator ``sep`` of the database and ended by -2.
     """
     if not isinstance(key, str):
         return [str(item) for item in key] if _isListLike(key) else [str(key)]
@@ -730,6 +740,8 @@ def patternItems(key, sequence=False):
                 found = None
             if isinstance(found, (list, tuple)):
                 return [str(item) for item in found]
+        if sep and key.endswith(sep + '-2'):
+            return [item for item in key.split(sep) if item]
         if key.endswith(' -2'):
             return key.split()
     return [key] if key else []
@@ -744,7 +756,7 @@ def patternFrame(miner):
     if keys and len(keys) == len(frame):
         sequence = 'equen' in type(miner).__module__
         frame = frame.copy()
-        frame[frame.columns[0]] = _pd.Series([patternItems(key, sequence) for key in keys], index=frame.index, dtype=object)
+        frame[frame.columns[0]] = _pd.Series([patternItems(key, sequence, getattr(miner, '_sep', None)) for key in keys], index=frame.index, dtype=object)
     return frame
 
 
