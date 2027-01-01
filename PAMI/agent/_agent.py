@@ -9,7 +9,8 @@ An experiment moves through the states of :mod:`PAMI.agent._state`:
 2. PROFILED: the Data Profiling agent describes the database; a kind of database that the family cannot read, or a
    missing threshold that cannot be advised, moves the experiment to REQUIRES_USER_INPUT with the reason;
 3. PLANNED: the thresholds are checked against the validity constraints (``PAMI.constraints``), a missing minSup is
-   advised from a sample, and the candidate algorithms are measured on samples (successive halving);
+   advised from a sample, and the candidate algorithms are measured on samples (successive halving) or, if the
+   database is small, on the whole database;
 4. AWAITING_APPROVAL: in semi-autonomous mode the user approves the plan (algorithm, parameters, limits) before the
    full run; in manual mode the trial runs and minSup probes on samples are approved as well, and a GPU or Spark
    algorithm runs, in every mode, only after the user has approved it;
@@ -546,10 +547,11 @@ class PAMIAgent:
 
     @staticmethod
     def _others(selection, chosen):
-        """The other candidates of the ranking that are defined to return the same patterns and measures."""
+        """The other candidates of the ranking, and then those that were only slower, that are defined to return the
+        same patterns and measures."""
         entries = registry()
-        return [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen
-                and _definitions.sameDefinition(entries[chosen], entries[row["algorithm"]])]
+        return [a for a in [*(row["algorithm"] for row in selection["ranking"]), *selection.get("slower", [])]
+                if a != chosen and _definitions.sameDefinition(entries[chosen], entries[a])]
 
     @staticmethod
     def _validationRuns(entry, others):
@@ -1305,7 +1307,8 @@ class PAMIAgent:
                                       self.policy.maxMemoryMB)
         except (ValueError, LookupError, TypeError, OSError) as error:   # a file that the tuner cannot read is measured as before
             advice = {"reliable": False, "reason": f"{type(error).__name__}: {error}", "keep": [], "seconds": None}
-        kept = [entry for entry in candidates if entry["id"] in advice["keep"]]
+        kept = sorted((entry for entry in candidates if entry["id"] in advice["keep"]),
+                      key=lambda entry: advice["keep"].index(entry["id"]))   # the one predicted to be the fastest first
         unknown = [entry for entry in candidates if entry["id"] not in advice.get("known", [])]
         used = len(kept) >= 2
         experiment.ledger.record("optimizer", "tuner", {"parameters": parameters}, dict(
@@ -1660,7 +1663,7 @@ class PAMIAgent:
                                    levels=1 if short else 3)
         selectionEntry = experiment.ledger.record("optimizer", "selection", {"parameters": parameters},
                                                   {k: selection.get(k) for k in ("ranking", "front", "dropped",
-                                                                                 "failedLater", "consistency",
+                                                                                 "failedLater", "slower", "consistency",
                                                                                  "disagreement")})
         if not selection["ranking"]:
             return self._stop(experiment, "FAILED", "no candidate algorithm finished on the samples: "

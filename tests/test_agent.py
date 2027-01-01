@@ -765,6 +765,7 @@ def test_ranked_candidates_from_an_earlier_sample_are_not_dropped(tmp_path, monk
                                                                     "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"])
     ranked = {row["algorithm"] for row in found["ranking"]}
     assert ranked and not ranked & set(found["dropped"]) and set(found["failedLater"]) == ranked
+    monkeypatch.setattr("PAMI.agent._select.WHOLE", 500)     # so that samples are drawn
     agent, _ = _agent(tmp_path / "agent", autonomy="full", tuner=False)  # the tuner would take one sample
     result = agent.run(database=str(path), spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
     assert result.state == "COMPLETED", result.reason
@@ -943,7 +944,8 @@ def test_a_dataframe_is_written_to_the_experiment_folder(tmp_path, database, tem
         profile(frame)
 
 
-def test_an_ambiguous_database_is_profiled_as_temporal_for_a_temporal_family(tmp_path):
+def test_an_ambiguous_database_is_profiled_as_temporal_for_a_temporal_family(tmp_path, monkeypatch):
+    monkeypatch.setattr("PAMI.agent._select.WHOLE", 500)     # so that samples are drawn
     # three transactions per timestamp: the first column is distinct in a third of the lines, so the kind is
     # "transactional or temporal"; a temporal family reads it without the timestamps and samples it by a prefix
     rng = random.Random(5)
@@ -1224,6 +1226,7 @@ def test_the_first_sample_is_large_enough_for_the_smallest_count():
     assert _select.sampleSizes(growth, {"minSup": 50000}, 100000) == [5000, 20000]
     assert _select.sampleSizes(growth, {"minSup": 2}, 100000) == [50000]
     assert _select.sampleSizes(growth, {"minSup": 2}, 400) == []
+    assert _select.sampleSizes(growth, {"minSup": 2}, 10000) == [] and _select.sampleSizes(growth, {"minSup": 2}, 10001)
 
 
 def test_an_easier_task_is_tried_when_no_candidate_finishes(tmp_path, database, monkeypatch):
@@ -1242,3 +1245,38 @@ def test_an_easier_task_is_tried_when_no_candidate_finishes(tmp_path, database, 
     found = _select.select(database, profile(database), "frequentPattern", {"minSup": 0.5}, tmp_path, candidates=[growth])
     assert [row["algorithm"] for row in found["ranking"]] == [growth]
     assert tried == [0.5, max(1, round(0.875 * n)), max(1, round(0.96875 * n))]
+
+
+def test_a_small_database_is_mined_completely_and_slower_algorithms_remain_substitutes(tmp_path, monkeypatch):
+    from PAMI.agent import _select
+
+    path = tmp_path / "small.txt"
+    path.write_text("a\tb\nb\tc\n" * 1500)
+    fast, slow, limits = "PAMI.frequentPattern.basic.ECLAT.ECLAT", "PAMI.frequentPattern.basic.FPGrowth.FPGrowth", []
+    real = _fakeRun(lambda a, d: ("ok" if a == fast else "timeout", ["a"]))
+
+    def run(algorithm, database, parameters, output, sep, limit, memory):
+        limits.append((algorithm, database, parameters["minSup"], limit))
+        return real(algorithm, database, parameters, output)
+
+    monkeypatch.setattr(_select, "run", run)
+    found = _select.select(str(path), profile(str(path)), "frequentPattern", {"minSup": 300}, tmp_path,
+                           candidates=[fast, slow])
+    assert limits == [(fast, str(path), 300, _select.FIRST), (slow, str(path), 300, 3)]
+    assert [row["algorithm"] for row in found["ranking"]] == [fast]
+    assert found["slower"] == [slow] and slow in found["dropped"]
+    assert PAMIAgent._others(found, fast) == [slow]
+
+
+def test_the_algorithm_predicted_to_be_the_fastest_is_tried_first(tmp_path, database, monkeypatch):
+    from PAMI.extras.tuning import _forAgent
+    from PAMI.agent import registry
+
+    keep = ["PAMI.frequentPattern.basic.FPGrowth.FPGrowth", "PAMI.frequentPattern.basic.Apriori.Apriori"]
+    monkeypatch.setattr(_forAgent, "advise", lambda *a: {"reliable": True, "seconds": 1, "reason": "", "keep": keep,
+                                                         "known": [e["id"] for e in registry().values()]})
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
+    assert result.state == "COMPLETED", result.reason
+    trials = [e["arguments"]["algorithm"] for e in result.experiment.ledger.entries if e["action"] == "trial"]
+    assert trials[:2] == keep
