@@ -54,6 +54,7 @@ _READABLE = {
 AUTONOMY = ("semi", "full", "manual")
 TRY_SECONDS = 20                                   # of a run that only shows the model what a specification returns
 MAX_REPAIRS = 2                                    # other algorithms that are tried after a refuted result
+SHORT = 30                                             # seconds; for a task predicted to be shorter, one sample is enough
 BACKENDS = ("cpu", "cuda", "spark")
 
 
@@ -102,6 +103,9 @@ class Policy:
     confirm : bool
         Whether the user is shown, before the mining, how a request in natural language was understood, in everyday words
         and with patterns of the database, and can correct it. Nobody is asked in the mode ``'full'``.
+    tuner : bool
+        Whether the knowledge of earlier runs (:mod:`PAMI.extras.tuning`) spares trials of algorithms that are predicted
+        to be slow. It does not change the patterns. False measures every algorithm on samples.
 
     Raises
     ------
@@ -124,6 +128,7 @@ class Policy:
     certifySeconds: float = 60
     explore: bool = True
     confirm: bool = True
+    tuner: bool = True
 
     def __post_init__(self):
         # a NumPy number (numpy.int64(300), numpy.float64(60.0)) stands for the Python int or float
@@ -1261,6 +1266,38 @@ class PAMIAgent:
             experiment.ledger.record("discovery", "excluded", {"parameters": parameters}, excluded)
         return usable, excluded
 
+    def _tuned(self, experiment, candidates, database, profileOf, family, output, parameters, separator):
+        """The candidates worth a trial according to :class:`PAMI.extras.tuning.Tuner`, and whether the task is short.
+
+        The tuner has learned from runs on synthetic databases, and from the earlier runs of the user. It only saves
+        trials: it cannot add an algorithm, and it leaves at least two, so that two implementations are still compared.
+        All candidates are kept if it does not know the task. For a short task, trials on one sample are enough, since
+        more of them would take longer than they save.
+        """
+        kinds = {"transactional", "temporal", "utility", "uncertain", "fuzzy"}
+        if not self.policy.tuner or len(candidates) < 3 or profileOf["kind"] not in kinds:
+            return candidates, False
+        from PAMI.extras.tuning import _forAgent
+
+        try:
+            advice = _forAgent.advise(database, family, output, parameters, separator, self.folder,
+                                      self.policy.maxMemoryMB)
+        except (ValueError, KeyError, OSError) as error:   # a file that the tuner cannot read is measured as before
+            advice = {"reliable": False, "reason": f"{type(error).__name__}: {error}", "keep": [], "seconds": None}
+        kept = [entry for entry in candidates if entry["id"] in advice["keep"]]
+        unknown = [entry for entry in candidates if entry["id"] not in advice.get("known", [])]
+        used = len(kept) >= 2
+        experiment.ledger.record("optimizer", "tuner", {"parameters": parameters}, dict(
+            advice, used=used, left=[entry["id"] for entry in (kept + unknown if used else candidates)]))
+        short = bool(used and advice["seconds"] <= SHORT)
+        return (kept + unknown if used else candidates), short
+
+    def _learned(self, experiment, algorithm, parameters, result):
+        """Keep the runtime of the full run in the folder of the experiment, from which the tuner learns later."""
+        from PAMI.extras.tuning import _forAgent
+
+        _forAgent.remember(experiment, algorithm, parameters, result, self.policy.maxSeconds)
+
     def _prepared(self, experiment, table, target, options):
         """Turn a raw table into ``database.txt`` in the experiment folder, every step after an approval.
 
@@ -1578,10 +1615,13 @@ class PAMIAgent:
             if not candidates:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", "no candidate algorithm accepts the advised "
                                   "parameters: " + _excludedReasons(excluded), spec=spec)
-        # plan: trials on samples
+        # plan: trials on samples, of the algorithms that earlier runs do not show to be slow
+        candidates, short = self._tuned(experiment, candidates, database, profileOf, family, output, parameters,
+                                        separator)
         selection = _select.select(database, profileOf, family, parameters, workDir, output, self.policy.backends,
                                    timeout=self.policy.trialSeconds, memoryLimitMB=self.policy.maxMemoryMB,
-                                   record=record, candidates=[entry["id"] for entry in candidates])
+                                   record=record, candidates=[entry["id"] for entry in candidates],
+                                   levels=1 if short else 3)
         selectionEntry = experiment.ledger.record("optimizer", "selection", {"parameters": parameters},
                                                   {k: selection.get(k) for k in ("ranking", "front", "dropped",
                                                                                  "failedLater", "consistency",
@@ -1667,6 +1707,8 @@ class PAMIAgent:
                 met = _goal.judge(goal, number) == "met"
                 outcome = {"goal": goal, "met": met, "rounds": [{"parameters": parameters, "patterns": number}],
                            "why": "the goal is met" if met else "every threshold was given, so that none was changed"}
+        if result["status"] in ("ok", "timeout", "memory"):
+            self._learned(experiment, chosen, parameters, result)
         if outcome:
             goalEntry = experiment.ledger.record("evaluator", "goal", {"goal": goal}, outcome)
         if result["status"] != "ok":

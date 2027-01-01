@@ -36,7 +36,7 @@ from PAMI.extras.tuning.experiments import FEATURES, Description, label
 KNOWLEDGE = Path(__file__).with_name("knowledge.json")
 KINDS = {"highUtilityPattern": "utility", "uncertainFrequentPattern": "uncertain", "fuzzyFrequentPattern": "fuzzy",
          "periodicFrequentPattern": "temporal", "partialPeriodicPattern": "temporal"}
-TREES, LEAF, PENALTY = 60, 3, 3.0                          # a failed run counts as PENALTY times its time limit
+TREES, LEAF, PENALTY = 60, 5, 3.0                          # a failed run counts as PENALTY times its time limit
 
 
 def _grow(x, y, rng):
@@ -167,8 +167,8 @@ class Tuner:
         ranking.sort(key=lambda r: (over(r), r["seconds"]))
         outside = self.outside(family, output, features)
         first, last = ranking[0], ranking[-1]
-        reason = (f"{label(first['algorithm'], first['options'])} is predicted to need about {first['seconds']:.2g} s, and "
-                  f"{label(last['algorithm'], last['options'])} about {last['seconds']:.2g} s.")
+        reason = (f"{label(first['algorithm'], first['options'])} is predicted to need about {first['seconds']:.2g} s, "
+                  f"and {label(last['algorithm'], last['options'])} about {last['seconds']:.2g} s.")
         if outside:
             reason += (f" The prediction is not reliable, because this task is unlike the known ones in "
                        f"{', '.join(outside)}; compare the algorithms on a sample.")

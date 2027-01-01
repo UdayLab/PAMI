@@ -16,7 +16,7 @@ Selection (the Algorithm Discovery and Optimization agents):
    is so large that the smallest count is at least 10 in it; a trial is stopped after FIRST seconds, or after four
    times the runtime of the fastest candidate so far (at least 5 seconds); if no candidate finishes on the first
    sample, for example because its beginning is denser than the rest, the minimum thresholds of the trials are raised,
-   at most EASIER times, so that the candidates are compared on an easier task instead of not at all; the samples hold
+   in at most two steps, so that the candidates are compared on an easier task instead of not at all; the samples hold
    at most half the database, since the full run follows anyway, except for a database of at most 500 transactions,
    which is itself the only sample;
 4. the result is the ranking at the last fidelity at which at least one candidate finished, and its Pareto front of
@@ -164,12 +164,12 @@ def _outcome(candidates, trials, dropped, rankings, results, fraction, disagreem
 
 
 def select(database, profile, family, parameters, folder, output="all", backends=("cpu",), fractions=None,
-           timeout=60, memoryLimitMB=4096, record=None, candidates=None):
+           timeout=60, memoryLimitMB=4096, record=None, candidates=None, levels=3):
     """Choose an algorithm for the task; returns the candidates, every trial, the ranking and its Pareto front.
 
     ``record(action, arguments, result)`` is called for every trial, to put it in the ledger. ``candidates`` (a list
     of registry ids) replaces the compatible algorithms of the registry, for example after the orchestrator has left
-    out those whose parameters do not match.
+    out those whose parameters do not match. ``levels`` is the largest number of samples.
 
     ``disagreement`` is None when the candidates of the returned ranking return the same patterns; otherwise it is
     the list of the groups of candidates (lists of ids) that agree with each other, the candidates of the ranking
@@ -186,7 +186,7 @@ def select(database, profile, family, parameters, folder, output="all", backends
                 "message": f"no available algorithm returns {output} patterns of {family} on {', '.join(backends)}"}
     n = profile["transactions"]
     if fractions is None:                                  # a small database is its own (only) sample
-        fractions = [size / n for size in sampleSizes(candidates, parameters, n)] or [1.0]
+        fractions = [size / n for size in sampleSizes(candidates, parameters, n, levels=levels)] or [1.0]
     samples = sample(database, folder, [f for f in fractions if f < 1], profile) if any(f < 1 for f in fractions) \
         else {}
     samples[1.0] = str(database)
@@ -216,7 +216,7 @@ def select(database, profile, family, parameters, folder, output="all", backends
             slow = [a for a, r in zip(alive, trials[-len(alive):]) if r["status"] in ("timeout", "memory")]
             if results or best or not slow or easier == EASIER:
                 break
-            alive, easier = slow, easier + 1               # an error is not cured by an easier task
+            alive, easier = slow, easier + 2               # an error is not cured by an easier task
             dropped.update({a: why for a, why in failed.items() if a not in slow})
         dropped.update(failed)
         # agreement: drop the algorithms whose patterns differ from those of a strict majority

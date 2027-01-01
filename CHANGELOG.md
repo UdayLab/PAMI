@@ -3,6 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **A tuner that has learned which algorithm is fast.** `PAMI.extras.tuning` creates synthetic databases, runs the algorithms on them at many thresholds and options, and learns to predict the runtime, the memory and the number of patterns for a new database. The knowledge of 900 runs is included, and your own runs improve it on your computer. `PAMI.agent` uses it to choose up to three algorithms, between which short trials decide; `Policy(tuner=False)` tries all as before. It never changes the patterns.
   - **The agent compares algorithms on useful samples.** Thresholds given as numbers, such as `minSup=300`, were not adapted to the size of the sample, so the trials of `PAMI.agent` mostly measured the start of the algorithms. They are now the same share of the sample as of the database. The first sample is large enough for the thresholds, and a trial that takes much longer than the fastest is stopped. This changes which algorithm the agent chooses, not the patterns.
   - **Miners and checker, after an audit of all algorithms.**
     - HMiner and HDSHUIM lost patterns that hold two items with the same number, such as `2` and `02`.
