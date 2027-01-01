@@ -3,6 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **The agent compares algorithms on useful samples.** Thresholds given as numbers, such as `minSup=300`, were not adapted to the size of the sample, so the trials of `PAMI.agent` mostly measured the start of the algorithms. They are now the same share of the sample as of the database. The first sample is large enough for the thresholds, and a trial that takes much longer than the fastest is stopped. This changes which algorithm the agent chooses, not the patterns.
   - **Miners and checker, after an audit of all algorithms.**
     - HMiner and HDSHUIM lost patterns that hold two items with the same number, such as `2` and `02`.
     - VBFTMine, WFIM and ADFPGrowth read a proportion that was computed from a support, such as `7/30`, as this support.
