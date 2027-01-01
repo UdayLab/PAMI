@@ -41,12 +41,16 @@ class TooLarge(RuntimeError):
 class Verdict:
     """The measures of a pattern, whether it satisfies the conditions (``ok``), whether a larger pattern may satisfy
     them (``grow``), and whether that it satisfies them depends on rounding errors or on a tie (``border``). A pattern
-    that clearly violates one condition is not a border case, whatever the other conditions say."""
+    that clearly violates one condition is not a border case, whatever the other conditions say.
 
-    __slots__ = ("values", "ok", "grow", "_border")
+    ``follow`` is the weaker form of ``grow`` for conditions that are only *conditionally* anti-monotone: whether a
+    pattern may satisfy them that is larger by items which follow in the order of :func:`PAMI.agent._certify.ordered`.
+    """
+
+    __slots__ = ("values", "ok", "grow", "follow", "_border")
 
     def __init__(self):
-        self.values, self.ok, self.grow, self._border = [], True, True, False
+        self.values, self.ok, self.grow, self.follow, self._border = [], True, True, True, False
 
     @property
     def border(self):
@@ -56,9 +60,10 @@ class Verdict:
     def border(self, border):
         self._border = border
 
-    def atLeast(self, value, bound, prune=True, tie=False):
+    def atLeast(self, value, bound, prune=True, tie=False, ordered=False):
         """Require ``value >= bound``; with ``prune``, no larger pattern can satisfy it if this one does not. A
-        ``tie`` (the last value of a top-k result) makes equality a border case."""
+        ``tie`` (the last value of a top-k result) makes equality a border case. With ``ordered``, the condition is
+        conditionally anti-monotone: no pattern larger by items that follow in the order of the family satisfies it."""
         ratio = isinstance(value, Fraction)              # of two counts: exact, against the decimal number of the user
         if ratio and not isinstance(bound, Fraction) and float(value) == bound:
             bound = value                                # a threshold computed as 2 / 3 stands for this ratio
@@ -68,19 +73,20 @@ class Verdict:
         if ratio or isinstance(value, int) and float(bound).is_integer():                 # exact
             self._border = self._border or tie and not margin
             if margin < 0:
-                self.reject(prune)
+                self.reject(prune, ordered)
         elif abs(margin) <= EPSILON * (abs(bound) or 1e-3):                     # a leverage of 0 is computed as -1e-17
             self._border = True
         elif margin < 0:
-            self.reject(prune)
+            self.reject(prune, ordered)
 
     def atMost(self, value, bound, prune=True, tie=False):
         """Require ``value <= bound``; see :meth:`atLeast`."""
         self.atLeast(-value, -bound, prune, tie)
 
-    def reject(self, prune=True):
+    def reject(self, prune=True, ordered=False):
         self.ok = False
         self.grow = self.grow and not prune
+        self.follow = self.follow and not (prune or ordered)
 
 
 # ---- reading a database
@@ -262,13 +268,13 @@ def _relative(m, items, rows, v):
     _frequent(m, items, rows, v)
     ratio = Fraction(len(rows), min(m.support(item) for item in items))
     v.values.append(float(ratio))
-    v.atLeast(ratio, m.t["minRS"], prune=False)
+    v.atLeast(ratio, m.t["minRS"], prune=False, ordered=True)
 
 
 def _multipleSupports(m, items, rows, v):
     v.values.append(len(rows))
     v.atLeast(len(rows), min(m.MIS.values()))
-    v.atLeast(len(rows), min(m.MIS[item] for item in items), prune=False)
+    v.atLeast(len(rows), min(m.MIS[item] for item in items), prune=False, ordered=True)
 
 
 def _tolerant(m, items, rows, v):
@@ -340,7 +346,7 @@ def _relativePeriodic(m, items, rows, v):
     least = min(m.support(item) for item in items) - 1
     ratio = Fraction(1) if len(items) == 1 else Fraction(v.values[0], least) if least else Fraction(0)
     v.values += [1, len(rows)] if len(items) == 1 else [float(ratio)]
-    v.atLeast(ratio, m.t["relativePS"], prune=False)
+    v.atLeast(ratio, m.t["relativePS"], prune=False, ordered=True)
 
 
 def _partialPeriodicFrequent(m, items, rows, v):

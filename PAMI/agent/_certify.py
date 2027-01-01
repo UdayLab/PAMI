@@ -18,10 +18,25 @@ given up if it does not save as many scans as it makes among the first ones, as 
 *Partial certificates.* When the time is over, the checker names the first items whose subtrees it has finished. For
 these, the statement is as strong as a full certificate.
 
-A bound that leaves out a subtree must be valid. The checker uses three kinds: a condition that
-:mod:`PAMI.agent._definitions` marks as pruning; a lower bound of the support that the thresholds imply; and, for
+A bound that leaves out a subtree must be valid. The checker uses four kinds: a condition that
+:mod:`PAMI.agent._definitions` marks as pruning; a lower bound of the support that the thresholds imply; for
 utilities and weights that are not negative, the utility of a pattern plus that of the items that follow it (the
-remaining utility).
+remaining utility); and a condition that is anti-monotone for the order of the items.
+
+*Conditional anti-monotone property* (also: conditional or sorted downward closure property). Some conditions can hold
+for a pattern although they fail for a subset, but not if they fail for a *prefix* of the pattern in a suitable order of
+the items. Since a subtree holds only patterns whose prefix is its root, this is sufficient to leave it out. For itemsets,
+these are the convertible anti-monotone constraints of Pei, Han and Lakshmanan (doi:10.1023/B:DAMI.0000023674.74932.4c);
+for sequences, Pei, Han and Wang call the property prefix anti-monotonic (doi:10.1007/s10844-006-0006-z).
+
+- *Relative support*, ``sup(X) / min(sup(i))``, and the relative periodic support, with the items in ascending order of
+  their support. The first item of a pattern has the smallest support, so that an item that follows leaves the
+  denominator as it is, while the numerator cannot grow.
+- *Multiple minimum supports*, ``sup(X) >= min(MIS(i))``, in ascending order of the MIS values. The first item
+  determines the threshold of the whole subtree.
+
+The weighted support would also qualify, in descending order of the weights. It is not used, because frequent items then
+come early and the larger scans cost more than the cuts save.
 """
 
 import time
@@ -76,6 +91,13 @@ def leastSupport(model):
     return max(1, int(np.ceil(least - EPSILON)))
 
 
+def ordered(model, columns):
+    """The items in the order of the walk, for which the conditions marked ``ordered`` are anti-monotone. Otherwise,
+    and among equals, rare items come first: the covers, and with them the scans, stay small."""
+    least = model.MIS if model.condition.__name__ == "_multipleSupports" else {}
+    return sorted(columns, key=lambda item: (least.get(item, 0), len(columns[item]), item))
+
+
 def covers(entry):
     """Whether the checker covers the family of a registry entry."""
     return entry["family"] not in definitions._OTHERS and definitions._key(entry) in definitions.ITEMSETS and \
@@ -107,8 +129,7 @@ class Checker:
             raise Unsupported("the periods start at time 0, so that the checker needs timestamps that are not negative")
         if self.how == "product" and any(value > 1 for column in columns.values() for value in column.values()):
             raise Unsupported("the bounds of the checker need probabilities of at most 1")
-        # rare items first: the covers, and with them the scans, stay small
-        self.items = sorted(columns, key=lambda item: (len(columns[item]), item))
+        self.items = ordered(model, columns)
         sizes = [len(columns[item]) for item in self.items]
         rows = np.fromiter((row for item in self.items for row in columns[item]), np.int64, sum(sizes))
         codes = np.repeat(np.arange(len(self.items)), sizes)
@@ -264,7 +285,7 @@ class Checker:
                 self.reached += 1
                 if verdict.ok:
                     visit(pattern, verdict)
-                if verdict.grow or self.how == "sum":             # the bound of the scan is valid for the subtree
+                if verdict.follow or self.how == "sum":           # the bound of the scan is valid for the subtree
                     children.append((pattern, cover, code, value))
             for pattern, cover, code, value in children:
                 if code + 1 < len(self.items):
