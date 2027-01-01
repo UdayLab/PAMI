@@ -342,3 +342,67 @@ def testKeysJoinedByTabsAreAccepted(tmp_path):
     assert check["status"] == "certified"
     check = _certify.certifyResult({"a": 2, "b": 2, "b\ta": 2, "a\tb": 2}, name, str(path), {"minSup": 2})
     assert check["status"] == "refuted"
+
+
+SORTED = {
+    "relativeFrequentPattern.basic.RSFPGrowth.RSFPGrowth": {"minSup": (1, 3), "minRS": (0.2, 1.0)},
+    "multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowth.CFPGrowth": {"MIS": None},
+    "partialPeriodicPattern.basic.GThreePGrowth.GThreePGrowth":
+        {"minPS": (1, 3), "maxPer": (1, 6), "relativePS": (0.2, 1.0)}}
+
+
+def _sortedModel(tmp_path, algorithm, seed):
+    """A random database with items of very different supports, and the thresholds of a family."""
+    entry, draw, lines, stamp = registry()["PAMI." + algorithm], random.Random(seed), [], 0
+    rates = {item: draw.choice([0.1, 0.3, 0.6, 0.9]) for item in "abcdefg"}
+    for _ in range(draw.randint(1, 24)):
+        items = [item for item in "abcdefg" if draw.random() < rates[item]] or [draw.choice("abcdefg")]
+        stamp += draw.randint(1, 3)
+        line = "\t".join(items)
+        if "periodic" in algorithm.lower():
+            line = f"{stamp}\t{line}"
+        lines.append(line)
+    path, parameters = tmp_path / f"{seed}.txt", {}
+    path.write_text("\n".join(lines) + "\n")
+    for name, limits in SORTED[algorithm].items():
+        if limits is None:
+            second = tmp_path / f"{seed}.{name}"
+            second.write_text("".join(f"{item}\t{draw.randint(1, 9)}\n"
+                                      for item in "abcdefg"))
+            parameters[name] = str(second)
+        else:
+            parameters[name] = draw.randint(*limits) if isinstance(limits[0], int) else round(draw.uniform(*limits), 1)
+    return _definitions.model(entry, *_definitions.read(entry, path), parameters)
+
+
+@pytest.mark.parametrize("algorithm", SORTED)
+def testConditionalAntiMonotoneCutsLoseNoPattern(tmp_path, algorithm, monkeypatch):
+    saved = several = 0
+    for seed in range(150):
+        model = _sortedModel(tmp_path, algorithm, seed)
+        expected, border = model.enumerate(10 ** 7, float("inf"))            # does not use the order
+        result = _certify.certify(expected, model)
+        assert result["status"] == "certified", (seed, model.t, result)
+        assert set(result["answer"]) - border == set(expected) - border
+        several += len(expected) > 3
+        with monkeypatch.context() as patch:                                 # the same walk without the new cuts
+            patch.setattr(_definitions.Verdict, "follow", property(lambda v: v.grow, lambda v, value: None))
+            plain = _certify.certify(expected, model)
+        assert plain["answer"] == result["answer"] and plain["reached"] >= result["reached"]
+        saved += plain["reached"] - result["reached"]
+    assert saved > 100 and several > 20
+
+
+def testTheOrderOfTheItemsIsNecessary(tmp_path, monkeypatch):
+    # sup(a) = 10, sup(b) = 8, sup(c) = 2, sup(ab) = 4, sup(abc) = 2: the relative support is 4 / 8 for ab, but 2 / 2
+    # for abc. It is not anti-monotone, and a walk by descending support would lose abc.
+    path = tmp_path / "d.txt"
+    path.write_text("a\tb\tc\n" * 2 + "a\tb\n" * 2 + "a\n" * 6 + "b\n" * 4)
+    entry = registry()["PAMI.relativeFrequentPattern.basic.RSFPGrowth.RSFPGrowth"]
+    model = _definitions.model(entry, *_definitions.read(entry, path), {"minSup": 2, "minRS": 0.6})
+    expected, _ = model.enumerate(1000, float("inf"))
+    assert ("a", "b") not in expected and expected["a", "b", "c"] == [2, 1.0]
+    result = _certify.certify(expected, model)
+    assert result["status"] == "certified" and result["order"] == ["c", "b", "a"]
+    monkeypatch.setattr(_certify, "ordered", lambda model, columns: ["a", "b", "c"])
+    assert ("a", "b", "c") in _certify.certify(expected, model)["extra"]
