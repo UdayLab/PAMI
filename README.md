@@ -1,6 +1,6 @@
 <div align="center">
 
-![PAMI Agent-AI: From Data to Discovery. A robot genie in a magician's dress with the letters KDD holds the wand PAMI and asks a data scientist beside a database: What's your wish? 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Four steps: plan, approve, mine, explain.](images/newBanner_v2.png)
+![PAMI Agent-AI: Pattern Mining and Knowledge Discovery. A robot genie in a magician's dress with the letters KDD asks: What's your wish? A scientist at a laptop answers: Find valuable patterns. The wand of the genie points at a database named Big Data, in which the pattern beer, diapers lights up. 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Five steps: intent understanding, data preparation, algorithm orchestration, pattern mining and validation, explanation and knowledge discovery.](images/newBanner_v4.png)
 
 [![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest)
 
