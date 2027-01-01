@@ -49,8 +49,7 @@ def facts(result, patterns, knowledge):
     known, found = result.getPatterns(), []
     whole = _explain.factsOf(result)
     for number, (items, values) in enumerate(patterns, 1):
-        measures = names if len(names) == len(values) else ["Support"] if len(values) == 1 else [
-            f"Measure {index}" for index in range(1, len(values) + 1)]
+        measures = names if len(names) == len(values) else [f"Measure {index}" for index in range(1, len(values) + 1)]
         fact = {"number": number, "items": list(items), "measures": dict(zip(measures, values))}
         alone = [known.get((item,), [None])[0] for item in items]
         # the first measure is a support only for some families; its name tells
@@ -180,7 +179,7 @@ def explanationText(found, knowledge=None):
     """The explanations as Markdown, with the facts, the basis and the citations of each."""
     lines = []
     for fact in found:
-        measures = ", ".join(f"{name} {value:g}" if isinstance(value, (int, float)) else f"{name} {value}"
+        measures = ", ".join(f"{name} {value:g}" if isinstance(value, float) else f"{name} {value}"
                              for name, value in fact["measures"].items())
         lines += [f"### {fact['number']}. {', '.join(fact['items'])}", "", f"Computed by PAMI: {measures}"
                   + (f"; {fact['timesMoreThanIndependent']:g} times as often together as by chance"

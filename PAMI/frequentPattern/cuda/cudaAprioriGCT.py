@@ -369,10 +369,10 @@ class cudaAprioriGCT(_ab._frequentPatterns):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
         self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
+        with open(self._oFile, 'w+', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():
                 if type(x) == tuple:
                     pattern = ""

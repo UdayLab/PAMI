@@ -447,7 +447,7 @@ class cuMFFIMiner(_ab._fuzzyFrequentPatterns):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
         self._oFile = outFile
         with open(outFile, 'w', encoding='utf-8') as writer:

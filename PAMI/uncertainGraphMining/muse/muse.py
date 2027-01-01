@@ -446,7 +446,7 @@ class Muse(_ab._MUSE):
         vMap = None
         gId = None
         pairs = set()
-        with open(path, 'r') as f:
+        with open(path, 'r', encoding='utf-8-sig') as f:
             for number, line in enumerate(f, 1):
                 items = line.split()
                 if not items:
@@ -774,7 +774,7 @@ class Muse(_ab._MUSE):
             Name of the output file.
         """
         text = self.getFrequentSubgraphs()
-        with open(outFile, 'w') as f:
+        with open(outFile, 'w', encoding='utf-8') as f:
             f.write(text + "\n" if text else "")
 
 

@@ -69,7 +69,7 @@ class TestGSpan(unittest.TestCase):
             gspan.save(self.output_file)
 
         # Ensure save method writes data to the output file
-        mock_file.assert_called_with(self.output_file, 'w')
+        mock_file.assert_called_with(self.output_file, 'w', encoding='utf-8')
 
     def test_get_memory_uss(self):
         gspan = GSpan(iFile=self.input_file, minSup=0.3)

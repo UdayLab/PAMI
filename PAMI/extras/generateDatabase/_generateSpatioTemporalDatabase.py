@@ -130,7 +130,7 @@ class spatioTemporalDatabaseGenerator:
             self.outFileName = outFileName
 
         file = open(
-            self.outFileName, "w")
+            self.outFileName, "w", encoding='utf-8')
 
         for i in range(len(self.timeStampList)):
             file.write(

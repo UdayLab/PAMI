@@ -153,7 +153,7 @@ class generateUtilityTemporal:
         None
         """
         if utilityType == "utility":
-            with open(outputFile, 'w') as f:
+            with open(outputFile, 'w', encoding='utf-8') as f:
                 for tid, (transaction, exUtils) in enumerate(zip(self.__transactions, self.__externalUtility), start=1):
                     f.write(f"{tid}{sep}{sep.join(map(str, transaction))}:")
                     utilityValues = [
@@ -162,12 +162,12 @@ class generateUtilityTemporal:
                         f"{sum(utilityValues)}:{sep.join(map(str, utilityValues))}\n")
 
         elif utilityType == "internal":
-            with open(outputFile, "w") as f:
+            with open(outputFile, "w", encoding='utf-8') as f:
                 for item, utility in zip(self.__internalUtility["items"], self.__internalUtility["utilityValues"]):
                     f.write(f"{item}{sep}{utility}\n")
 
         elif utilityType == "external":
-            with open(outputFile, "w") as f:
+            with open(outputFile, "w", encoding='utf-8') as f:
                 for transaction, exUtils in zip(self.__transactions, self.__externalUtility):
                     # the quantity of an item is the one drawn for it, whatever its position in the transaction
                     quantities = dict(zip(transaction, exUtils))

@@ -255,11 +255,11 @@ class generateTemporal:
 
         if filename is None:
             filename = self.outputFile
-        with open(filename, 'w') as f:
+        with open(filename, 'w', encoding='utf-8') as f:
             for row in self.df.iterrows():
                 # f.write(str(row[1]['TS']) + sep + row[1]['Transactions'] + '\n')
                 if row[1]['Transactions'] is not None:
-                    f.write(str(row[1]['TS']) + sep + row[1]['Transactions'] + '\n')
+                    f.write(str(row[1]['TS']) + sep + row[1]['Transactions'].replace(self.sep, sep) + '\n')
                 else:
                     f.write(str(row[1]['TS']) + sep + '\n')
 

@@ -128,14 +128,14 @@ class TransactionalDatabase:
                 for line in _data:
                     numberOfTransaction += 1
                     line.strip()
-                    line = line.decode("utf-8")
+                    line = line.decode('utf-8-sig')
                     temp = [i.rstrip() for i in line.split(self.sep)]
                     temp = [x for x in temp if x]
                     if temp:
                         self.database[numberOfTransaction] = temp
             else:
                 try:
-                    with open(self.inputFile, 'r', encoding='utf-8') as f:
+                    with open(self.inputFile, 'r', encoding='utf-8-sig') as f:
                         for line in f:
                             numberOfTransaction += 1
                             line.strip()
@@ -338,7 +338,7 @@ class TransactionalDatabase:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for key, value in data_.items():
                 f.write(f'{key}\t{value}\n')
                    

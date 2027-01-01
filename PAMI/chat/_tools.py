@@ -306,7 +306,7 @@ def _adviseMinSup(chat, dataset, algorithm, parameters=None):
     if "transactions" not in database:
         raise MiningError("the statistics of this kind of dataset do not allow an advice; ask the user for a value")
     with tempfile.TemporaryDirectory(dir=chat.folder) as folder:
-        advice = adviseMinSup(entry["id"], chat.folder / found["file"], database, folder, target=(20, 1000),
+        advice = adviseMinSup(entry["id"], _mining.databaseOf(chat, found, entry), database, folder, target=(20, 1000),
                               timeout=8, extra=arguments)
     kept = {key: advice.get(key) for key in ("minSup", "patterns", "sampleFraction", "probes")}
     if advice.get("error"):
@@ -319,8 +319,10 @@ def _recommendRun(chat, dataset, family, output="all", parameters=None):
     profile, kind = found["profile"], found["profile"]["kind"]
     if "transactions" not in profile:
         raise MiningError(f"{dataset} is read as {kind}; prepare it as a database first, or ask the user for the values")
-    entries = [entry for entry in _registry.compatible(family, output) if entry["database"] in ("geo", "rules") or kind.lower().endswith(
-        entry["database"].lower()) or entry["database"] == "transactional" and kind == "temporal"]
+    entries = [entry for entry in _registry.compatible(family, output) if entry["database"] in ("geo", "rules") or _mining.readable(entry, kind)]
+    if "(timestamps uncertain)" in kind:
+        raise MiningError(f"it is not certain whether the lines of {dataset} begin with timestamps; ask the user, who can set the kind of the "
+                          "dataset")
     if not entries:
         raise MiningError(f"PAMI has no algorithm for {output} patterns of {family} on a database of the kind {kind}; "
                           "list_algorithms shows what there is, and propose_preparation makes another kind from a table")
@@ -350,7 +352,7 @@ def _recommendRun(chat, dataset, family, output="all", parameters=None):
                 raise MiningError(f"{name} must be a dataset of this chat, such as D2")
             files[name], values[name] = values[name], str(chat.folder / other["file"])
     with tempfile.TemporaryDirectory(dir=chat.folder) as folder:
-        database = chat.folder / found["file"]
+        database = _mining.databaseOf(chat, found, first)
         length = next((row["value"] for row in (chat.data.get("stated") or {}).get("conditions", ()) if row["name"] == "minLength"), 1)
         advice = _advise.advise(first, database, profile, values, folder, minLength=length)
         if advice["open"]:

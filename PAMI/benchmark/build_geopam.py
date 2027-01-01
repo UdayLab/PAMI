@@ -45,7 +45,7 @@ TYPES = {  # pattern type: (database form, neighbours, maxPer, fuzzy, values)
 
 
 def head(path, n):
-    with open(path) as f:
+    with open(path, encoding='utf-8-sig') as f:
         return list(itertools.islice(f, n))
 
 
@@ -138,7 +138,7 @@ def main():
     ap.add_argument("--keep", type=float, default=0.25)
     ap.add_argument("--records", nargs="*", help="rebuild only these records and keep the other cases")
     a = ap.parse_args()
-    sources = json.load(open(a.sources))
+    sources = json.load(open(a.sources, encoding='utf-8-sig'))
     if a.records:
         sources = {k: v for k, v in sources.items() if k in a.records}
     reg = c.load_registry()

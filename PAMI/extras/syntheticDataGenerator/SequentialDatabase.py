@@ -157,7 +157,7 @@ class SequentialDatabase:
         -------
         None
         """
-        with open(filename, 'w') as f:
+        with open(filename, 'w', encoding='utf-8') as f:
             for seq in self._df['sequence']:
                 f.write(seq + '\n')
 

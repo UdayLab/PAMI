@@ -247,7 +247,7 @@ class TemporalDatabase:
         else:
             self.outputFile = "temporalDatabase.txt"
 
-        with open(self.outputFile, 'w') as writer:
+        with open(self.outputFile, 'w', encoding='utf-8') as writer:
             for line in self.db:
                 writer.write(self.sep.join(map(str, line)) + '\n')
 

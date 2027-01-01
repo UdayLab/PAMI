@@ -175,7 +175,7 @@ class generateTransactionalDatabase:
         None
         """
 
-        with open(filename, 'w') as f:
+        with open(filename, 'w', encoding='utf-8') as f:
             for line in self.db:
                 f.write(sep.join(map(str, line)) + '\n')
 

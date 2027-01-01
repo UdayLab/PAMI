@@ -582,7 +582,7 @@ class GPUEFIM(_TabularPatternMiner):
         outputFile : str or os.PathLike
             Name of the output file. Each line holds the items joined by a space, followed by ``#UTIL:`` and the value of the pattern.
         """
-        with open(outputFile, 'w') as file:
+        with open(outputFile, 'w', encoding='utf-8') as file:
             for key, value in self._patterns.items():
                 joined = "\t".join(key) + " #UTIL: " + str([int(value[0]), float(value[1])]) + "\n"
                 file.write(joined)
@@ -636,7 +636,7 @@ class GPUEFIM(_TabularPatternMiner):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
         self.savePatterns(outFile)
 

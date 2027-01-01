@@ -23,7 +23,7 @@ def generate_random_graph(n, m, max_label,f):
 
 
 def generate(path, transactions):
-    f=open(path,"w+")
+    f=open(path,"w+", encoding='utf-8')
     for t in range(transactions):
         f.write("t # {}\n".format(t))
         generate_random_graph(random.randint(10,20),random.randint(20,30),3,f)

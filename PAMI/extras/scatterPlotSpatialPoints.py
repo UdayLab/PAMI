@@ -83,10 +83,10 @@ class scatterPlotSpatialPoints:
 
         if isinstance(self._iFile, str):
             if self._iFile.startswith(('http:', 'https:')):
-                lines = [line.decode("utf-8") for line in _urlopen(self._iFile)]
+                lines = [line.decode('utf-8-sig') for line in _urlopen(self._iFile)]
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with open(self._iFile, 'r', encoding='utf-8-sig') as f:
                         lines = f.readlines()
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error

@@ -28,6 +28,8 @@ def applicable(entry):
 
     if form(entry) != "items" or entry["database"] not in ("transactional", "temporal", "geo") or "faultTolerant" in entry["family"]:
         return "it needs patterns that are sets of items, in a database without values"
+    if entry["output"] == "binary":
+        return "it needs a database that lists the items of every transaction, not a matrix of 0 and 1"
     return None
 
 

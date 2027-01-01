@@ -105,7 +105,7 @@ class TransactionDB2denseDF:
             if isinstance(self._iFile, str):
                 
                     try:
-                        with open(self._iFile, 'r', encoding='utf-8') as f:
+                        with open(self._iFile, 'r', encoding='utf-8-sig') as f:
                             for line in f:
                                 line.strip()
                                 temp = [i.rstrip() for i in line.split(self._sep)]

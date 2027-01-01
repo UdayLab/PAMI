@@ -87,7 +87,7 @@ def _raplDomains():
     for zone in sorted(_glob.glob(_os.path.join(_POWERCAP, 'intel-rapl:*'))):
         name = _os.path.basename(zone)
         try:
-            with open(_os.path.join(zone, 'name')) as f:
+            with open(_os.path.join(zone, 'name'), encoding='utf-8-sig') as f:
                 kind = f.read().strip()
         except OSError:
             continue
@@ -96,9 +96,9 @@ def _raplDomains():
         if kind == 'dram' or (name.count(':') == 1 and kind != 'psys'):
             counter = _os.path.join(zone, 'energy_uj')
             try:
-                with open(counter) as f:
+                with open(counter, encoding='utf-8-sig') as f:
                     int(f.read())
-                with open(_os.path.join(zone, 'max_energy_range_uj')) as f:
+                with open(_os.path.join(zone, 'max_energy_range_uj'), encoding='utf-8-sig') as f:
                     wrap = int(f.read())
             except (OSError, ValueError):
                 continue
@@ -112,7 +112,7 @@ def _readRapl():
     values = []
     for counter, _ in _settings.domains:
         try:
-            with open(counter) as f:
+            with open(counter, encoding='utf-8-sig') as f:
                 values.append(int(f.read()))
         except (OSError, ValueError):
             return None

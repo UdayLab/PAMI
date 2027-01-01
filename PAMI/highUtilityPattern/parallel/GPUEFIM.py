@@ -298,6 +298,7 @@ class GPUEFIM(_TabularPatternMiner):
         self._minUtil = minUtil
         self._sep = sep
         self._patterns = {}
+        self._runtime = self._memoryUSS = self._memoryRSS = 0.0
         self._rename = {}
 
 
@@ -521,9 +522,9 @@ class GPUEFIM(_TabularPatternMiner):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
-        with open(outFile, 'w') as f:
+        with open(outFile, 'w', encoding='utf-8') as f:
             for key, value in self._patterns.items():
                 joined = "\t".join(key) + " #UTIL: " + str(value) + "\n"
                 f.write(joined)

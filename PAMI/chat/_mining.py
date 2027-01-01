@@ -8,7 +8,6 @@ independent definition of the patterns, the result is checked against it.
 import csv
 import io
 import json
-import os
 import re
 import shutil
 import threading
@@ -17,7 +16,8 @@ from collections import OrderedDict
 from PAMI import _databaseIO, constraints
 from PAMI._families import DATABASES, FAMILIES
 from PAMI.agent import _definitions, _domain, _execute, _explain, _prepare, _report, _search, _significance, _stability, _validate
-from PAMI.agent._profile import ProfileError, profile
+from PAMI.agent._agent import _READABLE
+from PAMI.agent._profile import ProfileError, profile, readsNoTimestamps as _readsNoTimestamps, withoutTimestamps as _withoutTimestamps
 from PAMI.agent._registry import registry
 from PAMI.agent._state import sha256
 from PAMI.chat import _request
@@ -75,6 +75,7 @@ def addDataset(chat, name, source, size, limit):
                 file.write(block)
                 left -= len(block)
         dataset = {"id": identifier, "name": name, "file": path.name, "kind": None, "sep": None, "added": now()}
+        _requireUtf8(path, name)
         if _table(chat, dataset) is not None:
             dataset["kind"] = "table"
         _profile(chat, dataset)
@@ -89,20 +90,65 @@ def addDataset(chat, name, source, size, limit):
     return dataset
 
 
-def _convert(chat, dataset, path):
+def _requireUtf8(path, name):
+    """Every algorithm reads UTF-8; another encoding would fail in every run, or change the names of the items."""
+    if _databaseIO.getFileFormat(str(path)) not in _TEXT:
+        return
+    try:
+        with open(path, encoding="utf-8") as file:
+            while file.read(2 ** 20):
+                pass
+    except UnicodeDecodeError:
+        raise MiningError(f"the file {name} is not stored in UTF-8. Save it again with the encoding UTF-8 (in Excel: CSV UTF-8)") from None
+
+
+def _toText(path, target):
     """Write a file in another format than text, such as Excel or Parquet, as PAMI's text format."""
+    with _databaseIO.openDatabase(str(path), "\t") as lines, open(target, "w", encoding="utf-8") as file:
+        for line in lines:
+            line = line.decode("utf-8") if isinstance(line, bytes) else line
+            file.write(line if line.endswith("\n") else line + "\n")
+
+
+def _convert(chat, dataset, path):
     if _databaseIO.getFileFormat(str(path)) in _TEXT:
         return
     target = path.with_suffix(".txt")
     try:
-        with _databaseIO.openDatabase(str(path), "\t") as lines, open(target, "w", encoding="utf-8") as file:
-            for line in lines:
-                line = line.decode("utf-8") if isinstance(line, bytes) else line
-                file.write(line if line.endswith("\n") else line + "\n")
+        _toText(path, target)
     except Exception as error:                                         # each format raises errors of its own package
         raise MiningError(f"the file {dataset['name']} cannot be read: {error}",
                           f"the file {dataset['name']} cannot be read") from None
     dataset["file"] = target.name
+
+
+def asRead(path, item, sep, target):
+    """The path of a file of a record (:mod:`PAMI.chat._record`) as its run has read it: ``path``, or a new file ``target``."""
+    if item.get("convertedToText"):
+        _toText(path, target)
+        path, target = target, f"items_{target}"
+    if item.get("withoutTimestamps"):
+        _withoutTimestamps(path, target, sep)
+        path = target
+    return str(path)
+
+
+def databaseOf(chat, dataset, entry):
+    """The file of a dataset as an algorithm reads it: without the timestamps if the algorithm would take them for items."""
+    path, sep = chat.folder / dataset["file"], dataset["profile"].get("separator") or "\t"
+    if not _readsNoTimestamps(entry, dataset["profile"]["kind"]):
+        return path
+    target = chat.folder / f"{dataset['id']}.items{''.join(format(ord(sign), 'x') for sign in sep)}.txt"
+    if not target.exists():
+        part = target.with_name(f"{target.name}.{threading.get_ident()}")
+        _withoutTimestamps(path, part, sep)
+        part.replace(target)
+    return target
+
+
+def readable(entry, kind):
+    """Whether an algorithm can read a database of this kind; its timestamps are left out if it knows none."""
+    return kind in _READABLE.get(entry["database"], {entry["database"]}) or _readsNoTimestamps(entry, kind)
 
 
 def _table(chat, dataset, force=False, options=None):
@@ -133,7 +179,7 @@ def _profile(chat, dataset):
     _convert(chat, dataset, path)
     path = chat.folder / dataset["file"]
     if dataset["kind"] in ("auxiliary", "sequence"):                  # not in a format that the profile describes
-        with open(path, errors="replace") as file:
+        with open(path, errors="replace", encoding='utf-8-sig') as file:
             lines = sum(1 for line in file if line.strip())
         dataset["profile"] = {"kind": dataset["kind"], "lines": lines, "separator": dataset["sep"] or "\t"}
         return
@@ -364,7 +410,7 @@ def preview(chat, dataset, lines=12):
     if dataset["profile"]["kind"] == "table" and _databaseIO.getFileFormat(dataset["file"]) not in _TEXT:
         table = _table(chat, dataset)
         return ["\t".join(row)[:300] for row in [table.columns, *table.rows[:lines - 1]]]
-    with open(chat.folder / dataset["file"], errors="replace") as file:
+    with open(chat.folder / dataset["file"], errors="replace", encoding='utf-8-sig') as file:
         return [line.rstrip("\n")[:300] for _, line in zip(range(lines), file)]
 
 
@@ -481,7 +527,7 @@ def _checked(chat, dataset, entry, parameters):
         raise MiningError(f"{entry['name']} needs a {DATABASES[needed][0].lower()[:-1]}, but {dataset['id']} is read "
                           f"as {kind}; the user can change the kind of the dataset")
     try:
-        _execute.arguments(entry, chat.folder / dataset["file"], arguments, dataset["profile"]["separator"])
+        _execute.arguments(entry, databaseOf(chat, dataset, entry), arguments, dataset["profile"]["separator"])
     except (_execute.ExecutionError, constraints.InvalidParameterError) as error:
         raise MiningError(str(error).replace(str(chat.folder) + "/", "")) from None
     return parameters, arguments
@@ -516,6 +562,8 @@ def propose(chat, dataset, algorithm, parameters, reason="", seconds=DEFAULT_SEC
 
 def start(chat, run, parameters=None, seconds=None, memory=None):
     """Start a run that the user has approved, with the parameters and limits that the user sees."""
+    if _ending.is_set():
+        raise MiningError("PAMI is ending")
     with chat.lock:
         if any(other["status"] in ("running", "checking") for other in chat.data["runs"]):
             raise MiningError("another run of this chat has not ended yet")
@@ -554,8 +602,9 @@ _threads, _ending = set(), threading.Event()
 def stopAll(seconds=5):
     """Stop every run of this program and wait for the end of its processes, before the program itself ends."""
     _ending.set()
-    for thread in list(_threads):
-        thread.join(seconds)
+    for _ in range(2):                                                 # a study ends after the run that it waits for
+        for thread in list(_threads):
+            thread.join(seconds)
     _ending.clear()
 
 
@@ -567,7 +616,7 @@ def _execution(chat, run, dataset, entry, arguments):
 
 
 def _executed(chat, run, dataset, entry, arguments):
-    database, output = chat.folder / dataset["file"], chat.folder / f"{run['id']}.jsonl"
+    database, output = databaseOf(chat, dataset, entry), chat.folder / f"{run['id']}.jsonl"
     separator = dataset["profile"]["separator"]
     try:
         result = _execute.run(entry["id"], database, arguments, output, separator, run["seconds"], run["memoryMB"],
@@ -590,7 +639,7 @@ def _executed(chat, run, dataset, entry, arguments):
         finally:
             target.unlink(missing_ok=True)
     checkable = (_definitions.defined(entry) and result["status"] == "ok"
-                 and result["patterns"] <= _CHECKED_PATTERNS and dataset["profile"]["kind"] == entry["database"])
+                 and result["patterns"] <= _CHECKED_PATTERNS and readable(entry, dataset["profile"]["kind"]))
     if checkable:
         with chat.lock:
             run.update(outcome, status="checking")
@@ -708,7 +757,7 @@ def _read(chat, run):
     form = resolve(run["algorithm"])["database"]
     rows = []
     try:
-        with open(path) as file:
+        with open(path, encoding='utf-8-sig') as file:
             for number, line in enumerate(file, 1):
                 record = json.loads(line)
                 parts = record["items"]
@@ -721,7 +770,7 @@ def _read(chat, run):
     except OSError:
         raise MiningError("the result file is missing; run the algorithm again") from None
     if tested:
-        with open(chat.folder / f"{run['id']}.significance.json") as file:
+        with open(chat.folder / f"{run['id']}.significance.json", encoding='utf-8-sig') as file:
             rows = [(number, parts, [*values, p]) for (number, parts, values), p in zip(rows, json.load(file))]
     with _cacheLock:
         _cache[key] = rows
@@ -754,7 +803,7 @@ def searchable(chat, run):
     if entry["database"] == "graph":
         elements, form = [parts for _, parts, _ in rows], "graph"
     else:
-        with open(chat.folder / f"{run['id']}.jsonl") as file:
+        with open(chat.folder / f"{run['id']}.jsonl", encoding='utf-8-sig') as file:
             elements, form = [json.loads(line)["items"] for line in file], _execute.form(entry)
     held = _search.Patterns(elements, form, "uzzy" in entry["family"])
     with _cacheLock:
@@ -838,7 +887,7 @@ def significance(chat, run, alpha=_significance.ALPHA, seconds=60):
         raise MiningError(f"no significance test: {reason}")
     _, arguments = _checked(chat, dataset, entry, run["parameters"])
     try:
-        tester = _significance.Tester(entry, str(chat.folder / dataset["file"]), arguments,
+        tester = _significance.Tester(entry, str(databaseOf(chat, dataset, entry)), arguments,
                                       run.get("separator") or dataset["profile"]["separator"])
     except ValueError as error:
         raise MiningError(str(error), "the significance of these patterns cannot be tested") from None

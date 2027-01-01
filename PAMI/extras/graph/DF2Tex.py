@@ -160,7 +160,7 @@ class DF2Tex:
         """
         if not self.latexCode:
             raise ValueError("LaTeX code is empty. Please generate it before saving.")
-        with open(outputFileName, "w") as latexwriter:
+        with open(outputFileName, "w", encoding='utf-8') as latexwriter:
             latexwriter.write(self.latexCode)
         print(f"LaTeX file saved as {outputFileName}")
 

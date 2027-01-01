@@ -74,6 +74,6 @@ class Subgraphs2FlatTransactions:
         -------
         None
         """
-        with open(oFile, 'w') as f:
+        with open(oFile, 'w', encoding='utf-8') as f:
             for _, fids in self.flatTransactions.items():
                 f.write(f"{' '.join(map(str, fids))}\n")

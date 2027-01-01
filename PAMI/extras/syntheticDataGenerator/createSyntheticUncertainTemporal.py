@@ -72,7 +72,7 @@ class createSyntheticUncertainTemporal:
         -------
         None
         """
-        with open(outputFile, 'w') as writer:
+        with open(outputFile, 'w', encoding='utf-8') as writer:
             for i in range(self._totalTransactions):
                 timestamp = i + 1
                 length = min(_rd.randint(1, max(1, 2 * self._avgTransactionLength - 1)), self._noOfItems)

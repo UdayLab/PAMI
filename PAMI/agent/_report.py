@@ -151,11 +151,13 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
                      f"{disagreement['resolution']}")
     if selection.get("consistency") is not None:
         lines.append(f"\n- Kendall's tau between the last two sample sizes: {selection['consistency']:.2f}")
+    columns = run.get("columns") or []
+    measure = "support" if len(columns) < 2 or columns[1] == "Support" else columns[1]
     lines += ["", "## Result " + cite("run") + " " + cite("evaluation"), "",
               f"- {short} found {run['patterns']} patterns in {run['seconds']:.4f} s (wall time {run['wallSeconds']} "
               f"s), peak memory {run['peakMemoryMB']} MB"
               + (f", {run['candidates']} candidates" if run.get("candidates") is not None else ""),
-              f"- Pattern lengths: {evaluation['lengths']}", "", "Patterns with the largest support:", ""]
+              f"- Pattern lengths: {evaluation['lengths']}", "", f"Patterns with the largest {measure}:", ""]
     lines += [f"- {' '.join(top['items'])}: {top['values']}" for top in evaluation["top"]]
     if goal:
         from PAMI.agent._goal import describe
@@ -174,7 +176,7 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
                   f"itemsets of the {significance['items']} items; {significance['assumption']}. "
                   "`significant.jsonl` holds these patterns with their corrected p-values `p`, and `patterns.jsonl` "
                   "all patterns."]
-        with open(significance["patterns"]) as file:
+        with open(significance["patterns"], encoding='utf-8-sig') as file:
             best = sorted(map(json.loads, file), key=lambda record: record["p"])[:10]
         if best:
             lines += ["", "| Pattern | Measures | Corrected p-value |", "|---|---|---|"]

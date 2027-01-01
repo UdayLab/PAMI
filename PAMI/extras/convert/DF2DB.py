@@ -24,7 +24,7 @@ import PAMI.extras.convert.sparseDF2DB as sparse
 import sys,psutil,os,time
 from typing import Union
 import pandas as pd
-from PAMI.extras.convert._cells import (condition_operator, requireCondition as _requireCondition,
+from PAMI.extras.convert._cells import (condition_operator, plainNumber, requireCondition as _requireCondition,
                                          satisfying as _satisfying, utilityLines as _utilityLines)
 
 
@@ -203,15 +203,16 @@ class DF2DB:
         for cust_id, group in self.df.groupby('customerID'):
             # For each row (transaction), join non-null item values
             txns = []
-            for _, row in group.iterrows():
-                items = [str(row[col]) for col in item_cols if pd.notna(row[col])]
-                txn_str = txn_sep.join(items)
-                txns.append(txn_str)
+            # column by column, since a row of a frame turns the integers beside a decimal column into decimals
+            for row in zip(*(group[col].tolist() for col in item_cols)):
+                items = [str(plainNumber(cell)) for cell in row if pd.notna(cell)]
+                if items:
+                    txns.append(txn_sep.join(items))
             # Join transactions into one sequence string
             seq_str = (sep + seq_sep + sep).join(txns)
             sequences.append({'customerID': cust_id, 'sequence': seq_str})
 
-        with open(oFile, 'w') as f:
+        with open(oFile, 'w', encoding='utf-8') as f:
             for row in sequences:
                 f.write(f"{row['sequence']}\n")
 
@@ -241,7 +242,7 @@ class DF2DB:
             self.DF2DB.convert2TransactionalDatabase(oFile, condition, thresholdValue)
         else:
             _requireCondition(condition)
-            with open(oFile, 'w') as f:
+            with open(oFile, 'w', encoding='utf-8') as f:
                 for row, tid, columns in self._transactions(condition, thresholdValue):
                     f.write('\t'.join(names[k] for k in columns) + '\n')
         self._measure()
@@ -273,7 +274,7 @@ class DF2DB:
             self.DF2DB.convert2TemporalDatabase(oFile, condition, thresholdValue)
         else:
             _requireCondition(condition)
-            with open(oFile, 'w') as f:
+            with open(oFile, 'w', encoding='utf-8') as f:
                 for row, tid, columns in self._transactions(condition, thresholdValue):
                     f.write(f'{tid + 1}\t' + '\t'.join(names[k] for k in columns) + '\n')
         self._measure()
@@ -299,7 +300,7 @@ class DF2DB:
             self.DF2DB.convert2UtilityDatabase(oFile)
             self._measure()
             return
-        with open(oFile, 'w') as f:
+        with open(oFile, 'w', encoding='utf-8') as f:
             f.writelines(_utilityLines(self.inputDF))
         self._measure()
 
@@ -383,7 +384,7 @@ class DF2DB:
         if condition not in condition_operator:
             raise ValueError('condition must be one of ' + ', '.join(condition_operator))
         self._startTime = time.time()
-        with open(oFile, 'w') as writer:
+        with open(oFile, 'w', encoding='utf-8') as writer:
             for start in range(0, len(self.tids), interval):
                 positions, items, values = [], [], []
                 for position, row in enumerate(range(start, min(start + interval, len(self.tids))), start=1):
@@ -427,7 +428,7 @@ class DF2DB:
         self._requireDense('convert2UncertainTransactionalDatabase')
         self._startTime = time.time()
         _requireCondition(condition)
-        with open(oFile, 'w') as f:
+        with open(oFile, 'w', encoding='utf-8') as f:
             for row, tid, columns in self._transactions(condition, thresholdValue):
                 probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self.inputDF.iat[row, k]), 2)) for k in columns]
                 f.write('\t'.join(str(self.items[k]) for k in columns) + ':'

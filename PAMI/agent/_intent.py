@@ -121,7 +121,7 @@ def recordText(found, bullet="  - "):
 
 def _count(value, unit="lines"):
     return f"{value * 100:g}% of the {unit}" if isinstance(value, float) and 0 < value <= 1 else f"{value:g} {unit}" \
-        if _isNumber(value) else f"{value} {unit}"
+        if isinstance(value, float) else f"{value} {unit}"
 
 
 def _share(value):

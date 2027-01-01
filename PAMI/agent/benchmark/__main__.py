@@ -30,7 +30,7 @@ def main(arguments=None):
         + (f": {result['reason']}" if result["reason"] else ""), flush=True))
     print("\n" + table(outcome))
     if options.output:
-        with open(options.output, "w") as file:
+        with open(options.output, "w", encoding='utf-8') as file:
             json.dump(outcome, file, indent=1)
     return outcome
 

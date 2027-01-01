@@ -137,7 +137,7 @@ class UncertainTransactionalDatabase:
         -------
         None
         """
-        with open(filename, 'w') as f:
+        with open(filename, 'w', encoding='utf-8') as f:
             for txn in self._df['transaction']:
                 f.write(txn + '\n')
 

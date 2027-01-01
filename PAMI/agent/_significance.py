@@ -162,7 +162,7 @@ def select(tester, path, target, alpha=ALPHA, seconds=300):
 
     Returns the numbers of tested, significant and untested patterns, and what they mean.
     """
-    with open(path) as file:
+    with open(path, encoding='utf-8-sig') as file:
         records = [json.loads(line) for line in file]
     values = tester.testAll([tuple(record["items"]) for record in records], alpha, seconds)
     kept = []
@@ -170,7 +170,7 @@ def select(tester, path, target, alpha=ALPHA, seconds=300):
         p = values.get(tuple(record["items"]))
         if p is not None and p <= alpha:
             kept.append(dict(record, p=p))
-    with open(target, "w") as file:
+    with open(target, "w", encoding='utf-8') as file:
         file.writelines(json.dumps(record) + "\n" for record in kept)
     untested = sum(p is None for p in values.values())
     return {"alpha": alpha, "reported": len(records), "tested": len(values) - untested, "significant": len(kept),

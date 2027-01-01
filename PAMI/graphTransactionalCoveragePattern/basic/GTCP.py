@@ -389,9 +389,9 @@ class GTCP(_PatternMiner):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
-        with open(outFile, 'w') as writer:
+        with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, coverage in self._l:
                 writer.write("%s:%s\n" % ("\t".join(str(graph) for graph in pattern), coverage))
 
@@ -402,7 +402,7 @@ class GTCP(_PatternMiner):
         this method; :meth:`save` writes to a file of any name.
         """
         outf=_ab._ospath.splitext(_ab._os.fspath(self._iFile))[0]+"_results.txt"
-        f=open(outf,"w+")
+        f=open(outf,"w+", encoding='utf-8')
         for i in self._l:
             f.write(str(i[0])+", Coverage : "+str(i[1]))
             f.write("\n")

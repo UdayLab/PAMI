@@ -346,7 +346,7 @@ class GSpan(_ab._gSpan):
         outFile : str or os.PathLike
             Name of the output file.
         """
-        with open(outFile, 'w') as bw:
+        with open(outFile, 'w', encoding='utf-8') as bw:
             for i, subgraph in enumerate(self._frequentSubgraphs):
                 lines = [f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)
                 if self._outputGraphIds:
@@ -895,7 +895,7 @@ class GSpan(_ab._gSpan):
 
         graphToSubgraphs = {k: graphToSubgraphs[k] for k in sorted(graphToSubgraphs)}
 
-        with open(oFile, 'w') as f:
+        with open(oFile, 'w', encoding='utf-8') as f:
             for _, subgraphIds in graphToSubgraphs.items():
                 f.write(f"{' '.join(map(str, subgraphIds))}\n")
 

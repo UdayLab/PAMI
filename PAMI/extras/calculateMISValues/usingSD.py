@@ -19,6 +19,7 @@ Copyright (C)  2021 Rage Uday Kiran
      You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
+from PAMI._databaseIO import cellItems as _cellItems
 import os
 import sys as _sys
 import math as _math
@@ -115,20 +116,20 @@ class usingSD:
             i = self._iFile.columns.values.tolist()
             if 'Transactions' not in i:
                 raise ValueError("the data frame needs the column 'Transactions'; found " + str(i))
-            self._Database = self._iFile['Transactions'].tolist()
+            self._Database = [[str(item) for item in _cellItems(cell, self._sep)] for cell in self._iFile['Transactions']]
 
         if isinstance(self._iFile, str):
             if _validators.url(self._iFile):
                 data = _urlopen(self._iFile)
                 for line in data:
                     line.strip()
-                    line = line.decode("utf-8")
+                    line = line.decode('utf-8-sig')
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r') as f:
+                    with open(self._iFile, 'r', encoding='utf-8-sig') as f:
                         for line in f:
                             self._lno += 1
                             splitter = [i.rstrip() for i in line.split(self._sep)]
@@ -180,13 +181,14 @@ class usingSD:
         Returns
         -------
         pandas.DataFrame
-            Columns ``Items`` (str) and ``MIS`` (int or float), one row per item in the order of first occurrence.
+            Columns ``Items`` (str) and ``MIS`` (int, rounded up as in :meth:`save`), one row per item in the order of
+            first occurrence. The miners of ``PAMI.multipleMinimumSupportBasedFrequentPattern`` accept it as ``MIS``.
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b])
+            data.append([a, _math.ceil(b)])
         dataFrame = _pd.DataFrame(data, columns=['Items', 'MIS'])
         return dataFrame
 
@@ -208,7 +210,7 @@ class usingSD:
         None
         """
         self._oFile = outFile
-        with open(self._oFile, 'w') as writer:
+        with open(self._oFile, 'w', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():
                 writer.write("%s\t%d\n" % (x, _math.ceil(y)))
 

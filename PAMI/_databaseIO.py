@@ -31,6 +31,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import ast as _ast
 import importlib as _importlib
 import io as _io
 import json as _json
@@ -226,6 +227,15 @@ def itemLists(cells, sep):
             for cell in cells]
 
 
+def cellItems(cell, sep):
+    """To give the items (or values) of one cell of a data frame: a list, or a str joined by sep; a missing cell has none"""
+    if isinstance(cell, str):
+        return [part.strip() for part in cell.split(sep) if part.strip()]
+    if cell is None or not _isListLike(cell):
+        return [] if cell is None or _pd.isna(cell) else [cell]
+    return list(cell)
+
+
 def plainInput(value):
     """
     To give the input of a miner the form in which every algorithm reads it. A path becomes a str. In a data frame,
@@ -237,6 +247,8 @@ def plainInput(value):
     if not isinstance(value, _pd.DataFrame):
         return value
     frame = value
+    if 'MIS' in frame.columns and 'Items' in frame.columns and 'items' not in frame.columns:
+        frame = frame.rename(columns={'Items': 'items'})                 # as the programs of calculateMISValues name it
     names = set(map(str, frame.columns)) if len(frame.columns) < 20 else {'Transactions'}
     columns = [name for name in ('Transactions', 'Neighbours') if name in names and name in frame.columns]
     if 'items' in names and names & {'Neighbours', 'MIS', 'weight', 'weights'}:
@@ -412,6 +424,21 @@ def _checkExcelSize(numberOfRows, numberOfColumns):
                          % (_excelMaxRows, _excelMaxColumns))
 
 
+def _excelRow(sheet, values):
+    """To keep a text that begins with = a text; Excel would take it for a formula, and its value would be lost"""
+    if not any(isinstance(value, str) and value.startswith('=') for value in values):
+        return values
+    from openpyxl.cell import WriteOnlyCell
+    row = []
+    for value in values:
+        if isinstance(value, str) and value.startswith('='):
+            cell = WriteOnlyCell(sheet, value=value)
+            cell.data_type = 's'
+            value = cell
+        row.append(value)
+    return row
+
+
 def _jsonDefault(value):
     """
     To let the json module store the numbers created by numpy, and the sets and tuples used by some algorithms
@@ -481,7 +508,7 @@ def writeTransactionalDatabase(transactions, oFile, fileFormat=None, sep='\t'):
         workbook = openpyxl.Workbook(write_only=True)
         sheet = workbook.create_sheet('Transactions')
         for transaction in transactions:
-            sheet.append(transaction)
+            sheet.append(_excelRow(sheet, transaction))
         workbook.save(oFile)
 
 
@@ -560,7 +587,7 @@ def _writePatternRows(rows, measures, oFile, fileFormat):
         sheet = workbook.create_sheet('Patterns')
         sheet.append([str(name) for name in measures] + ['Pattern'])
         for items, values in rows:
-            sheet.append([_cellValue(value) for value in values] + items)
+            sheet.append(_excelRow(sheet, [_cellValue(value) for value in values] + items))
         workbook.save(oFile)
 
 
@@ -683,6 +710,42 @@ def saveTable(dataFrame, oFile, fileFormat):
         _require('openpyxl', fileFormat)
         _checkExcelSize(len(dataFrame) + 1, len(dataFrame.columns))
         dataFrame.to_excel(oFile, index=False)
+
+
+def patternItems(key, sequence=False):
+    """
+    To give the items of a key of getPatterns() as a list of str. Items are joined by a tab, never by a space, since an
+    item may hold spaces. A pattern of the sequence miners may be the text of a list, such as "['a', '-1', 'b']", or
+    items joined by a space.
+    """
+    if not isinstance(key, str):
+        return [str(item) for item in key] if _isListLike(key) else [str(key)]
+    if '\t' in key:
+        return [item for item in key.split('\t') if item]
+    if sequence:
+        if key[:1] in ('[', '('):
+            try:
+                found = _ast.literal_eval(key)
+            except (ValueError, SyntaxError):
+                found = None
+            if isinstance(found, (list, tuple)):
+                return [str(item) for item in found]
+        if key.endswith(' -2'):
+            return key.split()
+    return [key] if key else []
+
+
+def patternFrame(miner):
+    """
+    To give getPatternsAsDataFrame() of a miner with every pattern as the list of its items, read from the keys of
+    getPatterns(): the items of a pattern joined by a space cannot be told apart if an item holds a space.
+    """
+    frame, keys = miner.getPatternsAsDataFrame(), list(miner.getPatterns())
+    if keys and len(keys) == len(frame):
+        sequence = 'equen' in type(miner).__module__
+        frame = frame.copy()
+        frame[frame.columns[0]] = _pd.Series([patternItems(key, sequence) for key in keys], index=frame.index, dtype=object)
+    return frame
 
 
 def saveDataFrame(dataFrame, oFile, fileFormat='csv', sep='\t'):
@@ -1277,13 +1340,13 @@ def writeDatabase(records, oFile, databaseType='transactional', fileFormat=None,
         if databaseType == 'temporal':
             _checkExcelSize(len(records), 1 + max((len(record['Transactions']) for record in records), default=0))
             for record in records:
-                sheet.append([record['TS']] + [str(item) for item in record['Transactions']])
+                sheet.append(_excelRow(sheet, [record['TS']] + [str(item) for item in record['Transactions']]))
         else:
             _checkExcelSize(len(records) + 1, len(schema))
             sheet.append(list(schema))
             for record in records:
-                sheet.append([record[name] if name in _scalarColumns else _joinValues(record[name], sep)
-                              for name in schema])
+                sheet.append(_excelRow(sheet, [record[name] if name in _scalarColumns else _joinValues(record[name], sep)
+                                               for name in schema]))
         workbook.save(oFile)
 
 

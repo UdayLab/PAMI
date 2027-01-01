@@ -20,6 +20,7 @@ from PAMI import constraints
 from PAMI.agent import _goal
 from PAMI.agent._execute import run
 from PAMI.agent._profile import sample
+from PAMI.agent._select import inSample
 
 CONTROLS = ("minSup", "minPS", "minUtil")
 HALF = ("minAllConf", "minConf", "minPR")
@@ -113,11 +114,13 @@ def advise(entry, database, profile, given, folder, target=(20, 1000), trialSeco
     end, failure = time.monotonic() + seconds, []
     least = f"of {minLength} or more items " if minLength > 1 else ""
 
-    def trial(values):
+    def trial(values, searching=()):
         """The number of patterns with these values, or None if a limit was exceeded."""
         if time.monotonic() > end:
             raise StopIteration("the time for the advice is over")
-        result = run(entry["id"], path, values, folder / "advice.jsonl", sep, trialSeconds, memoryLimitMB)
+        # the given counts are those of the whole database; the searched ones and the 1 of a control are those of the sample
+        result = run(entry["id"], path, {**inSample(entry["id"], {name: value for name, value in values.items() if name not in searching},
+                                                    fraction, profile), **{name: values[name] for name in searching if name in values}}, folder / "advice.jsonl", sep, trialSeconds, memoryLimitMB)
         if result["status"] == "error":
             failure.append(f"{result.get('error')}: {result.get('message')}")
             raise StopIteration
@@ -138,7 +141,7 @@ def advise(entry, database, profile, given, folder, target=(20, 1000), trialSeco
             goal = _goal.normalize({"minPatterns": target[0], "maxPatterns": max(target[0], target[1] // 2 ** position), "minLength": minLength})
 
             def measure(value, control=control, others=others):
-                return trial({**parameters, **others, control: value})
+                return trial({**parameters, **others, control: value}, (control, *others))
 
             high = _goal.upperBound(control, path, max(1, round(n * fraction)), sep)
             _, trail, _ = _goal.search(measure, goal, max(1, high // 2), high, 30)

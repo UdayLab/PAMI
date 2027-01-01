@@ -376,6 +376,9 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
                         continue
                     line = line.decode("utf-8").strip()
                     parts = line.split(":")
+                    if len(parts) != 3:
+                        raise ValueError("F3PMiner needs lines of the form timestamps:items:fuzzyValues, but a line has "
+                                         f"{len(parts)} sections instead of 3")
                     times = [x for x in parts[0].strip().split(self._sep) if x]
                     items = [x for x in parts[1].strip().split(self._sep) if x]
                     quantities = [float(x) for x in parts[2].strip().split(self._sep) if x]
@@ -390,6 +393,9 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
                                 continue
                             line = line.strip()
                             parts = line.split(":")
+                            if len(parts) != 3:
+                                raise ValueError("F3PMiner needs lines of the form timestamps:items:fuzzyValues, but a line has "
+                                                 f"{len(parts)} sections instead of 3")
                             parts[0] = parts[0].strip()
                             parts[1] = parts[1].strip()
                             parts[2] = parts[2].strip()

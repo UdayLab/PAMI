@@ -98,7 +98,7 @@ class DenseFormatDF:
         """
 
         self.outputFile = outputFile
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             if self.condition == '>':
                 for tid in self.tids:
                     transaction = [item for item in self.items if self.inputDF.at[tid, item] > self.thresholdValue]
@@ -191,7 +191,7 @@ class DenseFormatDF:
         """
 
         self.outputFile = outputFile
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             if self.condition == '>':
                 for tid in self.tids:
                     transaction = [item for item in self.items if self.inputDF.at[tid, item] > self.thresholdValue]
@@ -291,7 +291,7 @@ class DenseFormatDF:
         """
 
         self.outputFile = outputFile
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for tid in self.tids:
                 df = self.inputDF.loc[tid].dropna()
                 f.write(f'{df.index[0]}')

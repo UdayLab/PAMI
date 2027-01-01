@@ -17,9 +17,9 @@ def corrupted(change):
     def run(algorithm, database, parameters, output, *arguments, **keywords):
         result = original(algorithm, database, parameters, output, *arguments, **keywords)
         if result["status"] == "ok" and result["patterns"]:
-            with open(output) as file:
+            with open(output, encoding='utf-8-sig') as file:
                 records = change([json.loads(line) for line in file])
-            with open(output, "w") as file:
+            with open(output, "w", encoding='utf-8') as file:
                 file.writelines(json.dumps(record) + "\n" for record in records)
             result["patterns"] = len(records)
         return result

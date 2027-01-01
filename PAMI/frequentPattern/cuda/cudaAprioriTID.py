@@ -333,7 +333,7 @@ class cudaAprioriTID(_TabularPatternMiner):
         Returns:
             dictionary: dictionary
         
-        file = open(fileName, 'r')
+        file = open(fileName, 'r', encoding='utf-8-sig')
         dictionary = {}
         lineNumber = 1
         for line in file:
@@ -411,9 +411,9 @@ class cudaAprioriTID(_TabularPatternMiner):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
-        with open(outFile, 'w') as writer:
+        with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, support in self._patterns.items():
                 writer.write("%s:%s\n" % (pattern, int(support)))
 

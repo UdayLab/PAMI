@@ -284,7 +284,9 @@ class generateSpatioTemporal:
         for i in range(len(form)):
             database[form[i][0]] = np.random.choice(self._itemIds, form[i][1], replace=False).tolist()
             database[form[i][0]] = [str(self.itemPoint[i]) for i in database[form[i][0]]]
-            database[form[i][0]] = self.sep.join(database[form[i][0]])
+
+        self._points = database                            # as lists, since a point may hold the separator
+        database = [points if points is None else self.sep.join(points) for points in database]
 
         # object dtype keeps None for a timestamp without a transaction (pandas 3 would store NaN in a str column)
         self.df = pd.DataFrame({'TS': [i+1 for i in range(self.numOfTransactions)],
@@ -318,13 +320,13 @@ class generateSpatioTemporal:
 
         if filename is None:
             filename = self.outputFile
-        with open(filename, 'w') as f:
-            for row in self.df.iterrows():
+        with open(filename, 'w', encoding='utf-8') as f:
+            for row, points in zip(self.df.iterrows(), self._points):
                 # f.write(str(row[1]['TS']) + sep + row[1]['Transactions'] + '\n')
                 # line = list(map(str, line))
                 line = row[1]['Transactions']
                 if line is not None:
-                    f.write(str(row[1]['TS']) + sep + line.replace('\t', sep) + '\n')
+                    f.write(str(row[1]['TS']) + sep + sep.join(points) + '\n')
                 else:
                     f.write(str(row[1]['TS']) + sep + '\n')
 

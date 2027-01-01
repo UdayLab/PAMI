@@ -2,6 +2,7 @@
 import operator
 
 import numpy as np
+import pandas as pd
 
 condition_operator = {
     '<': operator.lt,
@@ -44,7 +45,7 @@ def utilityLines(frame):
     """Yield the lines ``items:transaction utility:utilities`` of a utility database; missing cells are no items."""
     names = [str(item) for item in frame.columns]
     for row in zip(*(frame.iloc[:, k].tolist() for k in range(len(names)))):
-        cells = [(name, plainNumber(value)) for name, value in zip(names, row) if value == value and value is not None]
+        cells = [(name, plainNumber(value)) for name, value in zip(names, row) if not pd.isna(value)]
         if cells:
             yield ('\t'.join(name for name, _ in cells) + f':{plainNumber(sum(value for _, value in cells))}:'
                    + '\t'.join(str(value) for _, value in cells) + '\n')

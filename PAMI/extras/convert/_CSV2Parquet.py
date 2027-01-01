@@ -424,7 +424,7 @@ class CSV2Parquet:
         self.start = time.time()
         file = []
         maxLen = 0
-        with open(self.inputFile, "r") as f:
+        with open(self.inputFile, "r", encoding='utf-8-sig') as f:
             for line in f:
                 file.append(line.strip().split(self.sep))
                 maxLen = max(maxLen, len(file[-1]))
@@ -564,7 +564,7 @@ class Parquet2CSV:
         self.start = time.time()
         df = pd.read_parquet(self.inputFile)
 
-        with open(self.outputFile, "w") as f:
+        with open(self.outputFile, "w", encoding='utf-8') as f:
             for i in range(len(df)):
                 f.write(self.sep.join(df.iloc[i]) + "\n")
 

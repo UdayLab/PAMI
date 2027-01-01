@@ -369,6 +369,17 @@ def thresholdNames(entries=None):
                   - set(NOT_THRESHOLDS) - set(_execute.DATABASE_PARAMETERS) - _NOT_TASK)
 
 
+def _number(value):
+    """A threshold as a number; the command line and the chat give it as a text."""
+    value = _plain(value)
+    if not isinstance(value, str):
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        return float(value)
+
+
 def _whole(value):
     """An integer if ``value`` is one, up to the rounding of floating-point numbers."""
     return round(value) if abs(value - round(value)) < 1e-9 * max(1, abs(value)) else value
@@ -986,10 +997,10 @@ class PAMIAgent:
         algorithm = next((entry for entry in candidates if entry["backend"] == "cpu"), candidates[0])["id"]
         fraction = min(1.0, 2000 / profileOf["transactions"])
         path = database if fraction >= 1 else _profile.sample(database, folder, [fraction], profileOf)[fraction]
-        failure = []
+        failure, others = [], _select.inSample(algorithm, parameters, fraction, profileOf)
 
         def measure(value):
-            result = _execute.run(algorithm, path, dict(parameters, **{control: value}), folder / "advice.jsonl",
+            result = _execute.run(algorithm, path, dict(others, **{control: value}), folder / "advice.jsonl",
                                   profileOf["separator"], self.policy.trialSeconds, self.policy.maxMemoryMB)
             record("thresholdProbe", {"algorithm": algorithm, control: value, "sample": fraction},
                    {key: result.get(key) for key in ("status", "patterns", "seconds", "message")})
@@ -1282,7 +1293,7 @@ class PAMIAgent:
         try:
             advice = _forAgent.advise(database, family, output, parameters, separator, self.folder,
                                       self.policy.maxMemoryMB)
-        except (ValueError, KeyError, OSError) as error:   # a file that the tuner cannot read is measured as before
+        except (ValueError, LookupError, TypeError, OSError) as error:   # a file that the tuner cannot read is measured as before
             advice = {"reliable": False, "reason": f"{type(error).__name__}: {error}", "keep": [], "seconds": None}
         kept = [entry for entry in candidates if entry["id"] in advice["keep"]]
         unknown = [entry for entry in candidates if entry["id"] not in advice.get("known", [])]
@@ -1435,7 +1446,7 @@ class PAMIAgent:
             if not isinstance(given["database"], (str, Path)):         # its utilities stay multiplied in database.txt
                 databaseScale = scale
             if scale != 1 and "minUtil" in spec["parameters"]:          # stated by the step that the user approved
-                spec["parameters"]["minUtil"] = _whole(_plain(spec["parameters"]["minUtil"]) * scale)
+                spec["parameters"]["minUtil"] = _whole(_number(spec["parameters"]["minUtil"]) * scale)
                 experiment.ledger.record("preparer", "minUtil", {"scale": scale}, spec["parameters"])
             frame, sep, kind = False, "\t", None if target == "sequence" else target
         if not isinstance(given["database"], (str, Path)):              # a DataFrame ends with the program
@@ -1471,7 +1482,7 @@ class PAMIAgent:
         if "scale" not in given:
             asked = dict(spec, parameters=dict(spec["parameters"]))
             if databaseScale != 1 and "minUtil" in spec["parameters"]:
-                spec["parameters"]["minUtil"] = _whole(_plain(spec["parameters"]["minUtil"]) * databaseScale)
+                spec["parameters"]["minUtil"] = _whole(_number(spec["parameters"]["minUtil"]) * databaseScale)
                 experiment.ledger.record("preparer", "minUtil", {"scale": databaseScale}, spec["parameters"])
                 given["scale"] = databaseScale
         goal = None
@@ -1492,6 +1503,9 @@ class PAMIAgent:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
         experiment.move("PROFILED")
         family, output, parameters = spec["family"], spec["output"], dict(spec["parameters"])
+        sums = {name: _number(parameters[name]) for name in ("minUtil", "minWS") if isinstance(parameters.get(name), str)}
+        parameters.update(sums)
+        spec["parameters"] = dict(spec["parameters"], **sums)
         if alpha:
             reason = _significance.applicable(next(e for e in registry().values() if e["family"] == family))
             if reason:
@@ -1512,6 +1526,17 @@ class PAMIAgent:
                                         "reason": f"the kind was ambiguous (transactional or temporal) and {family} "
                                                   "reads temporal databases, whose first column is the timestamp"},
                 profileOf)
+        entryOf = next((entry for entry in registry().values() if entry["family"] == family and entry["database"] == databaseKind), None)
+        if entryOf and databaseKind != "transactional" and output != "binary" and _profile.readsNoTimestamps(entryOf, profileOf["kind"]):
+            # the miners of the family would take the timestamps for items
+            path = experiment.path("items.txt")
+            _profile.withoutTimestamps(database, path, separator)
+            kinds = {"temporalUtility": "utility", "temporalFuzzy": "fuzzy", "temporalUncertain": "uncertain",
+                     "temporal fuzzy or uncertain": databaseKind, "temporal": "transactional"}
+            profileOf = _profile.profile(path, sep=separator, kind=kinds[profileOf["kind"]])
+            profileEntry = experiment.ledger.record(
+                "profiler", "withoutTimestamps", {"database": str(database), "reason": f"{family} reads no timestamps"}, profileOf)
+            database = path
         if (databaseKind == "graph") != (profileOf["kind"] == "graph"):
             if databaseKind != "graph":
                 return self._stop(experiment, "REQUIRES_USER_INPUT", f"{family} reads {databaseKind} databases, but "

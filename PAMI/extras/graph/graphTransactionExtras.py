@@ -64,7 +64,7 @@ class GraphTransactionExtras:
             The graphs, in the order of the file.
         """
         graphs = []
-        with open(self.filePath, 'r') as br:
+        with open(self.filePath, 'r', encoding='utf-8-sig') as br:
             vMap = {}
             gId = None
 

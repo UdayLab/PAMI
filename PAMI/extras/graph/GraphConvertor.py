@@ -92,7 +92,7 @@ class GraphConvertor:
         """
         graph = {}
         self.convertedData = []
-        with open(self.iFile, 'r') as iFile:
+        with open(self.iFile, 'r', encoding='utf-8-sig') as iFile:
             for line in iFile:
                 parts = line.strip().split()
                 if not parts:
@@ -119,7 +119,7 @@ class GraphConvertor:
         """
         self.convertedData = []
         gId = 0
-        with open(self.iFile, 'r') as iFile:
+        with open(self.iFile, 'r', encoding='utf-8-sig') as iFile:
             for line in iFile:
                 if not line.strip():
                     continue  # Skip empty lines
@@ -171,7 +171,7 @@ class GraphConvertor:
             print("No converted data to save. Please perform a conversion first.")
             return
 
-        with open(oFile, 'w') as file:
+        with open(oFile, 'w', encoding='utf-8') as file:
             for graphData in self.convertedData:
                 file.write(graphData)
 

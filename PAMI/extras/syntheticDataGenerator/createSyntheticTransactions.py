@@ -67,7 +67,7 @@ class createSyntheticTransaction:
         -------
         None
         """
-        with open(outputFile, 'w') as writer:
+        with open(outputFile, 'w', encoding='utf-8') as writer:
             for i in range(self._totalTransactions):
                 length = min(_rd.randint(1, max(1, 2 * self._avgTransactionLength - 1)), self._noOfItems)
                 items = _rd.sample(range(1, self._noOfItems + 1), length)

@@ -106,7 +106,7 @@ class generateUncertainTemporal:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for tid, (transaction, probability) in enumerate(zip(self.__transactions, self.__probabilitis)):
                 f.write(
                     f"{tid+1}{sep}{sep.join(map(str, transaction))}:{sep.join(map(str, probability))}\n")

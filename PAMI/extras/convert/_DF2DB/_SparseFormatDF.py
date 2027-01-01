@@ -99,7 +99,7 @@ class SparseFormatDF:
         :return: None
         """
         self.outputFile = outputFile
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for line in self.df:
                 f.write(f'{line[0]}')
                 for item in line[1:]:
@@ -115,7 +115,7 @@ class SparseFormatDF:
         """
 
         self.outputFile = outputFile
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for tid in self.df.index:
                 f.write(f'{tid}')
                 for item in self.df[tid]:
@@ -135,7 +135,7 @@ class SparseFormatDF:
         values = self.inputDF.groupby(level=0)['value'].apply(list)
         sums = self.inputDF.groupby(level=0)['value'].sum()
         index = list(items.index)
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for tid in index:
                 f.write(f'{items[tid][0]}')
                 for item in items[tid][1:]:
