@@ -44,3 +44,8 @@
   .pami-tabs > .tabbed-set > .tabbed-labels { display: grid; grid-template-columns: repeat(3, 1fr); width: auto; margin: 0; }
   .pami-tabs > .tabbed-set > .tabbed-labels > label { padding: .4rem .2rem; font-size: .72rem; white-space: normal; }
 }
+
+/* the colours of the two companies */
+.pami-youtube { color: #f00; }
+.pami-instagram { color: #e4405f; }
+.md-typeset .md-button:is(:hover, :focus) :is(.pami-youtube, .pami-instagram) { color: inherit; }

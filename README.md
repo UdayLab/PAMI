@@ -6,6 +6,8 @@
 
 [Website](https://udaylab.github.io/PAMI/) · [Documentation](https://pami-1.readthedocs.io) · [Tutorial](tutorial/README.md) · [Notebooks](notebooks/README.md) · [Discussions](https://github.com/UdayLab/PAMI/discussions)
 
+[![Watch PAMI on YouTube](https://img.shields.io/badge/YouTube-Watch%20the%20video-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/o8WoXa9eq-k) [![Follow PAMI on Instagram](https://img.shields.io/badge/Instagram-Follow%20%40patternmining-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/patternmining/)
+
 </div>
 
 **PAMI** is a free Python library that finds the patterns hidden in data: what is bought together, which streets are congested at the same hours, which symptoms return at regular intervals. It has **158 algorithms** for **47 families of patterns**, on ordinary computers, NVIDIA GPUs and Apache Spark.
@@ -94,6 +96,7 @@ You approve every run. For 34 of the 47 families, the agent then checks the resu
 | choose, prepare and trust | [Master](tutorial/master.md) |
 | build with it, or add an algorithm | [Expert](tutorial/expert.md) · [For coders](https://udaylab.github.io/PAMI/code/index.html) · [Contributing](CONTRIBUTING.md) |
 | try an algorithm in the browser | [One notebook for every algorithm](notebooks/README.md) |
+| watch and follow | [YouTube](https://youtu.be/o8WoXa9eq-k) · [Instagram](https://www.instagram.com/patternmining/) |
 | get help | [Common questions](tutorial/help.md) · [Discussions](https://github.com/UdayLab/PAMI/discussions) · [Report an error](https://github.com/UdayLab/PAMI/issues) · [Security](SECURITY.md) |
 
 The idea of PAMI came from the [Kitsuregawa Lab](https://www.tkl.iis.u-tokyo.ac.jp/new/resources?lang=en) of the University of Tokyo, and it has been developed at the University of Aizu since 2020. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).

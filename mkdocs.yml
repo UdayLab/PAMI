@@ -30,6 +30,11 @@ theme:
              search.highlight, content.code.copy, content.action.edit, content.tabs.link, toc.follow]
 plugins:
   - search
+extra:
+  social:                            # at the foot of every page
+    - {icon: fontawesome/brands/github, link: "https://github.com/UdayLab/PAMI", name: PAMI on GitHub}
+    - {icon: fontawesome/brands/youtube, link: "https://youtu.be/o8WoXa9eq-k", name: PAMI on YouTube}
+    - {icon: fontawesome/brands/instagram, link: "https://www.instagram.com/patternmining/", name: PAMI on Instagram}
 extra_css: [assets/pami.css]
 markdown_extensions:
   - admonition

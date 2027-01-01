@@ -15,6 +15,8 @@ PAMI is a free Python library with 158 algorithms that find what occurs together
 
 [Start in ten minutes](start/index.md){ .md-button .md-button--primary } [Discover Agent-AI](agent/index.md){ .md-button } [Write code with PAMI](code/index.md){ .md-button }
 
+[:fontawesome-brands-youtube: Watch on YouTube](https://youtu.be/o8WoXa9eq-k){ .md-button } [:fontawesome-brands-instagram: Follow on Instagram](https://www.instagram.com/patternmining/){ .md-button }
+
 </div>
 
 <div class="pami-tabs" markdown>

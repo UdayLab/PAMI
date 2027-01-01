@@ -100,6 +100,8 @@ html_theme_options = {
     'github_url': 'https://github.com/UdayLab/PAMI',
     'icon_links': [
         {'name': 'PyPI', 'url': 'https://pypi.org/project/pami/', 'icon': 'fa-brands fa-python'},
+        {'name': 'YouTube', 'url': 'https://youtu.be/o8WoXa9eq-k', 'icon': 'fa-brands fa-youtube'},
+        {'name': 'Instagram', 'url': 'https://www.instagram.com/patternmining/', 'icon': 'fa-brands fa-instagram'},
     ],
     'navbar_align': 'left',
     'header_links_before_dropdown': 5,
