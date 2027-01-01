@@ -750,7 +750,7 @@ def test_ranked_candidates_from_an_earlier_sample_are_not_dropped(tmp_path, monk
     rng = random.Random(4)
     path = tmp_path / "large.txt"
     path.write_text("".join("\t".join(sorted({f"i{rng.randint(1, 10)}" for _ in range(4)})) + "\n"
-                            for _ in range(1200)))
+                            for _ in range(5000)))
     real = _select.run
 
     def run(algorithm, database, parameters, output, *args):
@@ -761,7 +761,7 @@ def test_ranked_candidates_from_an_earlier_sample_are_not_dropped(tmp_path, monk
 
     monkeypatch.setattr(_select, "run", run)
     found = _select.select(str(path), profile(str(path)), "frequentPattern", {"minSup": 0.2}, tmp_path,
-                           fractions=[500 / 1200, 1.0], candidates=["PAMI.frequentPattern.basic.ECLAT.ECLAT",
+                           fractions=[500 / 5000, 1.0], candidates=["PAMI.frequentPattern.basic.ECLAT.ECLAT",
                                                                     "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"])
     ranked = {row["algorithm"] for row in found["ranking"]}
     assert ranked and not ranked & set(found["dropped"]) and set(found["failedLater"]) == ranked
@@ -1197,3 +1197,48 @@ def test_fuzzy_coverage(tmp_path, monkeypatch):
             "minRF": 0.2, "minCS": 0.8, "maxOR": 0.5}})
     assert result.state == "COMPLETED", result.reason
     assert "FuzzyCMine" in json.dumps(result.summary(), default=str)
+
+
+def test_trials_on_samples_use_adapted_thresholds():
+    from PAMI.agent import _select
+
+    growth, periodic = "PAMI.frequentPattern.basic.FPGrowth.FPGrowth", "PAMI.periodicFrequentPattern.basic.PFECLAT.PFECLAT"
+    utility, plain = "PAMI.highUtilityPattern.basic.EFIM.EFIM", {"transactions": 100000}
+    timed = {"transactions": 100000, "temporal": {"last": 200000}}
+    assert _select.inSample(growth, {"minSup": 300}, 0.05, plain) == {"minSup": 15}
+    assert _select.inSample(growth, {"minSup": "300"}, 0.05, plain) == {"minSup": 15}
+    assert _select.inSample(growth, {"minSup": 3}, 0.05, plain) == {"minSup": 1}
+    assert _select.inSample(growth, {"minSup": 0.003}, 0.05, plain) == {"minSup": 0.003}
+    assert _select.inSample(growth, {"minSup": 300}, 1.0, plain) == {"minSup": 300}
+    assert _select.inSample(periodic, {"minSup": 300, "maxPer": 5000}, 0.1, timed) == {"minSup": 30, "maxPer": 5000}
+    assert _select.inSample(periodic, {"minSup": 0.01, "maxPer": 0.05}, 0.1, timed) == {"minSup": 0.01, "maxPer": 10000}
+    assert _select.inSample(utility, {"minUtil": 5000}, 0.1, plain) == {"minUtil": 500}
+
+
+def test_the_first_sample_is_large_enough_for_the_smallest_count():
+    from PAMI.agent import _select
+
+    growth = ["PAMI.frequentPattern.basic.FPGrowth.FPGrowth"]
+    assert _select.sampleSizes(growth, {"minSup": 100}, 100000) == [10000, 40000]
+    assert _select.sampleSizes(growth, {"minSup": 0.001}, 100000) == [10000, 40000]
+    assert _select.sampleSizes(growth, {"minSup": 50000}, 100000) == [5000, 20000]
+    assert _select.sampleSizes(growth, {"minSup": 2}, 100000) == [50000]
+    assert _select.sampleSizes(growth, {"minSup": 2}, 400) == []
+
+
+def test_an_easier_task_is_tried_when_no_candidate_finishes(tmp_path, database, monkeypatch):
+    from PAMI.agent import _select
+
+    growth, tried = "PAMI.frequentPattern.basic.FPGrowth.FPGrowth", []
+    real = _fakeRun(lambda a, d: ("ok", ["a"]))
+
+    def run(algorithm, path, parameters, output, *args):
+        tried.append(parameters["minSup"])
+        result = real(algorithm, path, parameters, output, *args)
+        return result if len(tried) > 2 else dict(result, status="timeout")
+
+    monkeypatch.setattr(_select, "run", run)
+    n = profile(database)["transactions"]
+    found = _select.select(database, profile(database), "frequentPattern", {"minSup": 0.5}, tmp_path, candidates=[growth])
+    assert [row["algorithm"] for row in found["ranking"]] == [growth]
+    assert tried == [0.5, max(1, round(0.75 * n)), max(1, round(0.875 * n))]
