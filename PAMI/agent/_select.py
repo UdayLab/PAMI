@@ -17,8 +17,12 @@ Selection (the Algorithm Discovery and Optimization agents):
    times the runtime of the fastest candidate so far (at least 5 seconds); if no candidate finishes on the first
    sample, for example because its beginning is denser than the rest, the minimum thresholds of the trials are raised,
    in at most two steps, so that the candidates are compared on an easier task instead of not at all; the samples hold
-   at most half the database, since the full run follows anyway, except for a database of at most 500 transactions,
-   which is itself the only sample;
+   at most half the database, since the full run follows anyway;
+   a database of at most WHOLE transactions, or 500 graphs, is itself the only sample: a part of it can be a harder
+   task than the whole, for example because its first transactions resemble each other or because an absolute maxPer excludes less
+   in it, and mining it completely is usually quick. There, the other candidates are stopped after twice the runtime
+   of the fastest one so far (at least 3 seconds), since no larger sample can change the order. Those that were only
+   slower are listed in ``slower`` and remain substitutes;
 4. the result is the ranking at the last fidelity at which at least one candidate finished, and its Pareto front of
    runtime against peak memory, since the fastest algorithm is not always the one that fits in memory; a ranked
    candidate that failed on a larger sample is then listed in ``failedLater``, not in ``dropped``.
@@ -46,6 +50,7 @@ def _signature(path):
 
 
 FIRST, EASIER = 10, 4                                  # seconds of a trial without a comparison; raised thresholds
+WHOLE = 10000                                          # transactions; a smaller database is its own only sample
 
 
 def _number(value):
@@ -97,8 +102,11 @@ def inSample(algorithm, parameters, fraction, profile, easier=0):
     return adapted
 
 
-def sampleSizes(candidates, parameters, n, first=500, least=10, levels=3):
-    """The sizes of the samples: the first is large enough for the smallest count to be at least ``least`` in it."""
+def sampleSizes(candidates, parameters, n, first=500, least=10, levels=3, whole=None):
+    """The sizes of the samples: the first is large enough for the smallest count to be at least ``least`` in it.
+
+    There is none for a database of at most ``whole`` transactions (WHOLE by default), which is tried as it is.
+    """
     first = max(first, n // 20)
     for name, value in parameters.items():
         number = _number(value)
@@ -106,7 +114,7 @@ def sampleSizes(candidates, parameters, n, first=500, least=10, levels=3):
             share = number / n if isinstance(number, int) else number
             if 0 < share < 1:
                 first = max(first, round(least / share))
-    if n <= 500:
+    if n <= (WHOLE if whole is None else whole):
         return []
     sizes, size = [], min(first, max(n // 2, 1))
     while size <= n // 2 and len(sizes) < levels:
@@ -143,7 +151,7 @@ def rankingConsistency(first, second):
     return (concordant - discordant) / (concordant + discordant)
 
 
-def _outcome(candidates, trials, dropped, rankings, results, fraction, disagreement, disagreements):
+def _outcome(candidates, trials, dropped, slower, rankings, results, fraction, disagreement, disagreements):
     """The result of :func:`select` for the ranking of one fidelity.
 
     When that fidelity is earlier than the last one tried, since no candidate finished on a larger sample, the
@@ -155,6 +163,7 @@ def _outcome(candidates, trials, dropped, rankings, results, fraction, disagreem
     failedLater = {a: why for a, why in dropped.items() if a in results}
     dropped = {a: why for a, why in dropped.items() if a not in results}
     return {"candidates": candidates, "trials": trials, "dropped": dropped, "failedLater": failedLater,
+            "slower": [a for a in candidates if a in dropped and a in slower],
             "ranking": [{"algorithm": a, "seconds": results[a]["seconds"], "peakMemoryMB": results[a]["peakMemoryMB"],
                          "patterns": results[a]["patterns"], "fraction": fraction} for a in ranking],
             "front": [row["algorithm"] for row in paretoFront(rows)],
@@ -170,6 +179,7 @@ def select(database, profile, family, parameters, folder, output="all", backends
     ``record(action, arguments, result)`` is called for every trial, to put it in the ledger. ``candidates`` (a list
     of registry ids) replaces the compatible algorithms of the registry, for example after the orchestrator has left
     out those whose parameters do not match. ``levels`` is the largest number of samples.
+    The candidates run in the given order, so it is best to begin with the one that is probably the fastest.
 
     ``disagreement`` is None when the candidates of the returned ranking return the same patterns; otherwise it is
     the list of the groups of candidates (lists of ids) that agree with each other, the candidates of the ranking
@@ -182,15 +192,18 @@ def select(database, profile, family, parameters, folder, output="all", backends
     candidates = list(candidates)
     if not candidates:
         return {"candidates": [], "trials": [], "ranking": [], "front": [], "dropped": {}, "failedLater": {},
+                "slower": [],
                 "disagreement": None, "disagreements": [],
                 "message": f"no available algorithm returns {output} patterns of {family} on {', '.join(backends)}"}
     n = profile["transactions"]
     if fractions is None:                                  # a small database is its own (only) sample
-        fractions = [size / n for size in sampleSizes(candidates, parameters, n, levels=levels)] or [1.0]
+        whole = 500 if profile.get("kind") == "graph" else None     # a graph can be far larger than a transaction
+        sizes = sampleSizes(candidates, parameters, n, levels=levels, whole=whole)
+        fractions = [size / n for size in sizes] or [1.0]
     samples = sample(database, folder, [f for f in fractions if f < 1], profile) if any(f < 1 for f in fractions) \
         else {}
     samples[1.0] = str(database)
-    trials, dropped, alive, rankings, disagreements = [], {}, list(candidates), [], []
+    trials, dropped, slower, alive, rankings, disagreements = [], {}, set(), list(candidates), [], []
     best = None                                            # the outcome of the last fidelity with a result
     easier = 0
     for level, fraction in enumerate(fractions):
@@ -200,7 +213,8 @@ def select(database, profile, family, parameters, folder, output="all", backends
             for algorithm in alive:
                 target = folder / f"trial-{level}-{candidates.index(algorithm)}-{algorithm.rsplit('.', 1)[-1]}.jsonl"
                 used = inSample(algorithm, parameters, fraction, profile, easier)
-                limit = max(5, 4 * min(row["seconds"] for row in results.values())) if results else FIRST
+                least, factor = (3, 2) if fraction >= 1 else (5, 4)
+                limit = max(least, factor * min(row["seconds"] for row in results.values())) if results else FIRST
                 result = run(algorithm, samples[fraction], used, target, profile["separator"], min(timeout, limit),
                              memoryLimitMB)
                 result["fraction"] = fraction
@@ -212,6 +226,8 @@ def select(database, profile, family, parameters, folder, output="all", backends
                 if result["status"] == "ok":
                     results[algorithm] = result
                 else:
+                    if result["status"] == "timeout" and results and fraction >= 1:
+                        slower.add(algorithm)
                     failed[algorithm] = f"{result['status']} on {fraction:.0%} of the database: {result.get('message')}"
             slow = [a for a, r in zip(alive, trials[-len(alive):]) if r["status"] in ("timeout", "memory")]
             if results or best or not slow or easier == EASIER:
@@ -249,8 +265,8 @@ def select(database, profile, family, parameters, folder, output="all", backends
             break
         alive = ranking[:max(2, (len(ranking) + 1) // 2)] if len(ranking) > 2 else ranking
     if best is None:
-        return _outcome(candidates, trials, dropped, rankings, {}, fractions[0], None, disagreements)
-    return _outcome(candidates, trials, dropped, rankings, *best, disagreements)
+        return _outcome(candidates, trials, dropped, slower, rankings, {}, fractions[0], None, disagreements)
+    return _outcome(candidates, trials, dropped, slower, rankings, *best, disagreements)
 
 
 def adviseMinSup(algorithm, database, profile, folder, target=(100, 10000), resolution=0.001, timeout=60,

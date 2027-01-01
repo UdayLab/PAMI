@@ -105,9 +105,11 @@ A run consists of the following steps.
    experiment stops in ``REQUIRES_USER_INPUT`` with these reasons. A probe of the advice that ends in an error, rather than a
    time or memory limit, stops the experiment in ``FAILED``, since it says nothing about the number of patterns.
 #. **Trials on samples.** The Optimization agent runs every candidate algorithm on a small sample and applies
-   successive halving, in which the faster half moves on to a sample twice as large until the largest sample, which
-   is smaller than the database (a database of at most 500 transactions is its own only sample), is reached or one
-   candidate is left; when every candidate fails at a level, the ranking of the last level at which one finished is
+   successive halving, in which the faster half moves on to a sample four times as large until the largest sample,
+   which is at most half the database, is reached or one candidate is left. A database of at most 10,000 transactions
+   (or 500 graphs) is its own only sample, since a part of it can take longer to mine than the whole; the candidates
+   then run on it for at most 10 seconds, and for at most twice the time of the fastest one (at least 3 seconds) once
+   one has finished. When every candidate fails at a level, the ranking of the last level at which one finished is
    kept. A candidate whose patterns differ from those of a strict majority of the candidates is dropped, whereas
    without a strict majority none is dropped and the disagreement is recorded in the ledger and the report, so that
    the validation, which then compares the chosen algorithm with an implementation of another group, decides. The
