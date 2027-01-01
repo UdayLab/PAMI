@@ -532,7 +532,7 @@ class CFPGrowthPlus(_fp._frequentPatterns):
         :type outFile: file
         """
         self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
+        with open(self._oFile, 'w+', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():
                 s1 = x + ":" + str(y)
                 writer.write("%s \n" % s1)

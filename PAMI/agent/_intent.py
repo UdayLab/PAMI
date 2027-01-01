@@ -120,8 +120,8 @@ def recordText(found, bullet="  - "):
 # ---- 3. everyday words
 
 def _count(value, unit="lines"):
-    return f"{value * 100:g}% of the {unit}" if isinstance(value, float) and 0 < value <= 1 else f"{value:g} {unit}" \
-        if _isNumber(value) else f"{value} {unit}"
+    return f"{value * 100:g}% of the {unit}" if isinstance(value, float) and 0 < value <= 1 else f"{value:.12g} {unit}" \
+        if isinstance(value, float) else f"{value} {unit}"
 
 
 def _share(value):

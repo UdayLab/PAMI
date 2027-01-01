@@ -41,7 +41,7 @@ def readPoints(iFile: str, sep: str, skipFirst: bool) -> dict:
         Maps the text of every point, as written in the database, to its coordinates.
     """
     points = {}
-    with open(iFile, "r") as f:
+    with open(iFile, "r", encoding='utf-8-sig') as f:
         for line in f:
             fields = [field.strip() for field in line.rstrip().split(sep)]
             for field in fields[1:] if skipFirst and _isNumber(fields[0]) else fields:

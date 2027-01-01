@@ -221,8 +221,7 @@ class OpenAIChat(ChatProvider):
         if parts.username or parts.password or parts.query or parts.fragment:
             raise ChatError("Enter the address without a user name, a password or a query, and the key in its own "
                             "field, where it is kept secret.")
-        self.url = (url + "/v1" if urlsplit(url).path in ("", "/") and not url.endswith("/v1") else url).rstrip("/")
-        self.url = self.url.replace("//v1", "/v1")
+        self.url = url.rstrip("/") + ("" if parts.path.strip("/") else "/v1")
         # the key of the environment is used only for the service it belongs to, never for another address
         fromEnvironment = os.environ.get(variable, "") if variable and url == address else ""
         self.apiKey = self.values["apiKey"] or fromEnvironment

@@ -1365,7 +1365,7 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
             if _isRemote(costFeedback):                  # read in mine(), through the Hadoop file system
                 self._costFeedbackFile, costFeedback = costFeedback, None
             else:
-                with open(_localPath(costFeedback)) as fh:
+                with open(_localPath(costFeedback), encoding='utf-8-sig') as fh:
                     costFeedback = _json.load(fh)
         self._costFeedback = dict(costFeedback) if costFeedback else None
         self._itemTimes = {}
@@ -1578,7 +1578,7 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
             raise Exception("Please enter the Minimum Support")
         sc = self._getSparkContext()
         if self._costFeedbackFile:
-            with open(_downloadFile(sc, self._costFeedbackFile)) as fh:
+            with open(_downloadFile(sc, self._costFeedbackFile), encoding='utf-8-sig') as fh:
                 self._costFeedback = dict(_json.load(fh))
 
         # ---- stage 0: read
@@ -1911,7 +1911,7 @@ class _DistributedFrequentPatternMiner(_TabularPatternMiner):
         """
         path = _storage.normalize(path)
         local = _temporaryFile(path) if _isRemote(path) else _localPath(path)
-        with open(local, 'w') as fh:
+        with open(local, 'w', encoding='utf-8') as fh:
             _json.dump(self._itemTimes, fh)
         if local != _localPath(path):
             _uploadFile(self._getSparkContext(path), local, path)
@@ -2123,7 +2123,7 @@ def _shipSources(sc):
                 if name.endswith('__init__.py'):
                     # the packages of the archive hold only a part of PAMI. extend_path lets a worker that has
                     # another copy of PAMI on its path find the other modules of PAMI there.
-                    with open(_os.path.join(root, name)) as fh:
+                    with open(_os.path.join(root, name), encoding='utf-8-sig') as fh:
                         z.writestr(name, fh.read() + "\n__path__ = __import__('pkgutil').extend_path(__path__, "
                                                      "__name__)\n")
                 else:

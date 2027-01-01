@@ -1,7 +1,8 @@
 """The chat of PAMI in a terminal. It uses the same chats, models and permissions as the graphical interface."""
 
 import getpass
-import shlex
+import os
+import re
 import time
 from pathlib import Path
 
@@ -65,12 +66,35 @@ def shown(value):
     return str(int(value)) if float(value).is_integer() else f"{value:.6g}"
 
 
+def splitWords(text, most=None):
+    """The words of a command, where quotation marks hold a word together. A backslash is a part of a path, and an
+    apostrophe inside a word is a letter. Before a space or a sign, it is the escape of a shell, as terminals write the name of a
+    file that is dropped on them, except on Windows. After ``most`` words, the rest follows as it stands."""
+    words, at = [], 0
+    while True:
+        while at < len(text) and text[at].isspace():
+            at += 1
+        if at == len(text):
+            return words
+        if len(words) == most:
+            return [*words, text[at:].strip()]
+        word = ""
+        while at < len(text) and not text[at].isspace():
+            if text[at] == "\\" and os.name != "nt" and re.match(r"[^\w.]", text[at + 1:at + 2]):
+                word, at = word + text[at + 1], at + 2
+                continue
+            end = text.find(text[at], at + 1) if text[at] in "\"'" and (not word or word[-1] in "=,") else -1
+            word += text[at] if end < 0 else text[at + 1:end]
+            at = at + 1 if end < 0 else end + 1
+        words.append(word)
+
+
 def itemsIn(text):
     """The names in a line such as ``bread, "salt, fine"``."""
     query = _search.parse(text)
     if query.any or query.without or query.only or query.then:
         raise ValueError("name only the items of the combination, separated by commas")
-    return [term.lstrip('"') for term in query.all + query.exactly]
+    return [term.removeprefix('"') for term in query.all + query.exactly]
 
 
 class Terminal:
@@ -313,7 +337,7 @@ class Terminal:
         self._write(f"Saved to {path.resolve()}. It names your files, and holds the patterns but not the database.")
 
     def _recommend(self, dataset, family, *values):
-        found = _tools._recommendRun(self._chat, dataset, family, parameters=self._values(shlex.join(values)))
+        found = _tools._recommendRun(self._chat, dataset, family, parameters=self._values(values))
         self._write(f"{found['algorithm'].rsplit('.', 1)[-1]} with " + ", ".join(f"{k} = {v}" for k, v in found["parameters"].items()))
         for name, item in found["advice"].items():
             self._write(f"  {name}, from {item['source']}: {item['reason']}")
@@ -400,7 +424,7 @@ class Terminal:
 
     @staticmethod
     def _values(text):
-        pairs = [part.partition("=") for part in shlex.split(text)]
+        pairs = [part.partition("=") for part in (splitWords(text) if isinstance(text, str) else text)]
         if not all(name and sign for name, sign, _ in pairs):
             raise ValueError("write values as name=value, separated by spaces")
         return {name: value for name, _, value in pairs}
@@ -465,10 +489,14 @@ class Terminal:
             arguments = [rest]                                         # as it is, with its apostrophes and spaces
         elif name in ("/patterns", "/why"):
             arguments = rest.split(None, 1)
+        elif name == "/save":
+            arguments = splitWords(rest, 2)                            # the search keeps its quotation marks
+        elif name in ("/section", "/chats"):
+            arguments = [rest.strip('"')] if rest.strip('"') else []
         elif name == "/knowledge":
             arguments = [rest.strip("'\"")] if rest else []
         else:
-            arguments = shlex.split(rest)
+            arguments = splitWords(rest)
         commands = {"/help": (0, 0, lambda: self._write(HELP)), "/add": (1, 2, self._add),
                     "/example": (0, 0, self._example), "/datasets": (0, 0, self._datasets),
                     "/kind": (2, 2, self._kind), "/prepare": (2, 9, self._prepare),
@@ -714,7 +742,7 @@ class Terminal:
 
     def _prepare(self, name, target, *options):
         dataset = self._dataset(name)
-        _mining.prepareDataset(self._chat, dataset, target, self._values(shlex.join(options)))
+        _mining.prepareDataset(self._chat, dataset, target, self._values(options))
         self._steps(dataset)
 
     def _steps(self, dataset):
@@ -747,11 +775,11 @@ class Terminal:
 
     def _start(self, name, *arguments):
         if self._chat.find("datasets", name) and arguments:
-            run = _mining.propose(self._chat, name, arguments[0], self._values(shlex.join(arguments[1:])))
+            run = _mining.propose(self._chat, name, arguments[0], self._values(arguments[1:]))
         else:
             run = self._run(name)
             if run["status"] == "ok" or arguments:
-                values = {**run["parameters"], **self._values(shlex.join(arguments))}
+                values = {**run["parameters"], **self._values(arguments)}
                 run = _mining.propose(self._chat, run["dataset"], run["algorithm"], values)
         self._decide(run)
 
@@ -779,7 +807,6 @@ class Terminal:
     def _save(self, name, path, *words, significant=False):
         path = Path(path).expanduser()
         run = self._run(name)
-        words = [f'"{word}"' if " " in word and "," in word else word for word in words]     # it was in quotation marks
         names, rows = _mining.patterns(self._chat, run, " ".join(words), significant=significant)
         data = _mining.export(names, rows, path.suffix.lstrip(".").lower() or "csv")
         if path.exists() and not self._yes(f"{path} exists. Replace it?"):

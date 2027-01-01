@@ -585,6 +585,7 @@ class UPGrowth(_ab._utilityPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._startTime = _ab._time.time()
         tree = _UPTree()
         self._NumberOfNodes = 0
@@ -764,10 +765,10 @@ class UPGrowth(_ab._utilityPatterns):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
+        writer = open(self._oFile, 'w+', encoding='utf-8')
         for x, y in self._finalPatterns.items():
             patternsAndSupport = x.strip() + " : " + str(y)
             writer.write("%s\n" % patternsAndSupport)

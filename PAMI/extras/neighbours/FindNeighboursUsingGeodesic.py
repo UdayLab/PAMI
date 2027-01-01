@@ -143,7 +143,7 @@ class FindNeighboursUsingGeodesic:
         if not self._endTime:
             raise ValueError("Run create() before calling save().")
 
-        with open(oFile, "w") as f:
+        with open(oFile, "w", encoding='utf-8') as f:
             for point, neighbours in self.result.items():
                 f.write(self.seperator.join([point] + neighbours) + "\n")
 

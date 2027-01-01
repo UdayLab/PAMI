@@ -4,8 +4,8 @@
 
    <div class="pami-hero">
 
-PAMI Agent-AI: From Data to Discovery
-=====================================
+PAMI Agent-AI: Pattern Mining and Knowledge Discovery
+=====================================================
 
 .. rst-class:: lead
 
@@ -17,9 +17,16 @@ PAMI Agent-AI: From Data to Discovery
 
    </div>
 
-.. image:: ../images/newBanner_v2.png
+.. image:: ../images/newBanner_v4.png
    :width: 100%
-   :alt: PAMI Agent-AI: From Data to Discovery. A robot genie in a magician's dress with the letters KDD holds the wand PAMI and asks a data scientist beside a database: What's your wish? 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Four steps: plan, approve, mine, explain.
+   :alt: PAMI Agent-AI: Pattern Mining and Knowledge Discovery. A robot genie in a magician's dress with the letters KDD asks: What's your wish? A scientist at a laptop answers: Find valuable patterns. The wand of the genie points at a database named Big Data, in which the pattern beer, diapers lights up. 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Five steps: intent understanding, data preparation, algorithm orchestration, pattern mining and validation, explanation and knowledge discovery.
+
+.. raw:: html
+
+   <p class="pami-follow">
+     <a href="https://youtu.be/o8WoXa9eq-k"><i class="fa-brands fa-youtube" style="color:#f00" aria-hidden="true"></i> Watch on YouTube</a> &nbsp;
+     <a href="https://www.instagram.com/patternmining/"><i class="fa-brands fa-instagram" style="color:#e4405f" aria-hidden="true"></i> Follow on Instagram</a>
+   </p>
 
 .. code-block:: console
 

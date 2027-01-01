@@ -239,7 +239,7 @@ class generateTemporalDatabase:
             db[lineSize[i][0]].extend(line)
 
         if self.typeOfFile == "database":
-            with open(self.outputFile, "w") as outFile:
+            with open(self.outputFile, "w", encoding='utf-8') as outFile:
                 for line in db:
                     outFile.write(self.sep.join(map(str, line)) + '\n')
             outFile.close()

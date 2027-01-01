@@ -204,7 +204,7 @@ def _managedInstallation():
         name = _os.path.join(directory, 'spark-defaults.conf') if directory else None
         if name and _os.path.isfile(name):
             try:
-                with open(name) as handle:
+                with open(name, encoding='utf-8-sig') as handle:
                     text = handle.read()
             except OSError:
                 continue

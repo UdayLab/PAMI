@@ -150,7 +150,7 @@ class UtilityDatabase:
         -------
         None
         """
-        with open(fileName, 'w') as file:
+        with open(fileName, 'w', encoding='utf-8') as file:
             for entry, _ in self.entries:
                 items = (np.flatnonzero(entry > 0) + 1).tolist()
                 utilities = [int(entry[item - 1]) * self.ExternalUtilityData[f'item{item}'] for item in items]

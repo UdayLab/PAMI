@@ -37,18 +37,18 @@ def read_fuzzy_lines(lines, temporal):
 
 
 def read_crisp(path, temporal):
-    with open(path) as f:
+    with open(path, encoding='utf-8-sig') as f:
         return read_crisp_lines(f, temporal)
 
 
 def read_fuzzy(path, temporal):
-    with open(path) as f:
+    with open(path, encoding='utf-8-sig') as f:
         return read_fuzzy_lines(f, temporal)
 
 
 def read_neighbours(path):
     nb = {}
-    for line in open(path):
+    for line in open(path, encoding='utf-8-sig'):
         f = [x for x in line.rstrip("\n").split("\t") if x]
         if f:
             nb[f[0]] = set(f[1:])

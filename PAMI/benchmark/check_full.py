@@ -41,8 +41,8 @@ def main():
     t = a.type or c.type_of_algorithm(reg, alg)
     if t not in FORM:
         raise SystemExit(f"no full-database results exist for the pattern type {t}")
-    sources = json.load(open(a.sources))
-    runs = [json.loads(x) for x in open(RESULTS)]
+    sources = json.load(open(a.sources, encoding='utf-8-sig'))
+    runs = [json.loads(x) for x in open(RESULTS, encoding='utf-8-sig')]
     runs = [r for r in runs if r["type"] == t and r["status"] == "ok" and r["runtime"] <= a.max_runtime
             and (a.unconfirmed or r.get("confirmedBy")) and r["dataset"] in sources]
     seen, todo = set(), []

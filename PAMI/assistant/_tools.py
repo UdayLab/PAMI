@@ -105,10 +105,13 @@ def _runPython(code, timeout):
 
 def _databaseFile(database, folder):
     """A path for database, which is a path or the text of a small database (lines of tab-separated items)."""
-    if "\n" not in database and Path(database).expanduser().is_file():
-        return str(Path(database).expanduser())
+    try:
+        if "\n" not in database and Path(database).expanduser().is_file():
+            return str(Path(database).expanduser())
+    except OSError:                                        # before Python 3.14, a text that is too long for a name
+        pass
     path = Path(folder) / "database.txt"
-    path.write_text(database if database.endswith("\n") else database + "\n")
+    path.write_text(database if database.endswith("\n") else database + "\n", encoding="utf-8")
     return str(path)
 
 
@@ -278,5 +281,5 @@ def call(name, arguments):
             return {"error": f"the arguments are not JSON: {error}"}
     try:
         return TOOLS[name][0](**arguments)
-    except (TypeError, ValueError) as error:
+    except (TypeError, ValueError, AttributeError, OSError) as error:
         return {"error": str(error)}

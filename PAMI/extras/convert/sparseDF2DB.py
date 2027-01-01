@@ -151,7 +151,7 @@ class sparseDF2DB:
         None
         """
         self.setParametors(outputFile, condition, thresholdValue)
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for line in self.df:
                 f.write('\t'.join(str(item) for item in line) + '\n')
 
@@ -174,7 +174,7 @@ class sparseDF2DB:
         """
         self.setParametors(outputFile, condition, thresholdValue)
 
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for tid in self.df.index:
                 f.write(f'{tid}\t' + '\t'.join(str(item) for item in self.df[tid]) + '\n')
 
@@ -200,7 +200,7 @@ class sparseDF2DB:
         values = frame.groupby('tid')['value'].apply(list)
         sums = frame.groupby('tid')['value'].sum()
         index = list(items.index)
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for tid in index:
                 f.write(f'{items[tid][0]}')
                 for item in items[tid][1:]:

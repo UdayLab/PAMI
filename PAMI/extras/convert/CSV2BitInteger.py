@@ -91,7 +91,7 @@ class csvToBitInteger:
         maxTS = 0
 
 
-        with open(file,'r') as f:
+        with open(file,'r', encoding='utf-8-sig') as f:
 
             for line in f:
                 if not line.strip():

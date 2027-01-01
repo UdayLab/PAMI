@@ -479,7 +479,7 @@ class PPF_DFS(partialPeriodicPatterns):
         :type outFile: csv file
         """
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
+        writer = open(self._oFile, 'w+', encoding='utf-8')
         for x, y in self._finalPatterns.items():
             if len(x) == 1:
                 writer.write(f'{x[0]}:{y[0]}:{y[1]}\n')

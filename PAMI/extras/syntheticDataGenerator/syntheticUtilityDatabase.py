@@ -146,7 +146,7 @@ class syntheticUtilityDatabase:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for items, utilities in self.transactions:
                 f.write('\t'.join(map(str, items)) + ':' + str(sum(utilities)) + ':' + '\t'.join(map(str, utilities))
                         + '\n')

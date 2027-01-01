@@ -70,7 +70,7 @@ class Description:
     def features(self, parameters):
         """The features of a task on this database; every threshold is turned into a share of the database."""
         number = lambda v: float(v) if isinstance(v, str) else v
-        share = lambda v, whole: v if isinstance(v, float) and v < 1 else v / whole
+        share = lambda v, whole: v if isinstance(v, float) and v <= 1 else v / whole
         threshold = next((number(parameters[name]) for name in ("minSup", "minPS", "minUtil") if name in parameters), 1)
         whole = self.total if self.kind == "utility" else self.transactions
         s = max(threshold / whole if self.kind == "utility" else share(threshold, whole), 1e-9)

@@ -22,6 +22,7 @@ Copyright (C)  2021 Rage Uday Kiran
 
 import sys
 import pandas as pd
+from PAMI._databaseIO import cellItems as _cellItems
 import os
 import psutil
 import time
@@ -93,9 +94,11 @@ class Parquet2CSV:
         self.start = time.time()
         df = pd.read_parquet(self.inputFile)
 
-        with open(self.outputFile, "w") as f:
+        with open(self.outputFile, "w", encoding='utf-8') as f:
             for row in zip(*(df.iloc[:, k].tolist() for k in range(df.shape[1]))):
-                f.write(self.sep.join(str(cell) for cell in row if cell != "" and not pd.isna(cell)) + "\n")
+                # a list, as in the parquet files that PAMI writes, holds the items of a transaction
+                cells = [cell for cells in row for cell in _cellItems(cells, '\0')]
+                f.write(self.sep.join(str(cell) for cell in cells if cell != "" and not pd.isna(cell)) + "\n")
 
         self.end = time.time()
 

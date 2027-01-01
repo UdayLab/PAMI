@@ -116,7 +116,7 @@ class DenseFormatDF:
 
 
         self.outputFile = outputFile
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             if condition not in condition_operator:
                 print('Condition error')
             else:
@@ -151,7 +151,7 @@ class DenseFormatDF:
         """
 
         self.outputFile = outputFile
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             if condition not in condition_operator:
                 print('Condition error')
             else:
@@ -189,7 +189,7 @@ class DenseFormatDF:
         :type thresholdValue: int or float
         """
         self.outputFile = outputFile
-        writer = open(self.outputFile, 'w+')
+        writer = open(self.outputFile, 'w+', encoding='utf-8')
         # with open(self.outputFile, 'w+') as f:
         count = 0
         tids = []
@@ -222,7 +222,7 @@ class DenseFormatDF:
     def convert2UncertainTransactional(self, outputFile: str, condition: str,
                                        thresholdValue: Union[int, float]) -> None:
         self.outputFile = outputFile
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             if condition not in condition_operator:
                 print('Condition error')
             else:
@@ -261,7 +261,7 @@ class DenseFormatDF:
         """
 
         self.outputFile = outputFile
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             for tid in self.tids:
                 df = self.inputDF.loc[tid].dropna()
                 f.write(f'{df.index[0]}')

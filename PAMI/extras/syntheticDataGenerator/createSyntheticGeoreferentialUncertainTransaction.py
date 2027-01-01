@@ -78,7 +78,7 @@ class createSyntheticGeoreferentialUncertainTransaction:
         cells = _rd.sample(range(self._noOfItems * self._noOfItems), self._noOfItems)
         points = ['(' + str(cell // self._noOfItems + 1) + ' ' + str(cell % self._noOfItems + 1) + ')'
                   for cell in cells]
-        with open(outputFile, 'w') as writer:
+        with open(outputFile, 'w', encoding='utf-8') as writer:
             for i in range(self._totalTransactions):
                 length = min(_rd.randint(1, max(1, 2 * self._avgTransactionLength - 1)), self._noOfItems)
                 items = _rd.sample(points, length)

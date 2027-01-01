@@ -130,7 +130,7 @@ class Ledger:
                  "previous": self.entries[-1]["hash"] if self.entries else None}
         entry = json.loads(json.dumps(entry, default=str))
         entry["hash"] = self._digest(entry)
-        with open(self.path, "a") as file:
+        with open(self.path, "a", encoding='utf-8') as file:
             file.write(json.dumps(entry) + "\n")
         self.entries.append(entry)
         temporary = self.headPath.with_name(self.headPath.name + ".tmp")
@@ -218,7 +218,7 @@ class Experiment:
     def send(self, message):
         """Store a message and return it."""
         self.messages.append(message)
-        with open(self.folder / "messages.jsonl", "a") as file:
+        with open(self.folder / "messages.jsonl", "a", encoding='utf-8') as file:
             file.write(json.dumps(asdict(message), default=str) + "\n")
         return message
 

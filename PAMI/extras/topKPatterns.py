@@ -68,7 +68,7 @@ class topKPatterns:
     def _readPatterns(self) -> list:
         """Return the patterns of the input file, longest first; patterns of equal length keep their order."""
         patterns = []
-        with open(self.inputFile, 'r') as f:
+        with open(self.inputFile, 'r', encoding='utf-8-sig') as f:
             for line in f:
                 items = [item.strip() for item in line.strip().split(':')[0].split(self.sep)]
                 items = [item for item in items if item]
@@ -100,7 +100,7 @@ class topKPatterns:
         None
         """
         patterns = self._readPatterns()[:int(self.k)]
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for patternId, pattern in enumerate(patterns, start=1):
                 for item in pattern:
                     f.write(f'{patternId}\t{item}\n')

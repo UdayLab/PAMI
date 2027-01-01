@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import zipfile
+from pathlib import Path
 
 from PAMI.agent._state import sha256
 from PAMI.chat import _mining
@@ -21,6 +22,7 @@ from pathlib import Path
 
 from PAMI.agent import _execute
 from PAMI.agent._registry import registry
+from PAMI.chat._mining import asRead
 
 record = json.loads(Path(__file__).with_name("record.json").read_text(encoding="utf-8"))
 files = [record["database"], *record["otherFiles"].values()]
@@ -29,9 +31,10 @@ if len(sys.argv) != len(files) + 1:
 for path, item in zip(sys.argv[1:], files):
     if hashlib.sha256(Path(path).read_bytes()).hexdigest() != item["sha256"]:
         sys.exit(f"{{path}} is not the file of the run: its checksum differs from that of {{item['name']}}")
+paths = [asRead(path, item, record["separator"], f"read{{number}}.txt") for number, (path, item) in enumerate(zip(sys.argv[1:], files))]
 parameters = {{name: record["values"][name] for name in record["values"]}}
-parameters.update(zip(record["otherFiles"], sys.argv[2:]))
-result = _execute.run(record["algorithm"], sys.argv[1], parameters, "repeated.jsonl", record["separator"],
+parameters.update(zip(record["otherFiles"], paths[1:]))
+result = _execute.run(record["algorithm"], paths[0], parameters, "repeated.jsonl", record["separator"],
                       record["limits"]["seconds"], record["limits"]["memoryMB"])
 if result["status"] != "ok":
     sys.exit(f"the run ended with {{result['status']}}: {{result.get('message')}}")
@@ -51,14 +54,21 @@ def _digest(path):
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
-def _file(chat, name):
+def _file(chat, name, entry=None):
     dataset = chat.find("datasets", name)
     if dataset is None:
         raise _mining.MiningError(f"the dataset {name} of this run was removed, so that the run cannot be recorded")
     path, profile = chat.folder / dataset["file"], dataset["profile"]
+    original = path.with_suffix(Path(dataset["name"]).suffix.lower())
+    converted = original != path and original.suffix != "" and original.is_file() and not dataset.get("madeFrom")
+    path = original if converted else path                             # the file that the user has
     found = {"id": name, "name": dataset["name"], "sha256": sha256(path), "bytes": path.stat().st_size, "kind": profile.get("kind"),
              "statistics": {key: profile[key] for key in ("transactions", "items", "averageLength", "density", "problems")
                             if key in profile}}
+    if converted:
+        found["convertedToText"] = True
+    if entry is not None and _mining.databaseOf(chat, dataset, entry) != chat.folder / dataset["file"]:
+        found["withoutTimestamps"] = True
     if dataset.get("madeFrom"):
         found["madeFrom"] = dataset["madeFrom"]
     return found
@@ -76,7 +86,7 @@ def record(chat, run):
     return {
         "format": 1, "run": run["id"], "request": asked[-1] if asked else None, "conditions": run.get("request") or [],
         "algorithm": run["algorithm"], "family": entry["family"], "values": values, "advice": run.get("advice") or {},
-        "reason": run["reason"], "languageModel": model, "database": _file(chat, run["dataset"]), "otherFiles": others,
+        "reason": run["reason"], "languageModel": model, "database": _file(chat, run["dataset"], entry), "otherFiles": others,
         "separator": run["separator"], "limits": {"seconds": run["seconds"], "memoryMB": run["memoryMB"]},
         "log": [{"time": run[key], "event": event} for key, event in (
             ("added", "proposed"), ("started", "approved and started"), ("ended", "ended")) if run.get(key)],

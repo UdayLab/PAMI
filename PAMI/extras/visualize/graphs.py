@@ -53,7 +53,7 @@ class graphDatabase:
         ValueError
             If the file contains no graph.
         """
-        with open(self.iFile, 'r') as file:
+        with open(self.iFile, 'r', encoding='utf-8-sig') as file:
             lines = file.readlines()
 
         current_graph = None

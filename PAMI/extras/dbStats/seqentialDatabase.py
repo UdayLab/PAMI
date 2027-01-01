@@ -9,6 +9,7 @@ This module is an older variant of :mod:`PAMI.extras.dbStats.SequentialDatabase`
 import os
 import statistics
 import pandas as pd
+from PAMI._databaseIO import cellItems as _cellItems
 import validators
 import numpy as np
 from urllib.request import urlopen
@@ -158,15 +159,16 @@ class sequentialDatabase:
                                  "found " + str(i))
             column = 'Transactions' if 'Transactions' in i else 'Patterns'
             for tid, tokens in zip(self.inputFile['tid'], self.inputFile[column]):
-                seqlist, NumOfSeq = _splitSequence(tokens, '-1')
-                self.NumOfSeqList.append(NumOfSeq)
-                self.database[tid] = seqlist
+                seqlist, NumOfSeq = _splitSequence(_cellItems(tokens, self.sep), '-1')
+                if seqlist:
+                    self.NumOfSeqList.append(NumOfSeq)
+                    self.database[tid] = seqlist
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
-                lines = (line.decode("utf-8") for line in urlopen(self.inputFile))
+                lines = (line.decode('utf-8-sig') for line in urlopen(self.inputFile))
             else:
                 try:
-                    with open(self.inputFile, 'r', encoding='utf-8') as f:
+                    with open(self.inputFile, 'r', encoding='utf-8-sig') as f:
                         lines = f.readlines()
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
@@ -441,7 +443,7 @@ class sequentialDatabase:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for key, value in data_.items():
                 f.write(f'{key}\t{value}\n')
 

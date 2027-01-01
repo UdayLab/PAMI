@@ -118,7 +118,7 @@ class Fasta2CSV:
         """
         self.start_time = time.time()
         sequences = []
-        with open(filename, "r") as f:
+        with open(filename, "r", encoding='utf-8-sig') as f:
             for line in f:
                 line = line.strip()
                 if line.startswith(">"):

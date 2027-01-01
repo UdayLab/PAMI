@@ -116,7 +116,7 @@ def explore(ask, trial, backends=("cpu",), steps=STEPS, record=None):
 
 def describe(size, columns, values):
     """A pattern without the names of its items."""
-    named = [f"{name} {value:g}" if isinstance(value, float) else f"{name} {value}"
+    named = [f"{name} {value:.12g}" if isinstance(value, float) else f"{name} {value}"
              for name, value in zip(list(columns or [])[1:], values)] or [str(value) for value in values[:4]]
     return f"a group of {size} item{'s' * (size > 1)}" + (f" with {', '.join(named)}" if named else "")
 

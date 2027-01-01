@@ -1,5 +1,6 @@
 """One turn of a chat: the message of the user, the calls of tools by the language model, and its answer."""
 
+import copy
 import json
 import queue
 import threading
@@ -231,7 +232,8 @@ def _turn(chat, provider, model, text, allowed):
         chat.data["notes"] = []
         content = "".join(f"[PAMI note: {note}]\n" for note in kept + notes) + (
             "\n" if kept or notes else "") + text
-        messages.append({"role": "user", "content": content, "shown": text, "told": kept + notes, "time": now()})
+        messages.append({"role": "user", "content": content, "shown": text, "told": kept + notes, "time": now(),
+                         "statedBefore": copy.deepcopy(chat.data.get("stated"))})
         if chat.data["title"] == "New chat":
             line = " ".join(text.split())
             chat.data["title"] = line[:_TITLE] + ("..." if len(line) > _TITLE else "")
@@ -452,7 +454,8 @@ def rewind(chat, position):
         if any("told" not in message for message in later):
             raise ValueError("this message was sent with an earlier version of PAMI and cannot be changed; copy it instead")
         text = later[0]["shown"]
-        chat.data.pop("stated", None)                                  # the conditions are read again with the new text
+        if "statedBefore" not in later[0]:                             # from an earlier version
+            chat.data.pop("stated", None)                              # the conditions are read again with the new text
         learnt = {kind: list(chat.data.get(kind) or ()) for kind in ("lessons", "quizzes")}
         _takeBack(chat, position, [note for message in later for note in message["told"]])
         chat.data.update(learnt)                                       # the answers of the user in a quiz are not lost
@@ -468,6 +471,11 @@ def _takeBack(chat, start, notes):
     with chat.lock:
         messages = chat.data["messages"]
         runs = [message["run"] for message in messages[start:] if message.get("run")]
+        if start < len(messages) and "statedBefore" in messages[start]:    # what the user had said before this turn
+            stated = messages[start]["statedBefore"]
+            chat.data.pop("stated", None)
+            if stated is not None:
+                chat.data["stated"] = stated
         del messages[start:]
         chat.data["notes"] = notes + chat.data["notes"]
         for run in runs:

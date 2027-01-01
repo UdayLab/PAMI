@@ -88,7 +88,7 @@ class CSV2Parquet:
         self.start = time.time()
         file = []
         maxLen = 0
-        with open(self.inputFile, "r") as f:
+        with open(self.inputFile, "r", encoding='utf-8-sig') as f:
             for line in f:
                 file.append(line.strip().split(self.sep))
                 maxLen = max(maxLen, len(file[-1]))

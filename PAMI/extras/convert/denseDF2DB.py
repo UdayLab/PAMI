@@ -95,7 +95,7 @@ class denseDF2DB:
         requireCondition(condition)
         self.outputFile = outputFile
         names = [str(item) for item in self.items]
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for row, columns in satisfying(self.inputDF, condition, thresholdValue):
                 f.write('\t'.join(names[k] for k in columns) + '\n')
 
@@ -120,7 +120,7 @@ class denseDF2DB:
         requireCondition(condition)
         self.outputFile = outputFile
         names = [str(item) for item in self.items]
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for row, columns in satisfying(self.inputDF, condition, thresholdValue):
                 f.write(f'{self.tids[row] + 1}\t' + '\t'.join(names[k] for k in columns) + '\n')
 
@@ -157,7 +157,7 @@ class denseDF2DB:
         if condition not in condition_operator:
             raise ValueError('condition must be one of ' + ', '.join(condition_operator))
         self.outputFile = outputFile
-        with open(self.outputFile, 'w') as writer:
+        with open(self.outputFile, 'w', encoding='utf-8') as writer:
             for start in range(0, len(self.tids), interval):
                 positions, items, values = [], [], []
                 for position, row in enumerate(range(start, min(start + interval, len(self.tids))), start=1):
@@ -195,7 +195,7 @@ class denseDF2DB:
         requireCondition(condition)
         self.outputFile = outputFile
         names = [str(item) for item in self.items]
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for row, columns in satisfying(self.inputDF, condition, thresholdValue):
                 probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self.inputDF.iat[row, k]), 2)) for k in columns]
                 f.write('\t'.join(names[k] for k in columns) + ':' + '\t'.join(map(str, probabilities)) + '\n')
@@ -217,7 +217,7 @@ class denseDF2DB:
         None
         """
         self.outputFile = outputFile
-        with open(self.outputFile, 'w') as f:
+        with open(self.outputFile, 'w', encoding='utf-8') as f:
             f.writelines(utilityLines(self.inputDF))
 
     def getFileName(self) -> str:

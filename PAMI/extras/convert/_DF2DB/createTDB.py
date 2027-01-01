@@ -100,7 +100,7 @@ class createTDB:
         :type outFile: csv file
         """
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
+        writer = open(self._oFile, 'w+', encoding='utf-8')
         for x in self._updatedItems:
             s = str()
             for j in x:

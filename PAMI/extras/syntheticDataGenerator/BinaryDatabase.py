@@ -151,7 +151,7 @@ class BinaryDatabase:
         -------
         None
         """
-        with open(filename, 'w') as f:
+        with open(filename, 'w', encoding='utf-8') as f:
             for row in self._matrix:
                 f.write(str(self.sep).join(map(str, row.tolist())) + '\n')
 

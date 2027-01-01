@@ -35,7 +35,7 @@ def _topLinesBySupport(lines: list, k: int) -> list:
 
 def _drawPatterns(file, topk, markerSize, zoom, width, height, title, oFile, show):
     """Draw the points of the ``topk`` patterns of a pattern file; the points of one pattern are one trace."""
-    with open(file, "r") as f:
+    with open(file, "r", encoding='utf-8-sig') as f:
         lines = _topLinesBySupport([line for line in f if line.strip()], int(topk))
 
     longitude, latitude, frequency, item, pattern = [], [], [], [], []

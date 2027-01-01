@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from PAMI.assistant import _tools
 from PAMI.assistant._download import llamaServer, modelFiles
-from PAMI.assistant._hardware import detect
+from PAMI.assistant._hardware import _size, detect, deviceFor
 from PAMI.assistant._install import chooseModel, chooseVersion
 from PAMI.assistant._knowledge import index
 from PAMI.assistant._registry import DEFAULT_MODEL, MODELS
@@ -133,7 +133,8 @@ class Assistant:
                                  f"{', '.join(self.model.quantizations)}.")
             if device not in ("auto", "cpu", "gpu"):
                 raise ValueError(f"device must be 'auto', 'cpu' or 'gpu', not {device!r}.")
-            self.device = "gpu" if device == "gpu" or (device == "auto" and hardware.gpus) else "cpu"
+            fits = hardware.gpus and deviceFor(_size(self.model.quantizations[quantization]), hardware) == "gpu"
+            self.device = "gpu" if device == "gpu" or device == "auto" and fits else "cpu"
             self.quantization = quantization
 
     def download(self):

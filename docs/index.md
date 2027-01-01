@@ -1,19 +1,21 @@
 ---
 hide: [navigation, toc]
-title: From Data to Discovery
+title: Pattern Mining and Knowledge Discovery
 ---
 
-![PAMI Agent-AI: From Data to Discovery. A robot genie in a magician's dress with the letters KDD holds the wand PAMI and asks a data scientist beside a database: What's your wish? 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Four steps: plan, approve, mine, explain.](img/readme/newBanner_v2.png)
+![PAMI Agent-AI: Pattern Mining and Knowledge Discovery. A robot genie in a magician's dress with the letters KDD asks: What's your wish? A scientist at a laptop answers: Find valuable patterns. The wand of the genie points at a database named Big Data, in which the pattern beer, diapers lights up. 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Five steps: intent understanding, data preparation, algorithm orchestration, pattern mining and validation, explanation and knowledge discovery.](img/readme/newBanner_v4.png)
 
 <div class="pami-hero" markdown>
 
-# PAMI Agent-AI: From Data to Discovery
+# PAMI Agent-AI: Pattern Mining and Knowledge Discovery
 
 **Find the patterns in your data. Just ask.**
 
 PAMI is a free Python library with 158 algorithms that find what occurs together in data: on receipts, in sensors, on maps, in networks. **PAMI Agent-AI** adds an agent and a conversation, so that you can begin with a question instead of an algorithm.
 
 [Start in ten minutes](start/index.md){ .md-button .md-button--primary } [Discover Agent-AI](agent/index.md){ .md-button } [Write code with PAMI](code/index.md){ .md-button }
+
+[:fontawesome-brands-youtube: Watch on YouTube](https://youtu.be/o8WoXa9eq-k){ .md-button } [:fontawesome-brands-instagram: Follow on Instagram](https://www.instagram.com/patternmining/){ .md-button }
 
 </div>
 

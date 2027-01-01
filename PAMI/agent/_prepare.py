@@ -635,7 +635,9 @@ class _Preparation:
                 raise PreparationError(f"no row has {name}={'|'.join(values)}", "no row fulfils the condition of where")
             self.step("rows", f"Only the {len(rows)} of the {before} rows with {name} = {' or '.join(values)} are used.",
                       required=True)
-            if len(wanted) == 1:                                       # it now says the same of every row
+            needed = {part for option in ("transaction", "item", "time", "quantity", "price")
+                      for part in [self.options.get(option), *str(self.options.get(option) or "").split("+")]}
+            if len(wanted) == 1 and name not in needed:                # it now says the same of every row
                 self.table = Table(self.table.columns[:index] + self.table.columns[index + 1:],
                                    [row[:index] + row[index + 1:] for row in rows], self.table.source, self.table.sep)
                 rows = self.table.rows
@@ -734,6 +736,12 @@ class _Preparation:
                 and self.columns.rate():
             quantity, price = self.columns.rate()                      # sets, and minutes per set
         utility, rows = self._utility(quantity, price, rows)
+        if utility:
+            negative = sum(utility(row) < 0 for row in rows)
+            if negative:
+                self.step("negative utilities", f"{negative} rows have a utility below 0, such as discounts, and are left out. The miners "
+                          "need utilities of 0 or more: a negative one would hide patterns.", required=True)
+                rows = [row for row in rows if utility(row) >= 0]
         spelling = self._spelling([row[item] for row in rows])
         key = lambda row: tuple(row[name] for name in keys)
         repeated = len(rows) - len({(key(row), spelling.get(row[item], row[item]),
@@ -932,8 +940,8 @@ class _Preparation:
         for name in used:
             if name in columns.numeric and len(columns.distinct[name]) > 6:
                 cuts = self._cuts([_number(cell, name) for cell in columns.cells[name]])
-                named = [f"{name}<{cuts[0]:g}", *(f"{a:g}<={name}<{b:g}" for a, b in zip(cuts, cuts[1:])),
-                         f"{name}>={cuts[-1]:g}"] if cuts else []
+                named = [f"{name}<{cuts[0]:.12g}", *(f"{a:.12g}<={name}<{b:.12g}" for a, b in zip(cuts, cuts[1:])),
+                         f"{name}>={cuts[-1]:.12g}"] if cuts else []
                 if cuts and self.step(f"ranges of {name}", f"The {len(columns.distinct[name])} numbers of the column "
                                       f"{name} are divided into the {len(named)} ranges {', '.join(named)}, which hold "
                                       "about the same number of rows."):

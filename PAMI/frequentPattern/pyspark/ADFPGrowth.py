@@ -2598,7 +2598,7 @@ def _shipPackageModule(sc, moduleName, path):
             name = '/'.join(parts[:k]) + '/__init__.py'
             source = ''
             if _os.path.isfile(_os.path.join(root, name)):
-                with open(_os.path.join(root, name)) as fh:
+                with open(_os.path.join(root, name), encoding='utf-8-sig') as fh:
                     source = fh.read()
             z.writestr(name, source + "\n__path__ = __import__('pkgutil').extend_path(__path__, __name__)\n")
         z.write(path, '/'.join(parts) + '.py')
@@ -3034,7 +3034,7 @@ class ADFPGrowth(_frequentPatterns):
         self._aggregatePrefixes = bool(aggregatePrefixes)
         if isinstance(costFeedback, str):
             import json as _json
-            with open(costFeedback) as fh:
+            with open(costFeedback, encoding='utf-8-sig') as fh:
                 costFeedback = _json.load(fh)
         self._costFeedback = dict(costFeedback) if costFeedback else None
         self._itemTimes = {}
@@ -4136,7 +4136,7 @@ class ADFPGrowth(_frequentPatterns):
             Name of the JSON file.
         """
         import json as _json
-        with open(path, 'w') as fh:
+        with open(path, 'w', encoding='utf-8') as fh:
             _json.dump(self._itemTimes, fh)
 
     def getLoadStatistics(self):
@@ -4408,13 +4408,13 @@ class ADFPGrowth(_frequentPatterns):
             return
         patterns = self.getPatterns()
         if fmt == 'txt':
-            with open(outFile, 'w') as writer:
+            with open(outFile, 'w', encoding='utf-8') as writer:
                 for pattern, sup in patterns.items():
                     writer.write("%s:%s\n" % (pattern, sup))
             return
         if fmt in ('csv', 'tsv'):
             import csv as _csvmod
-            with open(outFile, 'w', newline='') as fh:
+            with open(outFile, 'w', newline='', encoding='utf-8') as fh:
                 w = _csvmod.writer(fh, delimiter=',' if fmt == 'csv' else '\t')
                 w.writerow(['Patterns', 'Support'])
                 for pattern, sup in patterns.items():
@@ -4422,7 +4422,7 @@ class ADFPGrowth(_frequentPatterns):
             return
         if fmt == 'json':
             import json as _json
-            with open(outFile, 'w') as fh:
+            with open(outFile, 'w', encoding='utf-8') as fh:
                 for items, sup in _patternRows(patterns):
                     fh.write(_json.dumps({'Patterns': items, 'Support': sup}) + '\n')
             return
@@ -4435,7 +4435,8 @@ class ADFPGrowth(_frequentPatterns):
             if len(patterns) > 1048575:
                 raise ValueError("%d patterns exceed the row limit of an Excel worksheet; use another format"
                                  % len(patterns))
-            self.getPatternsAsDataFrame().to_excel(outFile, index=False)
+            from PAMI._databaseIO import saveTable as _saveTable
+            _saveTable(self.getPatternsAsDataFrame(), outFile, "xlsx")
             return
         if fmt == 'rdd':
             sc = self._getSparkContext()

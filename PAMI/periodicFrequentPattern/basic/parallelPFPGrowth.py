@@ -748,10 +748,10 @@ class parallelPFPGrowth(_ab._periodicFrequentPatterns):
             self._oFile = _storage.normalize(outFile)
             return
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
         self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
+        with open(self._oFile, 'w+', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():
                 s1 = x + ":" + str(y[0]) + ":" + str(y[1])
                 writer.write("%s \n" % s1)

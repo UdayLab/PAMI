@@ -115,7 +115,7 @@ class generateBinaryDatabase:
         -------
         None
         """
-        with open(filename, 'w') as f:
+        with open(filename, 'w', encoding='utf-8') as f:
             for row in self.db:
                 f.write(sep.join(map(str, row.tolist())) + '\n')
 

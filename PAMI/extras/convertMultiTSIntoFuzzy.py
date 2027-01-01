@@ -88,7 +88,7 @@ class convertMultipleTSIntoFuzzy:
     def _fuzzyMembershipFunc(self) -> None:
         self._RegionsCal, self._RegionsLabel, self._LabelKey = [], [], {}
         try:
-            with open(self._FuzFile, 'r', encoding='utf-8') as f:
+            with open(self._FuzFile, 'r', encoding='utf-8-sig') as f:
                 count = 0
                 for line in f:
                     line = line.strip()
@@ -116,7 +116,7 @@ class convertMultipleTSIntoFuzzy:
     def _creatingItemSets(self) -> None:
         self._transactionsDB, self._fuzzyValuesDB, self._timeEvents = [], [], []
         try:
-            with open(self._iFile, 'r', encoding='utf-8') as f:
+            with open(self._iFile, 'r', encoding='utf-8-sig') as f:
                 for line in f:
                     line = line.strip()
                     line = line.split("\n")[0]
@@ -172,7 +172,7 @@ class convertMultipleTSIntoFuzzy:
         None
         """
         self.mine()
-        with open(outputFile, 'w') as writer:
+        with open(outputFile, 'w', encoding='utf-8') as writer:
             self._write(writer)
 
     def _write(self, writer) -> None:

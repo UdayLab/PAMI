@@ -1,10 +1,12 @@
 <div align="center">
 
-![PAMI Agent-AI: From Data to Discovery. A robot genie in a magician's dress with the letters KDD holds the wand PAMI and asks a data scientist beside a database: What's your wish? 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Four steps: plan, approve, mine, explain.](images/newBanner_v2.png)
+![PAMI Agent-AI: Pattern Mining and Knowledge Discovery. A robot genie in a magician's dress with the letters KDD asks: What's your wish? A scientist at a laptop answers: Find valuable patterns. The wand of the genie points at a database named Big Data, in which the pattern beer, diapers lights up. 158 algorithms, 47 pattern families, 34+ synthetic data generators, free and open source. Agentic, ReAct, intent handling, works with LLMs. Five steps: intent understanding, data preparation, algorithm orchestration, pattern mining and validation, explanation and knowledge discovery.](images/newBanner_v4.png)
 
 [![PyPI](https://img.shields.io/pypi/v/PAMI)](https://pypi.org/project/pami/) [![Python versions](https://img.shields.io/pypi/pyversions/PAMI)](https://pypi.org/project/pami/) [![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml) [![Documentation](https://readthedocs.org/projects/pami-1/badge/?version=latest)](https://pami-1.readthedocs.io/en/latest/?badge=latest)
 
 [Website](https://udaylab.github.io/PAMI/) · [Documentation](https://pami-1.readthedocs.io) · [Tutorial](tutorial/README.md) · [Notebooks](notebooks/README.md) · [Discussions](https://github.com/UdayLab/PAMI/discussions)
+
+[![Watch PAMI on YouTube](https://img.shields.io/badge/YouTube-Watch%20the%20video-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/o8WoXa9eq-k) [![Follow PAMI on Instagram](https://img.shields.io/badge/Instagram-Follow%20%40patternmining-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/patternmining/)
 
 </div>
 
@@ -94,6 +96,7 @@ You approve every run. For 34 of the 47 families, the agent then checks the resu
 | choose, prepare and trust | [Master](tutorial/master.md) |
 | build with it, or add an algorithm | [Expert](tutorial/expert.md) · [For coders](https://udaylab.github.io/PAMI/code/index.html) · [Contributing](CONTRIBUTING.md) |
 | try an algorithm in the browser | [One notebook for every algorithm](notebooks/README.md) |
+| watch and follow | [YouTube](https://youtu.be/o8WoXa9eq-k) · [Instagram](https://www.instagram.com/patternmining/) |
 | get help | [Common questions](tutorial/help.md) · [Discussions](https://github.com/UdayLab/PAMI/discussions) · [Report an error](https://github.com/UdayLab/PAMI/issues) · [Security](SECURITY.md) |
 
 The idea of PAMI came from the [Kitsuregawa Lab](https://www.tkl.iis.u-tokyo.ac.jp/new/resources?lang=en) of the University of Tokyo, and it has been developed at the University of Aizu since 2020. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).

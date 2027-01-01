@@ -50,7 +50,7 @@ def _differ(found, expected, tolerance=TOLERANCE):
 def schema(path):
     """The patterns of a result file and the check that each is well formed and reported once."""
     patterns, bad, repeated = {}, [], []
-    with open(path) as file:
+    with open(path, encoding='utf-8-sig') as file:
         for line in file:
             record = json.loads(line)
             items, values = tuple(record["items"]), record["values"]
@@ -205,7 +205,7 @@ def certificate(patterns, model, seconds, folder=None):
     more = {}
     if status == "refuted" and folder is not None and found["answer"] is not None:
         more["answer"] = str(Path(folder) / "checker-answer.jsonl")
-        with open(more["answer"], "w") as file:
+        with open(more["answer"], "w", encoding='utf-8') as file:
             file.writelines(json.dumps({"items": list(items), "values": values}) + "\n"
                             for items, values in sorted(found["answer"].items()))
     if found["undecided"]:

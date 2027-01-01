@@ -593,9 +593,9 @@ class gPFMinerBit(_TabularPatternMiner):
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            _dbIO.saveDataFrame(_dbIO.patternFrame(self), outFile, fileFormat)
             return
-        with open(outFile, 'w') as writer:
+        with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, values in self._patterns.items():
                 items = "\t".join(str(item) for item in pattern)
                 writer.write("%s:%s:%s\n" % (items, values[0], values[1]))
@@ -609,7 +609,7 @@ class gPFMinerBit(_TabularPatternMiner):
         fileName : str
             Name of the output file.
         """
-        with open(fileName, "w") as f:
+        with open(fileName, "w", encoding='utf-8') as f:
             for key in self._patterns:
                 f.write(str(key) + "\t" + str(self._patterns[key][0]) + "\t" + str(self._patterns[key][1]) + "\n")
 

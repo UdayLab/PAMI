@@ -137,10 +137,10 @@ class plotItemCooccurrenceHeatmap:
         if self._iFile.startswith(('http:', 'https:')):
             data = _urlopen(self._iFile)
             for line in data:
-                line = line.decode("utf-8").strip()
+                line = line.decode('utf-8-sig').strip()
                 yield [i for i in (t.rstrip() for t in line.split(self._sep)) if i]
         else:
-            with open(self._iFile, 'r', encoding='utf-8') as f:
+            with open(self._iFile, 'r', encoding='utf-8-sig') as f:
                 for line in f:
                     line = line.strip()
                     yield [i for i in (t.rstrip() for t in line.split(self._sep)) if i]

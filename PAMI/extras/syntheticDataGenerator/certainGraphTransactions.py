@@ -129,7 +129,7 @@ class certainGraphTransactions:
         -------
         None
         """
-        with open(self.outputFileName, 'w') as oFile:
+        with open(self.outputFileName, 'w', encoding='utf-8') as oFile:
             for i in range(self.numGraphs):
                 numVertices = random.randint(max(self.avgNumVertices-3, 1), self.avgNumVertices+3)
                 numEdges = random.randint(max(self.avgNumEdges-3, 0), self.avgNumEdges+3)

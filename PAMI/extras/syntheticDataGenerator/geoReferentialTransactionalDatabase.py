@@ -242,7 +242,7 @@ class geoReferentialTransactionalDatabase:
         None
         """
 
-        with open(filename, 'w') as f:
+        with open(filename, 'w', encoding='utf-8') as f:
             for line in self.db:
                 # f.write(','.join(map(str, line)) + '\n')
                 line = list(map(str, line))

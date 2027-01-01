@@ -281,6 +281,8 @@ def main(argv=None):
         rest.append(token)
         index += 1
     args = parser.parse_args(rest)
+    if args.sep:
+        args.sep = args.sep.replace("\\t", "\t")             # a shell hands over the two signs
     from PAMI._parameterNames import ALIASES
     for name in [name for name in parameters if name in ALIASES]:
         new = ALIASES[name]

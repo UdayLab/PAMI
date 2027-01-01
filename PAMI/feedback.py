@@ -26,7 +26,7 @@ import os
 import platform
 import sys
 import time
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 PAGE, TEMPLATE = "https://github.com/UdayLab/PAMI/issues/new", "feedback.yml"
 RATINGS = ("bad", "fine", "good")
@@ -88,8 +88,11 @@ def address(rating=None, comment="", part="PAMI"):
 
     if rating is not None and rating not in RATINGS:
         raise ValueError(f"the rating must be one of {', '.join(RATINGS)}")
+    comment = str(comment or "")[:LENGTH]
+    while len(quote(comment)) > 3 * LENGTH:                # a letter of another alphabet needs up to 12 signs in an address
+        comment = comment[:-max(1, len(comment) // 20)]
     fields = {"template": TEMPLATE, "title": f"Feedback on {part}" + (f": {rating}" if rating else ""),
-              "rating": rating or "", "comment": str(comment or "")[:LENGTH],
+              "rating": rating or "", "comment": comment,
               "system": f"{part}, PAMI {__version__}, Python {platform.python_version()}, {platform.system()}"}
     return PAGE + "?" + urlencode({name: value for name, value in fields.items() if value})
 

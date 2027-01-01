@@ -184,7 +184,7 @@ def main():
     text = summary(rows, errors, notes)
     print("\n" + text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding='utf-8') as f:
             f.write(text)
     if a.json:
         Path(a.json).write_text(json.dumps([dict(algorithm=x, type=t, required=q, **r) for x, t, r, q in rows], indent=1))

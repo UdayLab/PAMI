@@ -14,6 +14,7 @@ let token = opened.get("token") || remembered.get("token") || "";
 if (token) remembered.set("token", token);
 
 let state = null, chat = null, busy = false, poll = null;
+let lost = false;
 const modelsOf = {}, tables = {}, drafts = {};
 
 function el(tag, properties = {}, ...children) {
@@ -465,7 +466,15 @@ const active = run => run.status === "running" || run.status === "checking";
 async function refresh() {
   if (busy) return;
   if (document.hidden) { poll = setTimeout(guard(refresh), 4000); return; }
-  const id = chat.id, next = await api("GET", chatPath());
+  const id = chat.id;
+  let next;
+  try { next = await api("GET", chatPath()); } catch (error) {
+    clearTimeout(poll);
+    poll = setTimeout(guard(refresh), 4000);                           // such as after the computer has slept
+    lost = true;
+    throw error;
+  }
+  if (lost) { lost = false; banner(); }
   if (chat.id !== id || busy) return;
   const changed = JSON.stringify(next) !== JSON.stringify(chat), before = chat;
   chat = next;
@@ -489,7 +498,10 @@ function showFeedback() {
       "aria-label": "What should we keep or improve?"});
     const link = el("a", {href: answer.address, target: "_blank", rel: "noopener noreferrer", className: "button",
       textContent: "Continue on GitHub", onclick: () => setTimeout(hide, 500)});
-    text.oninput = () => { link.href = answer.address + (text.value.trim() ? "&comment=" + encodeURIComponent(text.value.trim()) : ""); };
+    text.oninput = () => {
+      while (encodeURIComponent(text.value).length > 6000) text.value = [...text.value].slice(0, -20).join("");
+      link.href = answer.address + (text.value.trim() ? "&comment=" + encodeURIComponent(text.value.trim()) : "");
+    };
     place.replaceChildren(text, el("p", {className: "note", textContent: answer.note}),
       el("div", {className: "row"}, link, el("button", {textContent: "Close", onclick: hide})));
     text.focus();
@@ -648,7 +660,9 @@ function knowledgeDialog() {
 }
 
 function lookupCard(item) {
-  const fields = Object.entries(item.terms).map(([name, words]) => [name, el("input", {value: words,
+  const typed = drafts[`${chat.id} ${item.id}`] ||= {};                // a new drawing must not bring an emptied term back
+  const fields = Object.entries(item.terms).map(([name, words]) => [name, el("input", {value: name in typed ? typed[name] : words,
+    oninput: event => { typed[name] = event.target.value; },
     disabled: item.status !== "proposed", "aria-label": `Search terms for ${name}`})]);
   const problem = el("p", {className: "error"}), box = el("div", {className: "card", "data-item": item.id},
     el("h2", {textContent: `${item.id}: look up ${fields.length} item${fields.length === 1 ? "" : "s"} in Wikipedia (${item.language})`}));
@@ -885,6 +899,7 @@ const upload = guard(async (files, as = "", section = null) => {
       if (section) await withPackage(() => api("POST", `sections/${section.id}/files?name=${encodeURIComponent(file.name)}`, file, true));
       else chat = await addFile(file, as);
     } catch (error) {
+      if (!section) redraw();                                          // the files before this one have been added
       if (!as || files.length === 1) throw error;                      // one unreadable file of a folder stops nothing
       skipped.push(`${file.name}: ${error.message}`);
     }
@@ -967,7 +982,7 @@ async function showDataset(item) {
         onclick: () => prepareDialog(item)}) : null,
       el("button", {textContent: "Apply", className: "primary", onclick: guard(async () => {
         close();
-        chat = await api("PATCH", chatPath(`datasets/${item.id}`), {kind: kind.value,
+        chat = await api("PATCH", chatPath(`datasets/${item.id}`), {kind: kind.value === facts.kind ? undefined : kind.value,
           sep: sep.value.replaceAll("\\t", "\t") || null});
         redraw(); })}),
       el("button", {textContent: "Remove", onclick: guard(async () => {
@@ -1114,6 +1129,9 @@ function barChart(title, measure, rows) {
   return chart;
 }
 
+// a name with a sign that the search understands, such as -5 or a|b, must be written in quotation marks
+const quoted = item => /^[\p{L}\p{N}_]([\p{L}\p{N}_ .]*[\p{L}\p{N}_])?$/u.test(item) && !/^(not|only|exactly)\b/i.test(item) ? item : `"${item.replaceAll('"', '""')}"`;
+
 function patternTable(run) {
   const path = chatPath(`runs/${run.id}`), selected = new Set();
   let sort = "", descending = true, offset = 0, waiting = null;
@@ -1128,7 +1146,7 @@ function patternTable(run) {
     items ||= (await api("GET", `${path}/items`)).items;
     const [, before, last] = search.value.match(/^(.*(?:[,|:]|=>)\s*|=?)(.*)$/), typed = last.trim().toLowerCase();
     names.replaceChildren(...items.filter(([item, name]) => `${item} ${name}`.toLowerCase().includes(typed)).slice(0, 40)
-      .map(([item, name]) => el("option", {value: before + (/[,|"]/.test(item) ? `"${item}"` : item), textContent: name})));
+      .map(([item, name]) => el("option", {value: before + quoted(item), textContent: name})));
   });
   search.addEventListener("focus", suggest);
   search.addEventListener("input", suggest);
@@ -1174,8 +1192,10 @@ function patternTable(run) {
       el("button", {textContent: "Close", onclick: close}))));
   });
   const chart = el("button", {textContent: "Chart", title: "The strongest patterns of this search as bars", onclick: () => draw()});
+  let turn = 0;
   const load = guard(async () => {
-    const page = await api("GET", `${path}/patterns?${query()}&offset=${offset}`);
+    const mine = ++turn, page = await api("GET", `${path}/patterns?${query()}&offset=${offset}`);
+    if (mine !== turn) return;                                         // the answer to an earlier search came late
     measures = page.measures;
     chart.hidden = !measures.length;
     notes.replaceChildren(...page.notes.map(text => el("div", {textContent: text})));
@@ -1185,8 +1205,7 @@ function patternTable(run) {
     const named = item => page.meanings[item] ? el("span", {className: "note", textContent: ` (${page.meanings[item]})`}) : "";
     const cell = parts => page.single ? parts.flatMap((item, index) => [index ? ", " : "", el("button", {className: "item",
       textContent: item, title: "Search with this item", onclick: () => {
-        const quoted = /[,|"]/.test(item) ? `"${item}"` : item;
-        search.value = search.value.trim() ? `${search.value.trim()}, ${quoted}` : quoted; changed(); }}), named(item)])
+        search.value = search.value.trim() ? `${search.value.trim()}, ${quoted(item)}` : quoted(item); changed(); }}), named(item)])
       : [parts.join(", ")];
     const heading = (name, key) => el("th", {}, el("button", {
       textContent: name + (sort === key ? (descending ? " \u2193" : " \u2191") : ""),

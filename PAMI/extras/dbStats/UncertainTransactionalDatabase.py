@@ -117,44 +117,28 @@ class UncertainTransactionalDatabase:
     def readDatabase(self) -> None:
         """Read the items of the input database into :attr:`database` and :attr:`lengthList`.
 
-        A file that cannot be opened prints ``File Not Found`` and ends the program. In a local file the items are
-        neither stripped nor filtered, so that two consecutive separators give an empty item.
+        A file that cannot be opened prints ``File Not Found`` and ends the program.
 
         Returns
         -------
         None
         """
-        # self.creatingItemSets()
-        numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
             self.database = _transactionsOfFrame(self.inputFile, self.sep)
         if isinstance(self.inputFile, str):
+            self.database = {}
             if validators.url(self.inputFile):
-                data = urlopen(self.inputFile)
-                for line in data:
-                    if not line.strip():
-                        continue                                         # as the uncertain miners
-                    numberOfTransaction += 1
-                    line = line.strip()
-                    line = line.decode("utf-8")
-                    temp = line.split(':')
-                    temp1 = [i.rstrip() for i in temp[0].split(self.sep)]
-                    temp1 = [x for x in temp1 if x]
-                    self.database[numberOfTransaction] = temp1
+                lines = [line.decode('utf-8-sig') for line in urlopen(self.inputFile)]
             else:
                 try:
-                    with open(self.inputFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            if not line.strip():
-                                continue                                         # as the uncertain miners
-                            numberOfTransaction += 1
-                            line = line.strip()
-                            temp = line.split(':')
-                            temp1 = [i.strip() for i in temp[0].split(self.sep)]
-                            temp1 = [x for x in temp1 if x]
-                            self.database[numberOfTransaction] = temp1
+                    with open(self.inputFile, 'r', encoding='utf-8-sig') as f:
+                        lines = f.readlines()
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
+            for number, line in enumerate(lines, start=1):
+                items = [item for item in (i.strip() for i in line.split(':')[0].split(self.sep)) if item]
+                if items:                                                # a transaction without items is none
+                    self.database[number] = items
         self.lengthList = [len(s) for s in self.database.values()]
 
     def getDatabaseSize(self) -> int:
@@ -347,7 +331,7 @@ class UncertainTransactionalDatabase:
         -------
         None
         """
-        with open(outputFile, 'w') as f:
+        with open(outputFile, 'w', encoding='utf-8') as f:
             for key, value in data.items():
                 f.write(f'{key}\t{value}\n')
 

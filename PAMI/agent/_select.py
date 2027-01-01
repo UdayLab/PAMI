@@ -198,7 +198,7 @@ def select(database, profile, family, parameters, folder, output="all", backends
         while True:
             failed = {}
             for algorithm in alive:
-                target = folder / f"trial-{level}-{algorithm.rsplit('.', 1)[-1]}.jsonl"
+                target = folder / f"trial-{level}-{candidates.index(algorithm)}-{algorithm.rsplit('.', 1)[-1]}.jsonl"
                 used = inSample(algorithm, parameters, fraction, profile, easier)
                 limit = max(5, 4 * min(row["seconds"] for row in results.values())) if results else FIRST
                 result = run(algorithm, samples[fraction], used, target, profile["separator"], min(timeout, limit),
@@ -273,7 +273,7 @@ def adviseMinSup(algorithm, database, profile, folder, target=(100, 10000), reso
         pass
 
     def count(value):
-        result = run(algorithm, path, dict(extra or {}, minSup=value), folder / "advice.jsonl",
+        result = run(algorithm, path, dict(inSample(algorithm, extra or {}, fraction, profile), minSup=value), folder / "advice.jsonl",
                      profile["separator"], timeout, memoryLimitMB)
         found = result.get("patterns") if result["status"] == "ok" else None
         probes.append({"minSup": round(value, 6), "patterns": found, "status": result["status"]})
