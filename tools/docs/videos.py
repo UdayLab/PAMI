@@ -77,7 +77,7 @@ def pages():
     text = (f"PAMI has {len(every)} short videos in English, with captions: {len(general)} on installation and first steps, and one for each "
             f"of the {len(ofAlgorithms)} algorithms. Each video on an algorithm says what the algorithm finds and how it works, and shows "
             "how to use it in Python, in the browser and with the agent.")
-    links = ("[:fontawesome-brands-youtube:{ .pami-youtube } Watch on YouTube](https://youtu.be/o8WoXa9eq-k){ .md-button } "
+    links = ("[:fontawesome-brands-youtube:{ .pami-youtube } Watch on YouTube](https://www.youtube.com/playlist?list=PLMUdv3JEymlw){ .md-button } "
              "[:fontawesome-brands-instagram:{ .pami-instagram } Follow on Instagram](https://www.instagram.com/patternmining/){ .md-button }")
     website, readme = [f"# Videos\n\n{links}\n\n{text}\n\n## First steps\n"], [f"# Videos\n\n{text}\n\n## First steps\n\n| Video | Length | Script |\n|---|---|---|"]
     for item in general:

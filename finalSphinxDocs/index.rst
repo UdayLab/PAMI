@@ -24,7 +24,7 @@ PAMI Agent-AI: Pattern Mining and Knowledge Discovery
 .. raw:: html
 
    <p class="pami-follow">
-     <a href="https://youtu.be/o8WoXa9eq-k"><i class="fa-brands fa-youtube" style="color:#f00" aria-hidden="true"></i> Watch on YouTube</a> &nbsp;
+     <a href="https://www.youtube.com/playlist?list=PLMUdv3JEymlw"><i class="fa-brands fa-youtube" style="color:#f00" aria-hidden="true"></i> Watch on YouTube</a> &nbsp;
      <a href="https://www.instagram.com/patternmining/"><i class="fa-brands fa-instagram" style="color:#e4405f" aria-hidden="true"></i> Follow on Instagram</a>
    </p>
 
