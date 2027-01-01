@@ -49,6 +49,8 @@ _EXEMPT = frozenset({'minLev'})            # leverage lies in [-0.25, 0.25]; 0 m
 _NAME = re.compile(r'^(min|max)[A-Za-z]')
 # sizes of a window over a stream, which are checked as thresholds are
 _SIZES = frozenset({'windowSize', 'paneSize'})
+# parameters that are no share of anything
+_COUNTED = frozenset({'minUtil', 'minWS', 'minWeight', 'windowSize', 'paneSize'})
 
 
 def isThreshold(name):
@@ -92,6 +94,8 @@ def checkThreshold(name, value, algorithm='The algorithm'):
         return
     if isinstance(value, bool):
         raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.", algorithm)
+    if isinstance(value, str) and value.strip().endswith('%') and name in _COUNTED:
+        raise InvalidThresholdError(f"{algorithm}: {name} cannot be a percentage, but {value!r} was given.", algorithm)
     try:
         text = value.strip() if isinstance(value, str) else None
         if text is not None and text.endswith('%'):                     # a percentage, as GThreePGrowth accepts
@@ -160,7 +164,7 @@ def _percentage(algorithm, name, value):
         from PAMI.constraints import _rule
         kind = _rule(algorithm, name).kind
         if kind == "positive" or kind.endswith("Int"):
-            return float(value) if "." in value else int(value)        # no algorithm reads these as a proportion
+            return float(value) if not value.strip().lstrip("+").isdigit() else int(value)        # no algorithm reads these as a proportion
     return value
 
 

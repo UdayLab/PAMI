@@ -170,7 +170,7 @@ class Patterns:
 
     def read(self, term, meanings=None):
         """``(items, how)``: the items of the result for which a term stands, and how it was read."""
-        literal, term = term.startswith('"'), term.lstrip('"').strip()
+        literal, term = term.startswith('"'), term.removeprefix('"').strip()
         wanted, meanings = normal(term), meanings or {}
         if wanted in self._names:
             return self._names[wanted], "name"
@@ -215,10 +215,10 @@ class Patterns:
             if term not in known:
                 found, how = self.read(term, meanings)
                 known[term] = frozenset(found)
-                note = {"term": term.lstrip('"'), "items": list(found), "readAs": how}
+                note = {"term": term.removeprefix('"'), "items": list(found), "readAs": how}
                 if not found:
                     note["similar"] = [self._names[name][0] for name in
-                                       difflib.get_close_matches(normal(term.lstrip('"')), self._names, 3, 0.6)]
+                                       difflib.get_close_matches(normal(term.removeprefix('"')), self._names, 3, 0.6)]
                 notes.append(note)
             return known[term]
 

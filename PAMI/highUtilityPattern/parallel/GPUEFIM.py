@@ -561,6 +561,7 @@ class GPUEFIM(_TabularPatternMiner):
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._start = time.time()
         self._patterns = {}
         self._rename = {}

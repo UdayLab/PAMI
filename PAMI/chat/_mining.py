@@ -77,6 +77,8 @@ def addDataset(chat, name, source, size, limit):
         dataset = {"id": identifier, "name": name, "file": path.name, "kind": None, "sep": None, "added": now()}
         if _table(chat, dataset) is not None:
             dataset["kind"] = "table"                                  # its preparation reads other encodings, too
+        elif suffix in (".csv", ".tsv") and not _isUtf8(path) and _table(chat, dataset, force=True) is not None:
+            dataset["kind"] = "table"
         else:
             _requireUtf8(path, name)
         _profile(chat, dataset)
@@ -93,14 +95,21 @@ def addDataset(chat, name, source, size, limit):
 
 def _requireUtf8(path, name):
     """Every algorithm reads UTF-8; another encoding would fail in every run, or change the names of the items."""
+    if not _isUtf8(path):
+        raise MiningError(f"the file {name} is not stored in UTF-8. Save it again with the encoding UTF-8 (in Excel: CSV UTF-8)")
+
+
+def _isUtf8(path):
+    """Whether a text file is stored in UTF-8; files of other formats than text state their encoding themselves."""
     if _databaseIO.getFileFormat(str(path)) not in _TEXT:
-        return
+        return True
     try:
         with open(path, encoding="utf-8") as file:
             while file.read(2 ** 20):
                 pass
     except UnicodeDecodeError:
-        raise MiningError(f"the file {name} is not stored in UTF-8. Save it again with the encoding UTF-8 (in Excel: CSV UTF-8)") from None
+        return False
+    return True
 
 
 def _toText(path, target):
@@ -410,10 +419,11 @@ def neighbourhood(chat, dataset, measure="euclidean", maxDist=None, share=5):
 
 def preview(chat, dataset, lines=12):
     """The first lines of a dataset, for the user; they are not given to the language model."""
-    if dataset["profile"]["kind"] == "table" and _databaseIO.getFileFormat(dataset["file"]) not in _TEXT:
-        table = _table(chat, dataset)
+    path = chat.folder / dataset["file"]
+    if dataset["profile"]["kind"] == "table" and (_databaseIO.getFileFormat(dataset["file"]) not in _TEXT or not _isUtf8(path)):
+        table = _table(chat, dataset, force=True)
         return ["\t".join(row)[:300] for row in [table.columns, *table.rows[:lines - 1]]]
-    with open(chat.folder / dataset["file"], errors="replace", encoding='utf-8-sig') as file:
+    with open(path, errors="replace", encoding='utf-8-sig') as file:
         return [line.rstrip("\n")[:300] for _, line in zip(range(lines), file)]
 
 
@@ -526,6 +536,8 @@ def _checked(chat, dataset, entry, parameters):
         raise MiningError(f"{dataset['id']} was marked as an auxiliary file, not as a database")
     if kind == "table" and entry["output"] != "binary":                # a miner of binary matrices reads the header
         raise MiningError(f"{dataset['id']} is a raw table; it must first be prepared as a database")
+    if kind == "table":
+        _requireUtf8(chat.folder / dataset["file"], dataset["name"])
     if needed in ("graph", "sequence") and kind != needed:
         raise MiningError(f"{entry['name']} needs a {DATABASES[needed][0].lower()[:-1]}, but {dataset['id']} is read "
                           f"as {kind}; the user can change the kind of the dataset")

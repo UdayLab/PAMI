@@ -94,7 +94,7 @@ def itemsIn(text):
     query = _search.parse(text)
     if query.any or query.without or query.only or query.then:
         raise ValueError("name only the items of the combination, separated by commas")
-    return [term.lstrip('"') for term in query.all + query.exactly]
+    return [term.removeprefix('"') for term in query.all + query.exactly]
 
 
 class Terminal:

@@ -210,6 +210,7 @@ def testAnEscapedPathOfAShell():
 
 
 def testATableForExcelKeepsTextsWithAnEqualsSign(tmp_path):
+    pytest.importorskip("openpyxl")
     import pandas
 
     _databaseIO.saveTable(pandas.DataFrame({"A": ["=1+1", "x"]}), str(tmp_path / "t.xlsx"), "xlsx")
@@ -261,3 +262,48 @@ def testTheChatTakesATableInAnotherEncoding(tmp_path, monkeypatch):
     plain = "caf\u00e9\tbread\n".encode("latin-1") * 5
     with pytest.raises(_mining.MiningError, match="UTF-8"):
         _mining.addDataset(chat, "plain.txt", io.BytesIO(plain), len(plain), 10 ** 6)
+
+
+def testValuesOfMinUtilThatAreNoOrdinaryNumbers(tmp_path):
+    from PAMI.highUtilityPattern.basic.HMiner import HMiner
+
+    path = write(tmp_path, "a\tb:30:10\t20\na:10:10\n")
+
+    class Mine(HMiner):
+        def __init__(self, file, least):
+            super().__init__(file, minUtil=least, sep="\t")
+
+    for miner, count in ((Mine(path, "20"), 3), (HMiner(path, "inf"), 0), (EFIM(path, "inf"), 0)):
+        miner.mine()
+        assert len(miner.getPatterns()) == count
+    with pytest.raises(ValueError, match="percentage"):
+        EFIM(path, "40%")
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", None, True])
+def testAScaledTableAsksForAMinUtil(tmp_path, value):
+    path = write(tmp_path, "receipt,product,price\n" + "".join(f"r{n},bread,1.5\nr{n},milk,2\n" for n in range(5)), "sales.csv")
+    result = agent(tmp_path).run(database=path, spec={"family": "highUtilityPattern", "parameters": {"minUtil": value}},
+                                 preparation={"transaction": "receipt", "item": "product", "price": "price"})
+    assert "unexpected" not in str(result.summary())
+
+
+def testANameThatBeginsWithAQuotationMark():
+    assert _terminal.itemsIn('"""hi"" there", bread') == ['"hi" there', "bread"]
+
+
+def testTablesInAnotherEncodingAreNeverMinedDirectly(tmp_path, monkeypatch):
+    import io
+
+    from PAMI.chat import _mining, _tools
+    from PAMI.chat._store import Store
+
+    monkeypatch.setenv("PAMI_CACHE", str(tmp_path / "cache"))
+    chat = Store().create(_tools.SYSTEM_PROMPT, _tools.TOOLS)
+    plain = ("\u4f1d\u7968,\u5546\u54c1\n" + "".join(f"r{n},\u30d1\u30f3\n" for n in range(6))).encode("cp932")
+    found = _mining.addDataset(chat, "two.csv", io.BytesIO(plain), len(plain), 10 ** 6)
+    assert found["profile"]["kind"] == "table" and "\u5546\u54c1" in _mining.preview(chat, found)[0]
+    matrix = ("\u30d1\u30f3,\u725b\u4e73,x\n" + "1,0,1\n1,1,0\n" * 5).encode("cp932")
+    found = _mining.addDataset(chat, "matrix.csv", io.BytesIO(matrix), len(matrix), 10 ** 6)
+    with pytest.raises(_mining.MiningError, match="UTF-8"):
+        _mining.propose(chat, found["id"], "PAMI.frequentPattern.binary.BinaryFPGrowth.BinaryFPGrowth", {"minSup": "5"})

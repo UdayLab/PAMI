@@ -26,6 +26,7 @@ Every tool call is in the ledger of the experiment folder, and every number of t
 
 import itertools
 import json
+import math
 import shutil
 import sys
 import time
@@ -383,9 +384,15 @@ def _number(value):
             return value                                   # the check of the thresholds says what is wrong
 
 
+def _isFinite(value):
+    """Whether a threshold is a number that can be multiplied; the check of the thresholds refuses every other value."""
+    value = _number(value)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _whole(value):
     """An integer if ``value`` is one, up to the rounding of floating-point numbers."""
-    return round(value) if abs(value - round(value)) < 1e-9 * max(1, abs(value)) else value
+    return round(value) if math.isfinite(value) and abs(value - round(value)) < 1e-9 * max(1, abs(value)) else value
 
 
 def specSchema():
@@ -1448,7 +1455,7 @@ class PAMIAgent:
             given["scale"] = scale
             if not isinstance(given["database"], (str, Path)):         # its utilities stay multiplied in database.txt
                 databaseScale = scale
-            if scale != 1 and not isinstance(_number(spec["parameters"].get("minUtil", "")), str):          # stated by the step that the user approved
+            if scale != 1 and _isFinite(spec["parameters"].get("minUtil")):          # stated by the step that the user approved
                 spec["parameters"]["minUtil"] = _whole(_number(spec["parameters"]["minUtil"]) * scale)
                 experiment.ledger.record("preparer", "minUtil", {"scale": scale}, spec["parameters"])
             frame, sep, kind = False, "\t", None if target == "sequence" else target
@@ -1484,7 +1491,7 @@ class PAMIAgent:
             return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
         if "scale" not in given:
             asked = dict(spec, parameters=dict(spec["parameters"]))
-            if databaseScale != 1 and not isinstance(_number(spec["parameters"].get("minUtil", "")), str):
+            if databaseScale != 1 and _isFinite(spec["parameters"].get("minUtil")):
                 spec["parameters"]["minUtil"] = _whole(_number(spec["parameters"]["minUtil"]) * databaseScale)
                 experiment.ledger.record("preparer", "minUtil", {"scale": databaseScale}, spec["parameters"])
                 given["scale"] = databaseScale

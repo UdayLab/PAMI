@@ -585,6 +585,7 @@ class UPGrowth(_ab._utilityPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
+        self._minUtil = _dbIO._toNumber(self._minUtil) if isinstance(self._minUtil, str) else self._minUtil
         self._startTime = _ab._time.time()
         tree = _UPTree()
         self._NumberOfNodes = 0
