@@ -20,7 +20,7 @@ from PAMI._families import DATABASES, FAMILIES
 
 _ROOT = Path(__file__).resolve().parents[1]
 _HEADER = re.compile(r"^(\S[^\n]*)\n-{3,}\s*$", re.M)
-_WORD = re.compile(r"[A-Za-z][a-z]+|[A-Z]+(?![a-z])|\d+")
+_WORD = re.compile(r"[A-Za-z][a-z]+|[A-Z](?:[A-Z](?![a-z]))*|\d+")
 
 
 @dataclass(frozen=True)

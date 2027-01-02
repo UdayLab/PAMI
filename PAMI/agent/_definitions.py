@@ -289,7 +289,7 @@ def _tolerant(m, items, rows, v):
 
 
 def _coverage(m, items, rows, v):
-    """Every prefix of the pattern, its items sorted by descending frequency, must keep the overlap ratio."""
+    """Every prefix of the pattern, its items sorted by descending frequency and then by name, must keep the overlap ratio."""
     fuzzy = m.t["fuzzy"]
     items = sorted(items, key=m.rank.__getitem__)
     covered = {}
@@ -737,8 +737,8 @@ class ItemModel(Model):
         if self.condition is _coverage:
             self.t.setdefault("fuzzy", self.entry["name"] == "FuzzyCMine")
             if not hasattr(self, "rank"):
-                # stable: ties, up to rounding errors, by their first transaction
-                order = sorted(self.columns, key=lambda item: -round(math.fsum(self.columns[item].values()), 9))
+                # ties, up to rounding errors, by name
+                order = sorted(self.columns, key=lambda item: (-round(math.fsum(self.columns[item].values()), 9), item))
                 self.rank = {item: position for position, item in enumerate(order)}
 
     def evaluate(self, pattern):
