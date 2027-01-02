@@ -1331,7 +1331,8 @@ const gigabytes = size => size >= 2 ** 30 / 10 ? `${(size / 2 ** 30).toFixed(1)}
   : `${Math.round(size / 2 ** 20)} MiB`;
 
 let watching = false;
-async function watchDownload() {
+// "wanted" is the chat that uses the model as soon as it is there.
+async function watchDownload(wanted) {
   if (watching) return;
   watching = true;
   try {
@@ -1352,6 +1353,12 @@ async function watchDownload() {
         return;
       }
       await loadState();
+      if (wanted && chat?.id === wanted && !$("dialog").open) {
+        await useModel(download);
+        banner(`${download.name} is ready, and this chat uses it.`,
+          el("button", {textContent: "Close", onclick: () => banner()}));
+        return;
+      }
       banner(`${download.name} is ready.`, el("button", {textContent: "Use it in this chat", className: "primary",
         onclick: guard(async () => { banner(); await useModel(download); })}),
       el("button", {textContent: "Close", onclick: () => banner()}));
@@ -1374,7 +1381,7 @@ async function useFound(item, device = "auto") {
     choice = await use(true);
   }
   close();
-  if (choice.download) await watchDownload(); else await useModel(choice);
+  if (choice.download) await watchDownload(chat.id); else await useModel(choice);
 }
 
 async function startDownload(item, device = "auto") {
@@ -1382,7 +1389,7 @@ async function startDownload(item, device = "auto") {
   await api("POST", "download", {model: item.model, quantization: item.quantization, device,
     confirmed: true});
   close();
-  await watchDownload();
+  await watchDownload(chat.id);
 }
 
 // Models on this computer and free downloads. The search takes a second or two, so the dialog is shown before.
@@ -1477,20 +1484,27 @@ async function addLocal(vendor) {
       const found = await api("GET", `found?device=${device.value}`);
       if (number !== searches) return;                                 // the device was changed meanwhile
       for (const option of device.options) option.disabled = option.value === "gpu" && !found.gpu;
-      const files = found.models.filter(item => item.local).map(item => ({kind: "found", key: item.id, item,
-        text: item.line, note: `${item.how}.`}));
-      const downloads = found.downloads.filter(item => !item.problem).map(item => ({kind: "download",
-        key: `${item.model} download`, item, text: `${item.name}, ${gigabytes(item.missing)} to download`,
+      const local = found.models.filter(item => item.local), there = new Set(local.map(item => item.file));
+      // on the GPU, a model that is too large does not start; on the CPU, it is slow, and useFound asks
+      const files = local.map(item => ({kind: "found", key: item.id, item, text: item.line, note: `${item.how}.`,
+        disabled: device.value === "gpu" && item.fits === false}));
+      const served = found.models.filter(item => !item.local && item.usable && !item.remote).map(item => ({
+        kind: "found", key: item.id, item, text: item.line,
+        note: `PAMI uses it ${item.how}. That program decides whether it runs on the CPU or the GPU.`}));
+      const downloads = found.downloads.filter(item => !there.has(item.file)).map(item => ({kind: "download",
+        key: `${item.model} download`, item, disabled: Boolean(item.problem),
+        text: item.problem ? `${item.name}, not possible here` : `${item.name}, ${gigabytes(item.missing)} to download`,
         note: `Free. It runs on the ${item.device.toUpperCase()}. You see its licence and size before anything starts.`}));
-      const other = [{kind: "file", key: "file", text: "Another GGUF file ...", note: files.length + downloads.length
-        ? "A model in the GGUF format that is in another folder." : "There is no model on this computer yet, and no " +
-          `free one can be downloaded for this choice. ${found.downloads.at(-1)?.problem || ""}`}];
-      entries = [...files, ...downloads, ...other];
+      const other = [{kind: "file", key: "file", text: "Another GGUF file ...", note: [...files, ...served, ...downloads].some(entry => !entry.disabled)
+        ? "A model in the GGUF format that is in another folder." : "No model on this computer and no free one fits " +
+          `this choice. ${found.downloads.at(-1)?.problem || ""}`}];
+      entries = [...files, ...served, ...downloads, ...other];
       const group = (label, items) => items.length ? el("optgroup", {label}, ...items.map(entry =>
-        el("option", {textContent: entry.text}))) : null;
-      model.replaceChildren(...[group("On this computer", files), group("Free to download", downloads),
-        group("Other", other)].filter(Boolean));
-      model.selectedIndex = Math.max(0, entries.findIndex(entry => entry.key === before));
+        el("option", {textContent: entry.text, disabled: Boolean(entry.disabled)}))) : null;
+      model.replaceChildren(...[group("On this computer", files), group("Running in other programs", served),
+        group("Open-source models to download", downloads), group("Other", other)].filter(Boolean));
+      const same = entries.findIndex(entry => entry.key === before && !entry.disabled);
+      model.selectedIndex = same >= 0 ? same : entries.findIndex(entry => !entry.disabled);
       show();
     } catch (error) { if (number === searches) { note.textContent = ""; problem.textContent = error.message; } }
   };

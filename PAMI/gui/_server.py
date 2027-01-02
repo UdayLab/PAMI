@@ -436,9 +436,11 @@ class _Handler(BaseHTTPRequestHandler):
         return {"gpu": bool(found.hardware.gpus), "machine": machineLines(found.hardware), "programs": [": ".join(item) for item in found.programs],
                 "models": [{"id": model.id, "name": model.name, "line": modelLine(model), "how": model.how,
                             "usable": model.usable, "fits": model.fits, "local": model.file is not None,
+                            "file": Path(model.file).name if model.file else None,
                             "download": plan(device=model.device).lines() if model.needsProgram else None}
                            for model in models],
                 "downloads": [{"model": item.model.name, "quantization": item.quantization, "name": item.name,
+                               "file": Path(item.model.quantizations[item.quantization][0][0]).name,
                                "missing": item.missing, "device": item.device, "problem": item.problem,
                                "lines": item.lines()} for item in plans(found.hardware, device)],
                 "frontier": FRONTIER, "remoteData": REMOTE_DATA, "otherPrograms": OTHER_PROGRAMS, "plugin": PLUGIN}

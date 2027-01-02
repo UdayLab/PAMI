@@ -128,8 +128,66 @@ QWEN35_4B = Model(
     },
 )
 
-# from the largest to the smallest
-MODELS = {model.name: model for model in (QWEN4_35B_A3B, QWEN35_9B, QWEN35_4B)}
+# Models of other makers, which PAMI lists after those of Qwen; all have run with the tools of PAMI.chat.
+GPT_OSS_20B = Model(
+    name="gpt-oss-20b",
+    repository="ggml-org/gpt-oss-20b-GGUF",
+    revision="41e8a94d15d62070b36cf4553a0250717ecf46b8",
+    license="Apache-2.0",
+    source="https://huggingface.co/openai/gpt-oss-20b",
+    description="Mixture of experts of OpenAI with 21B parameters, 3.6B of them active per token.",
+    quantizations={
+        "MXFP4": (("gpt-oss-20b-MXFP4.gguf", 12109566624,
+                   "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901"),),
+    },
+)
+
+GEMMA4_26B = Model(
+    name="Gemma-4-26B-A4B",
+    repository="unsloth/gemma-4-26B-A4B-it-qat-GGUF",
+    revision="7b92b5b28818151e8669af2e45e88d6086f490dd",
+    license="Apache-2.0",
+    source="https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-unquantized",
+    description="Mixture of experts of Google with 26B parameters, about 4B of them active per token.",
+    quantizations={
+        "UD-Q4_K_XL": (("gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf", 14249047104,
+                        "a7c5bc715f5ff8e99a3e8901ce7d2b42b402c669bf24f7c5250747633d0f5891"),),
+    },
+)
+
+MINISTRAL3_14B = Model(
+    name="Ministral-3-14B",
+    repository="unsloth/Ministral-3-14B-Instruct-2512-GGUF",
+    revision="9b948841b705cc11285ff274b84ba6c885908b19",
+    license="Apache-2.0",
+    source="https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512",
+    description="Dense model of Mistral AI with 14B parameters.",
+    quantizations={
+        "Q4_K_M": (("Ministral-3-14B-Instruct-2512-Q4_K_M.gguf", 8239067840,
+                    "76ce697c065f2e40f1e8e958118b02cab38e2c10a6015f7d7908036a292dc8c8"),),
+        "Q8_0": (("Ministral-3-14B-Instruct-2512-Q8_0.gguf", 14359311040,
+                  "29b33688b32cd953d330554b1ef36e84ed1d37043d6ac805c842c43bfbd0f0da"),),
+    },
+)
+
+GRANITE42_8B = Model(
+    name="Granite-4.2-8B",
+    repository="ibm-granite/granite-4.2-8b-GGUF",
+    revision="40810e10af3567962da08f06a982d795f4238bd5",
+    license="Apache-2.0",
+    source="https://huggingface.co/ibm-granite/granite-4.2-8b",
+    description="Dense model of IBM with 8B parameters.",
+    quantizations={
+        "Q4_K_M": (("granite-4.2-8b-Q4_K_M.gguf", 5347917952,
+                    "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311"),),
+        "Q8_0": (("granite-4.2-8b-Q8_0.gguf", 9345613952,
+                  "fb66ad5750680c77c76b9dc095961375f14fc88ba15fd5fc084ef6e6701bad77"),),
+    },
+)
+
+# those of Qwen from the largest to the smallest, which PAMI takes if the user names none, and then the others
+MODELS = {model.name: model for model in (QWEN4_35B_A3B, QWEN35_9B, QWEN35_4B, GPT_OSS_20B, GEMMA4_26B, MINISTRAL3_14B,
+                                          GRANITE42_8B)}
 DEFAULT_MODEL = QWEN4_35B_A3B.name
 
 

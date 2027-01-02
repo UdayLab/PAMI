@@ -57,6 +57,10 @@ Language models on this computer
     | Qwen3.5-4B | 1.8 to 4.2 GiB | from 3.8 GiB |
     | Qwen3.5-9B | 4.7 to 8.9 GiB | from 7.4 GiB |
     | Qwen4-35B-A3B | 21.8 to 55.9 GiB | from 27.8 GiB |
+    | gpt-oss-20b | 11.3 GiB | from 15.6 GiB |
+    | Gemma-4-26B-A4B | 13.3 GiB | from 18.1 GiB |
+    | Ministral-3-14B | 7.7 to 13.4 GiB | from 11.1 GiB |
+    | Granite-4.2-8B | 5.0 to 8.7 GiB | from 7.7 GiB |
 
     Before the download you see its size, licence and folder, and nothing starts before your *yes*. If the connection breaks, start the command again: it continues where it stopped.
 

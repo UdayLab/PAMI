@@ -622,4 +622,14 @@ def test_browser_adds_a_local_model_for_a_device(call, downloads, tmp_path, monk
     gguf(emptyMachine / ".lmstudio" / "models" / "other.gguf")
     monkeypatch.setattr("PAMI.assistant._discover.detect", lambda: machine(gpus=(("Test GPU", 8 * GiB),)))
     models = {model["name"]: model for model in call("GET", "found?device=cpu")[1]["models"]}
+    assert models["other"]["file"] == "other.gguf" and call("GET", "found")[1]["downloads"][0]["file"] == "tiny.gguf"
     assert models["other"]["local"] and "on the CPU" in models["other"]["how"] and not models["other"]["download"]
+
+
+def test_every_model_of_the_registry_can_be_planned():
+    large = machine(128 * GiB, gpus=(("Test GPU", 80 * GiB),))
+    for device in ("cpu", "gpu"):
+        for item in _install.plans(large, device):
+            assert (item.device, item.problem) == (device, "") and item.model.license == "Apache-2.0", item.name
+            assert all(len(sha256) == 64 and size > GiB for _, size, sha256
+                       in item.model.quantizations[item.quantization])
