@@ -433,6 +433,19 @@ class LocalChat(ChatProvider):
             raise ChatError(f"Cannot read the model file {path}: {error.strerror or error}.") from None
         raise ChatError(f"{path} is not a model in the GGUF format.")
 
+    def device(self):
+        """``'cpu'`` or ``'gpu'``, on which the GGUF file of the user runs."""
+        from PAMI.assistant import detect
+        from PAMI.assistant._hardware import deviceFor
+        path, device, hardware = self._file(), self.values["device"], detect()
+        if device == "gpu" and not hardware.gpus:
+            raise ChatError("PAMI finds no NVIDIA GPU on this computer; run the model on the CPU.")
+        try:
+            size = sum(part.stat().st_size for part in ggufParts(path)[1])
+        except OSError as error:
+            raise ChatError(f"A part of the model is missing: {error.filename}.") from None
+        return deviceFor(size, hardware) if device == "auto" else device
+
     def models(self):
         from PAMI.assistant import MODELS
         from PAMI.assistant._install import downloaded
@@ -449,14 +462,12 @@ class LocalChat(ChatProvider):
 
     def _start(self, model):
         """An assistant whose server runs the model."""
-        from PAMI.assistant import MODELS, Assistant, detect
+        from PAMI.assistant import MODELS, Assistant
         from PAMI.assistant._download import llamaServer
-        from PAMI.assistant._hardware import deviceFor
         from PAMI.assistant._install import downloaded
         path, device = self._file(), self.values["device"]
         if path is not None:
-            if device == "auto":
-                device = deviceFor(sum(part.stat().st_size for part in ggufParts(path)[1]), detect())
+            device = self.device()
             server = LlamaServer(llamaServer(device, download=False), path, device=device, contextSize=32768)
             return Assistant(server=server)
         download = bool(self.values.get("download"))

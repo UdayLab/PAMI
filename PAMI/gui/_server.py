@@ -24,9 +24,9 @@ from PAMI import feedback
 from PAMI.agent import _domain, _prepare, _search
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.agent.teaching import KINDS, _documents, _learner
-from PAMI.assistant._discover import FOLDER, FoundModel, findModels, ggufParts
+from PAMI.assistant._discover import findModels
 from PAMI.assistant._download import llamaServer
-from PAMI.assistant._hardware import detect, deviceFor, memoryNeeded
+from PAMI.assistant._hardware import detect, memoryNeeded
 from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
                                      plan, plans)
 from PAMI.assistant.find import machineLines, modelLine
@@ -60,35 +60,31 @@ class _Stopped(Exception):
 class _Download:
     """One download at a time, in the background; the page asks for its state."""
 
-    def __init__(self, models):
-        self._models, self._lock, self._stop = models, threading.Lock(), threading.Event()
+    def __init__(self):
+        self._lock, self._stop = threading.Lock(), threading.Event()
         self.state = None
 
-    def start(self, item, found=None, device="auto"):
-        """Download what a plan names; ``found`` is the model for which the program alone is downloaded, and ``device``
-        is where the model will run."""
+    def start(self, item, ready):
+        """Download what a plan names; ``ready(path)`` then returns what a chat stores of the model."""
         item.check()
         with self._lock:
             if self.state and self.state["status"] == "running":
                 raise _Refused(409, "another download is running")
             self._stop.clear()
             self.state = {"status": "running", "name": item.name, "received": 0, "size": item.missing}
-        threading.Thread(target=self._run, args=(item, found, device, self.state), daemon=True).start()
+        threading.Thread(target=self._run, args=(item, ready, self.state), daemon=True).start()
 
     def stop(self):
         self._stop.set()
 
-    def _run(self, item, found, device, state):
+    def _run(self, item, ready, state):
         def progress(size):
             state["received"] += size
             if self._stop.is_set():
                 raise _Stopped
 
         try:
-            path = item.run(progress)
-            chosen = (self._models.choose(found, device) if found
-                      else self._models.useFile(path, item.name, device))
-            state.update(chosen, status="done")
+            state.update(ready(item.run(progress)), status="done")
         except _Stopped:
             state.update(status="stopped")
         except Exception as error:                                     # shown in the page, whatever it is
@@ -114,7 +110,7 @@ class Server(ThreadingHTTPServer):
         self.store = Store()
         self.models = Models(self.store)
         self.found = {}                                                # the models that the page may name by their id
-        self.download = _Download(self.models)
+        self.download = _Download()
         self.maxUpload = maxUploadMB * 2 ** 20
         self.hosts = {"127.0.0.1", "localhost"}                        # any port, for a tunnel of ssh
         self.hostSuffix = None                                         # of the internal names that a proxy may use
@@ -158,32 +154,22 @@ def _device(values):
     return device
 
 
-def _typedFile(path):
-    """The model in a GGUF file whose path the user has typed."""
-    if not isinstance(path, str) or not path.strip():
-        raise ValueError("write the path of a GGUF file")
-    path = Path(path.strip()).expanduser().absolute()
-    name = LocalChat({"file": str(path)}).models()[0]["name"]          # raises ChatError if it is not a model
+def _programMissing(device):
+    """Whether llama.cpp for a device is not on this computer."""
     try:
-        size = sum(part.stat().st_size for part in ggufParts(path)[1])
-    except OSError as error:
-        raise ValueError(f"a part of the model is missing: {error.filename}") from None
-    return FoundModel(name, FOLDER, size, file=str(path))
+        llamaServer(device, download=False)
+        return False
+    except OSError:
+        return True
 
 
 def _onDevice(model, device, hardware):
     """A found model as it is on the device that the user wants; only files run with the llama.cpp of PAMI."""
-    if model.file is None or device == "auto" and model.device:
+    if model.file is None or device == "auto":
         return model
     if device == "gpu" and not hardware.gpus:
         raise ValueError("PAMI finds no NVIDIA GPU on this computer; run the model on the CPU")
-    if device == "auto":
-        device = deviceFor(model.size, hardware)
-    try:
-        llamaServer(device, download=False)
-        missing = False
-    except OSError:
-        missing = True
+    missing = _programMissing(device)
     memory = hardware.gpuMemory if device == "gpu" else hardware.availableMemory
     return replace(model, device=device, needsProgram=missing, fits=memoryNeeded(model.size) <= memory,
                    how=f"PAMI runs the file with llama.cpp on the {device.upper()}"
@@ -446,24 +432,27 @@ class _Handler(BaseHTTPRequestHandler):
                 "frontier": FRONTIER, "remoteData": REMOTE_DATA, "otherPrograms": OTHER_PROGRAMS, "plugin": PLUGIN}
 
     def _use(self, body):
-        """Use a found model, which the page names by its id, or a GGUF file, whose path the user has typed."""
+        """Use a found model, which the page names by its id, so that it cannot ask for another file or address."""
         device = _device(body)
-        if body.get("file") is not None:
-            model = _typedFile(body["file"])
-        else:
-            model = self.server.found.get(str(body.get("id")))
-            if model is None:
-                raise ValueError("this model was not found; search again")
+        model = self.server.found.get(str(body.get("id")))
+        if model is None:
+            raise ValueError("this model was not found; search again")
         model = _onDevice(model, device, detect())
-        if model.needsProgram:
-            item = plan(device=model.device)
-            if body.get("download") is not True:
-                item.check()
-                raise _Refused(400, "PAMI needs the program llama.cpp for this model; allow its download first",
-                               program=item.lines())
-            self.server.download.start(item, model, device)
-            return {"download": self.server.download.state}
-        return self.server.models.choose(model, device)
+        return self._ready(model.device if model.needsProgram else None, body,
+                           lambda path=None: self.server.models.choose(model, device))
+
+    def _ready(self, device, body, choose):
+        """Return ``choose()``, after the download of llama.cpp for ``device`` if it is not None and the user allows
+        it."""
+        if device is None:
+            return choose()
+        item = plan(device=device)
+        if body.get("download") is not True:
+            item.check()
+            raise _Refused(400, "PAMI needs the program llama.cpp for this model; allow its download first",
+                           program=item.lines())
+        self.server.download.start(item, choose)
+        return {"download": self.server.download.state}
 
     def _download(self, method):
         download = self.server.download
@@ -472,7 +461,8 @@ class _Handler(BaseHTTPRequestHandler):
             if body.get("confirmed") is not True or not isinstance(body.get("model"), str):
                 raise ValueError("a download needs the name of a model and your confirmation")
             device = _device(body)
-            download.start(plan(body["model"], body.get("quantization"), device), device=device)
+            item = plan(body["model"], body.get("quantization"), device)
+            download.start(item, lambda path: self.server.models.useFile(path, item.name, device))
         elif method == "DELETE":
             download.stop()
         elif method != "GET":
@@ -490,6 +480,11 @@ class _Handler(BaseHTTPRequestHandler):
             return {}
         if rest[1:] == ["models"] and method == "GET":
             return models.models(rest[0])
+        if rest[1:] == ["ready"] and method == "POST":                 # a file of the user; llama.cpp may be missing
+            provider, body = models.provider(rest[0]), self._body()
+            device = provider.device() if isinstance(provider, LocalChat) and provider.values["file"] else None
+            return self._ready(device if device and _programMissing(device) else None, body,
+                               lambda path=None: {"connection": rest[0], "model": models.models(rest[0])[0]["id"]})
         if rest[1:] == ["permission"] and method == "POST":
             body = self._body()
             models.allow(rest[0], body.get("allow") is True, body.get("documents") is True)
