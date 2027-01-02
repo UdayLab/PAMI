@@ -1371,15 +1371,20 @@ async function watchDownload(wanted) {
 async function useFound(item, device = "auto") {
   if (item.fits === false && !await ask("Use this model?", `${item.name} may need more memory than is free now, and ` +
     "could make this computer very slow.", "Use it")) return;
-  const use = download => api("POST", "found", {id: item.id, file: item.file, device, download});
+  const typed = item.id ? null : await api("POST", "connections", {vendor: "local", values: {file: item.file, device},
+    label: item.file.trim().split(/[\\/]/).pop().replace(/\.gguf$/i, "")});
+  const use = download => typed ? api("POST", `connections/${typed.id}/ready`, {download})
+    : api("POST", "found", {id: item.id, device, download});
   const allowed = lines => ask("Download llama.cpp?", lines.join("\n"), "Download");
-  if (item.download && !await allowed(item.download)) return;
-  let choice;
-  try { choice = await use(Boolean(item.download)); } catch (error) {
-    if (!error.program) throw error;
-    if (!await allowed(error.program)) return;
-    choice = await use(true);
-  }
+  let choice = null;
+  try {
+    if (item.download && !await allowed(item.download)) return;
+    try { choice = await use(Boolean(item.download)); } catch (error) {
+      if (!error.program) throw error;
+      if (!await allowed(error.program)) return;
+      choice = await use(true);
+    }
+  } finally { if (typed && !choice) await api("DELETE", `connections/${typed.id}`); }
   close();
   if (choice.download) await watchDownload(chat.id); else await useModel(choice);
 }
@@ -1515,7 +1520,7 @@ async function addLocal(vendor) {
     add.disabled = true;
     try {
       if (entry.kind === "download") await startDownload(entry.item, device.value);
-      else await useFound(entry.kind === "file" ? {file: file.value} : entry.item, device.value);
+      else await useFound(entry.kind === "file" ? {file: file.value.trim()} : entry.item, device.value);
     } catch (error) {
       if (!$("dialog").open) throw error;
       problem.textContent = error.message;

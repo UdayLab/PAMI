@@ -602,20 +602,26 @@ def test_browser_adds_a_local_model_for_a_device(call, downloads, tmp_path, monk
     assert found["gpu"] is False and found["downloads"][0]["device"] == "cpu" and found["downloads"][0]["problem"] == ""
     assert "NVIDIA GPU" in call("GET", "found?device=gpu")[1]["downloads"][0]["problem"]
     assert call("GET", "found?device=tpu")[0] == 400
+
+    def typed(path, device, **body):                                   # what the page does with the path of a file
+        added = call("POST", "connections", {"vendor": "local", "values": {"file": str(path), "device": device}})[1]
+        return added["id"], *call("POST", f"connections/{added['id']}/ready", body)
+
     path = gguf(tmp_path / "elsewhere" / "chat.gguf")
-    status, refused = call("POST", "found", {"file": str(path), "device": "cpu"})
+    name, status, refused = typed(path, "cpu")
     assert status == 400 and any("llama.cpp" in line for line in refused["program"]) and downloads.requests == []
-    for wrong in ("", str(tmp_path / "missing.gguf"), ["x"]):
-        assert call("POST", "found", {"file": wrong, "download": True})[0] == 400
-    assert "no NVIDIA GPU" in call("POST", "found", {"file": str(path), "device": "gpu", "download": True})[1]["error"]
+    (tmp_path / "notes.txt").write_text("private")
+    for wrong, text in (("missing.gguf", "Cannot read"), ("notes.txt", "not a model in the GGUF format")):
+        assert text in typed(tmp_path / wrong, "cpu", download=True)[2]["error"]
+    assert "no NVIDIA GPU" in typed(path, "gpu", download=True)[2]["error"]
     split = gguf(tmp_path / "elsewhere" / "big-00001-of-00002.gguf")
-    assert "missing" in call("POST", "found", {"file": str(split)})[1]["error"] and downloads.requests == []
-    call("POST", "found", {"file": str(path), "device": "cpu", "download": True})
+    assert "missing" in typed(split, "auto", download=True)[2]["error"] and downloads.requests == []
+    assert call("POST", "found", {"file": str(path)})[0] == 400                  # only models that were found
+    call("POST", f"connections/{name}/ready", {"download": True})
     state = finished(call)
-    assert (state["status"], state["model"]) == ("done", "chat")
-    values = {"file": str(path), "device": "cpu"}
-    assert [item["values"] for item in Store().connections().values()] == [values]
-    assert call("POST", "found", {"file": str(path), "device": "cpu"})[1]["connection"] == state["connection"]
+    assert (state["status"], state["model"], state["connection"]) == ("done", "chat", name)
+    assert [name for name, _ in downloads.requests] == ["llama.tar.gz"]
+    assert call("POST", f"connections/{name}/ready", {})[1] == {"connection": name, "model": "chat"}
     call("POST", "download", {"model": "Tiny-1B", "quantization": "Q4", "device": "cpu", "confirmed": True})
     state = finished(call)
     assert state["status"] == "done" and Store().connections()[state["connection"]]["values"]["device"] == "cpu"
