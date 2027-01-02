@@ -443,8 +443,8 @@ class LocalChat(ChatProvider):
         # a connection of an earlier version may allow the download
         found = [name for name in MODELS if self.values.get("download") or downloaded(MODELS[name])]
         if not found:
-            raise ChatError("PAMI has downloaded no model yet. Choose the download of a free model, or name a GGUF "
-                            "file.")
+            raise ChatError("PAMI has downloaded no model yet. The list of language models shows those that are on this "
+                            "computer and free ones to download; choose one there, or name a GGUF file.")
         return [{"id": name, "name": name} for name in found]
 
     def _start(self, model):

@@ -214,11 +214,11 @@ def plan(name=None, quantization=None, device="auto", hardware=None):
     return Plan(model, quantization, device, size, missing, space, free, str(folder), program, problem)
 
 
-def plans(hardware=None):
-    """The plans of all models of PAMI, from the largest to the smallest; those that are not possible name the
+def plans(hardware=None, device="auto"):
+    """The plans of all models of PAMI for a device, those of Qwen first; those that are not possible name the
     problem."""
     hardware = hardware or detect()
-    return [plan(name, hardware=hardware) for name in MODELS]
+    return [plan(name, device=device, hardware=hardware) for name in MODELS]
 
 
 def downloaded(model):

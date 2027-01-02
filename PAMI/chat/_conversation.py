@@ -53,22 +53,23 @@ class Models:
         self._open[connection["id"]] = opened
         return connection
 
-    def choose(self, found):
+    def choose(self, found, device="auto"):
         """Use a model that :func:`PAMI.assistant.findModels` found, and return what a chat stores of it. A connection
-        with the same values is used again."""
+        with the same values is used again. ``device`` is where PAMI runs a file."""
         if not found.usable:
             raise ChatError(f"{found.name} cannot be used yet: {found.how}.")
         if found.file is not None:
-            return self.useFile(found.file, found.name)
+            return self.useFile(found.file, found.name, device)
         values = {"service": "other", "url": found.url + "/v1"}
         if found.remote:                                               # named, so that the permission is asked for
             values["model"] = found.name
         connection = self._reuse("openai", found.name if found.remote else found.program, values)
         return {"connection": connection["id"], "model": found.name}
 
-    def useFile(self, path, label):
+    def useFile(self, path, label, device="auto"):
         """Use a GGUF file on this computer, and return what a chat stores of it."""
-        connection = self._reuse("local", label, {"file": str(path)})
+        values = {"file": str(path)} if device == "auto" else {"file": str(path), "device": device}
+        connection = self._reuse("local", label, values)
         return {"connection": connection["id"], "model": self.models(connection["id"])[0]["id"]}
 
     def _reuse(self, vendor, label, values):
