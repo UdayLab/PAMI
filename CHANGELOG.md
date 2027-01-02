@@ -3,6 +3,7 @@
 The changes of each release of PAMI, the newest first.
 
 - **Unreleased**
+  - **A local model is chosen from a list.** In `PAMI.gui`, *Add* beside *Local model* showed an empty field for a model file, and refused an empty one. It now lists the models on this computer and the free ones to download for the chosen device, CPU or GPU; the path of another GGUF file can still be typed. If llama.cpp is missing, PAMI asks before it downloads it.
   - **Coverage patterns no longer depend on the order of the transactions.** Items with the same frequency were ordered by their first appearance, so that a database whose rows were in another order could give other patterns. `CMine`, `CPPG`, `FuzzyCMine`, `cuCMine` and the validation of `PAMI.agent` now order such items by name ([#665](https://github.com/UdayLab/PAMI/issues/665)). Results with such ties can therefore differ from those of earlier versions.
   - The documentation of the local periodic miners names the definition that they follow: the spillover of a new interval starts at `maxSoPer` (Definition 7 of Fournier-Viger et al., 2020). The results are the same.
   - **Faults found by a check of the whole package.** Every algorithm was compared with the definitions of its patterns on new random databases, and the code was read again.

@@ -1360,18 +1360,28 @@ async function watchDownload() {
   } finally { watching = false; }
 }
 
-async function useFound(item) {
+// "item" is a found model, or {file} with the path that the user has typed.
+async function useFound(item, device = "auto") {
   if (item.fits === false && !await ask("Use this model?", `${item.name} may need more memory than is free now, and ` +
     "could make this computer very slow.", "Use it")) return;
-  if (item.download && !await ask("Download llama.cpp?", item.download.join("\n"), "Download")) return;
+  const use = download => api("POST", "found", {id: item.id, file: item.file, device, download});
+  const allowed = lines => ask("Download llama.cpp?", lines.join("\n"), "Download");
+  if (item.download && !await allowed(item.download)) return;
+  let choice;
+  try { choice = await use(Boolean(item.download)); } catch (error) {
+    if (!error.program) throw error;
+    if (!await allowed(error.program)) return;
+    choice = await use(true);
+  }
   close();
-  const choice = await api("POST", "found", {id: item.id, download: Boolean(item.download)});
   if (choice.download) await watchDownload(); else await useModel(choice);
 }
 
-async function startDownload(item) {
+async function startDownload(item, device = "auto") {
   if (!await ask(`Download ${item.name}?`, item.lines.join("\n"), "Download")) return;
-  await api("POST", "download", {model: item.model, quantization: item.quantization, confirmed: true});
+  await api("POST", "download", {model: item.model, quantization: item.quantization, device,
+    confirmed: true});
+  close();
   await watchDownload();
 }
 
@@ -1437,7 +1447,77 @@ async function showMemory(notes) {
   el("button", {textContent: "Close", onclick: close})));
 }
 
+// A model that llama.cpp runs on this computer: one that is there, a free download, or a file that the user names.
+async function addLocal(vendor) {
+  const [where] = vendor.settings.filter(setting => setting.name === "device");
+  const device = el("select", {}, ...where.choices.map(([value, name]) => el("option", {value, textContent: name})));
+  device.value = where.default;
+  const model = el("select", {}), file = el("input", {type: "text", autocomplete: "off",
+    placeholder: "For example: /home/me/models/model.gguf"});
+  const path = el("label", {hidden: true}, "Path of the GGUF file", file), note = el("span", {className: "note"});
+  const problem = el("p", {className: "error"}), add = el("button", {type: "submit", className: "primary"});
+  let entries = [], searches = 0;
+  const chosen = () => entries[model.selectedIndex];
+  const show = () => {
+    const entry = chosen();
+    path.hidden = entry?.kind !== "file";
+    file.required = !path.hidden;
+    note.textContent = !entry ? "Looking for language models on this computer ..."
+      : entry.note + (/ CPU\b/.test(entry.note) ? " The first answer can take minutes on a CPU." : "");
+    add.textContent = entry?.kind === "download" ? "Download ..." : "Add";
+    add.disabled = !entry;
+  };
+  const search = async () => {
+    const before = chosen()?.key, number = ++searches;
+    problem.textContent = "";
+    entries = [];
+    model.replaceChildren();
+    show();
+    try {
+      const found = await api("GET", `found?device=${device.value}`);
+      if (number !== searches) return;                                 // the device was changed meanwhile
+      for (const option of device.options) option.disabled = option.value === "gpu" && !found.gpu;
+      const files = found.models.filter(item => item.local).map(item => ({kind: "found", key: item.id, item,
+        text: item.line, note: `${item.how}.`}));
+      const downloads = found.downloads.filter(item => !item.problem).map(item => ({kind: "download",
+        key: `${item.model} download`, item, text: `${item.name}, ${gigabytes(item.missing)} to download`,
+        note: `Free. It runs on the ${item.device.toUpperCase()}. You see its licence and size before anything starts.`}));
+      const other = [{kind: "file", key: "file", text: "Another GGUF file ...", note: files.length + downloads.length
+        ? "A model in the GGUF format that is in another folder." : "There is no model on this computer yet, and no " +
+          `free one can be downloaded for this choice. ${found.downloads.at(-1)?.problem || ""}`}];
+      entries = [...files, ...downloads, ...other];
+      const group = (label, items) => items.length ? el("optgroup", {label}, ...items.map(entry =>
+        el("option", {textContent: entry.text}))) : null;
+      model.replaceChildren(...[group("On this computer", files), group("Free to download", downloads),
+        group("Other", other)].filter(Boolean));
+      model.selectedIndex = Math.max(0, entries.findIndex(entry => entry.key === before));
+      show();
+    } catch (error) { if (number === searches) { note.textContent = ""; problem.textContent = error.message; } }
+  };
+  const submit = async event => {
+    event.preventDefault();
+    const entry = chosen();
+    if (!entry || add.disabled) return;
+    add.disabled = true;
+    try {
+      if (entry.kind === "download") await startDownload(entry.item, device.value);
+      else await useFound(entry.kind === "file" ? {file: file.value} : entry.item, device.value);
+    } catch (error) {
+      if (!$("dialog").open) throw error;
+      problem.textContent = error.message;
+    } finally { add.disabled = false; }
+  };
+  device.onchange = search;
+  model.onchange = () => { problem.textContent = ""; show(); };
+  dialog(vendor.displayName, el("form", {onsubmit: guard(submit)}, el("p", {className: "note",
+    textContent: vendor.description}), el("label", {}, where.label, device), el("label", {}, "Model", model, note),
+  path, problem, el("div", {className: "row"}, add, el("button", {type: "button", textContent: "Cancel",
+    onclick: close}))));
+  await search();
+}
+
 async function addModel(vendor) {
+  if (vendor.vendor === "local" && !vendor.plugin) { await addLocal(vendor); return; }
   if (vendor.package) {
     if (!await ask(`Install ${vendor.package}?`, `${vendor.displayName} needs the free Python package ` +
       `${vendor.package}. PAMI installs it with pip from PyPI into the Python that runs it.`, "Install")) return;

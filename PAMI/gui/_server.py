@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import webbrowser
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
@@ -23,13 +24,15 @@ from PAMI import feedback
 from PAMI.agent import _domain, _prepare, _search
 from PAMI.agent._terms import TERMS_SUMMARY, acceptTerms, termsAccepted
 from PAMI.agent.teaching import KINDS, _documents, _learner
-from PAMI.assistant._discover import findModels
+from PAMI.assistant._discover import FOLDER, FoundModel, findModels, ggufParts
+from PAMI.assistant._download import llamaServer
+from PAMI.assistant._hardware import detect, deviceFor, memoryNeeded
 from PAMI.assistant._install import (FRONTIER, OTHER_PROGRAMS, PLUGIN, REMOTE_DATA, installPackage, missingPackage,
                                      plan, plans)
 from PAMI.assistant.find import machineLines, modelLine
 from PAMI.chat import _knowledge, _mining, _record, _sections, _studies, _teaching, _terminal, _tools
 from PAMI.chat._conversation import Models, PermissionNeeded, answer, rewind
-from PAMI.chat._providers import ChatError, vendors
+from PAMI.chat._providers import ChatError, LocalChat, vendors
 from PAMI.chat._store import Store, addNote, deleteNote, notes
 
 _STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -61,20 +64,21 @@ class _Download:
         self._models, self._lock, self._stop = models, threading.Lock(), threading.Event()
         self.state = None
 
-    def start(self, item, found=None):
-        """Download what a plan names; ``found`` is the model for which the program alone is downloaded."""
+    def start(self, item, found=None, device="auto"):
+        """Download what a plan names; ``found`` is the model for which the program alone is downloaded, and ``device``
+        is where the model will run."""
         item.check()
         with self._lock:
             if self.state and self.state["status"] == "running":
                 raise _Refused(409, "another download is running")
             self._stop.clear()
             self.state = {"status": "running", "name": item.name, "received": 0, "size": item.missing}
-        threading.Thread(target=self._run, args=(item, found, self.state), daemon=True).start()
+        threading.Thread(target=self._run, args=(item, found, device, self.state), daemon=True).start()
 
     def stop(self):
         self._stop.set()
 
-    def _run(self, item, found, state):
+    def _run(self, item, found, device, state):
         def progress(size):
             state["received"] += size
             if self._stop.is_set():
@@ -82,7 +86,8 @@ class _Download:
 
         try:
             path = item.run(progress)
-            chosen = self._models.choose(found) if found else self._models.useFile(path, item.name)
+            chosen = (self._models.choose(found, device) if found
+                      else self._models.useFile(path, item.name, device))
             state.update(chosen, status="done")
         except _Stopped:
             state.update(status="stopped")
@@ -143,6 +148,46 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         pass                                                           # a browser that closed its connection
+
+
+def _device(values):
+    """The device that a request names; ``'auto'`` if it names none."""
+    device = values.get("device") or "auto"
+    if device not in ("auto", "cpu", "gpu"):
+        raise ValueError("the device must be auto, cpu or gpu")
+    return device
+
+
+def _typedFile(path):
+    """The model in a GGUF file whose path the user has typed."""
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("write the path of a GGUF file")
+    path = Path(path.strip()).expanduser().absolute()
+    name = LocalChat({"file": str(path)}).models()[0]["name"]          # raises ChatError if it is not a model
+    try:
+        size = sum(part.stat().st_size for part in ggufParts(path)[1])
+    except OSError as error:
+        raise ValueError(f"a part of the model is missing: {error.filename}") from None
+    return FoundModel(name, FOLDER, size, file=str(path))
+
+
+def _onDevice(model, device, hardware):
+    """A found model as it is on the device that the user wants; only files run with the llama.cpp of PAMI."""
+    if model.file is None or device == "auto" and model.device:
+        return model
+    if device == "gpu" and not hardware.gpus:
+        raise ValueError("PAMI finds no NVIDIA GPU on this computer; run the model on the CPU")
+    if device == "auto":
+        device = deviceFor(model.size, hardware)
+    try:
+        llamaServer(device, download=False)
+        missing = False
+    except OSError:
+        missing = True
+    memory = hardware.gpuMemory if device == "gpu" else hardware.availableMemory
+    return replace(model, device=device, needsProgram=missing, fits=memoryNeeded(model.size) <= memory,
+                   how=f"PAMI runs the file with llama.cpp on the {device.upper()}"
+                       + (", after a download of llama.cpp that you have to allow" if missing else ""))
 
 
 class _Counted:
@@ -293,7 +338,7 @@ class _Handler(BaseHTTPRequestHandler):
             return _teaching.readLearner()
         if kind == "found" and not rest:
             if method == "GET":
-                return self._find()
+                return self._find(_device(query))
             if method == "POST":
                 return self._use(self._body())
         if kind == "download" and not rest:
@@ -383,30 +428,40 @@ class _Handler(BaseHTTPRequestHandler):
         except _documents.MissingPackage as error:
             raise _Refused(409, str(error), package=error.package) from None
 
-    def _find(self):
+    def _find(self, device):
+        """The models on this computer and the possible downloads, for the device on which the user wants to run them."""
         found = findModels()
         self.server.found = {model.id: model for model in found.models}
-        return {"machine": machineLines(found.hardware), "programs": [": ".join(item) for item in found.programs],
+        models = [_onDevice(model, device, found.hardware) for model in found.models]
+        return {"gpu": bool(found.hardware.gpus), "machine": machineLines(found.hardware), "programs": [": ".join(item) for item in found.programs],
                 "models": [{"id": model.id, "name": model.name, "line": modelLine(model), "how": model.how,
-                            "usable": model.usable, "fits": model.fits,
+                            "usable": model.usable, "fits": model.fits, "local": model.file is not None,
                             "download": plan(device=model.device).lines() if model.needsProgram else None}
-                           for model in found.models],
+                           for model in models],
                 "downloads": [{"model": item.model.name, "quantization": item.quantization, "name": item.name,
                                "missing": item.missing, "device": item.device, "problem": item.problem,
-                               "lines": item.lines()} for item in plans(found.hardware)],
+                               "lines": item.lines()} for item in plans(found.hardware, device)],
                 "frontier": FRONTIER, "remoteData": REMOTE_DATA, "otherPrograms": OTHER_PROGRAMS, "plugin": PLUGIN}
 
     def _use(self, body):
-        """Use a found model. The page names it by its id, so that it cannot ask for another file or address."""
-        model = self.server.found.get(str(body.get("id")))
-        if model is None:
-            raise ValueError("this model was not found; search again")
+        """Use a found model, which the page names by its id, or a GGUF file, whose path the user has typed."""
+        device = _device(body)
+        if body.get("file") is not None:
+            model = _typedFile(body["file"])
+        else:
+            model = self.server.found.get(str(body.get("id")))
+            if model is None:
+                raise ValueError("this model was not found; search again")
+        model = _onDevice(model, device, detect())
         if model.needsProgram:
+            item = plan(device=model.device)
             if body.get("download") is not True:
-                raise ValueError("PAMI needs the program llama.cpp for this model; allow its download first")
-            self.server.download.start(plan(device=model.device), model)
+                item.check()
+                raise _Refused(400, "PAMI needs the program llama.cpp for this model; allow its download first",
+                               program=item.lines())
+            self.server.download.start(item, model, device)
             return {"download": self.server.download.state}
-        return self.server.models.choose(model)
+        return self.server.models.choose(model, device)
 
     def _download(self, method):
         download = self.server.download
@@ -414,7 +469,8 @@ class _Handler(BaseHTTPRequestHandler):
             body = self._body()
             if body.get("confirmed") is not True or not isinstance(body.get("model"), str):
                 raise ValueError("a download needs the name of a model and your confirmation")
-            download.start(plan(body["model"], body.get("quantization")))
+            device = _device(body)
+            download.start(plan(body["model"], body.get("quantization"), device), device=device)
         elif method == "DELETE":
             download.stop()
         elif method != "GET":

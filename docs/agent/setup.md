@@ -99,6 +99,8 @@ Start `python -m PAMI.gui` and click **Language models**. This window shows what
 
 ![The window Language models: this computer, free models to download with their sizes, and the services](images/modelDialog.jpg)
 
+**Add** beside *Local model* asks where the model shall run, on the CPU or the GPU, and lists the models on this computer and the free ones to download. For a GGUF file in another folder, choose *Another GGUF file* and type its path.
+
 Then choose the model in the list beside the button **Send**. If it runs on another computer, PAMI asks for your permission before it sends anything.
 
 ## 5. Test it

@@ -595,3 +595,31 @@ def test_browser_installs_only_the_package_of_a_vendor(call, monkeypatch):
     assert vendors["anthropic"] == "anthropic" and vendors["openai"] is None
     assert call("POST", "package/anthropic", {})[0] == call("POST", "package/openai", {})[0] == 200
     assert installed == ["anthropic"]
+
+
+def test_browser_adds_a_local_model_for_a_device(call, downloads, tmp_path, monkeypatch, emptyMachine):
+    found = call("GET", "found?device=cpu")[1]
+    assert found["gpu"] is False and found["downloads"][0]["device"] == "cpu" and found["downloads"][0]["problem"] == ""
+    assert "NVIDIA GPU" in call("GET", "found?device=gpu")[1]["downloads"][0]["problem"]
+    assert call("GET", "found?device=tpu")[0] == 400
+    path = gguf(tmp_path / "elsewhere" / "chat.gguf")
+    status, refused = call("POST", "found", {"file": str(path), "device": "cpu"})
+    assert status == 400 and any("llama.cpp" in line for line in refused["program"]) and downloads.requests == []
+    for wrong in ("", str(tmp_path / "missing.gguf"), ["x"]):
+        assert call("POST", "found", {"file": wrong, "download": True})[0] == 400
+    assert "no NVIDIA GPU" in call("POST", "found", {"file": str(path), "device": "gpu", "download": True})[1]["error"]
+    split = gguf(tmp_path / "elsewhere" / "big-00001-of-00002.gguf")
+    assert "missing" in call("POST", "found", {"file": str(split)})[1]["error"] and downloads.requests == []
+    call("POST", "found", {"file": str(path), "device": "cpu", "download": True})
+    state = finished(call)
+    assert (state["status"], state["model"]) == ("done", "chat")
+    values = {"file": str(path), "device": "cpu"}
+    assert [item["values"] for item in Store().connections().values()] == [values]
+    assert call("POST", "found", {"file": str(path), "device": "cpu"})[1]["connection"] == state["connection"]
+    call("POST", "download", {"model": "Tiny-1B", "quantization": "Q4", "device": "cpu", "confirmed": True})
+    state = finished(call)
+    assert state["status"] == "done" and Store().connections()[state["connection"]]["values"]["device"] == "cpu"
+    gguf(emptyMachine / ".lmstudio" / "models" / "other.gguf")
+    monkeypatch.setattr("PAMI.assistant._discover.detect", lambda: machine(gpus=(("Test GPU", 8 * GiB),)))
+    models = {model["name"]: model for model in call("GET", "found?device=cpu")[1]["models"]}
+    assert models["other"]["local"] and "on the CPU" in models["other"]["how"] and not models["other"]["download"]
